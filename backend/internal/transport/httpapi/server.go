@@ -44,6 +44,7 @@ type Config struct {
 
 type server struct {
 	Config
+	remote remoteState
 	origins map[string]bool
 	patchMu sync.Mutex
 	idemMu  sync.Mutex
@@ -58,6 +59,7 @@ type entry struct {
 
 func New(c Config) http.Handler {
 	s := &server{Config: c, origins: make(map[string]bool), cache: make(map[string]entry)}
+	s.remote.init()
 	for _, origin := range c.Origins {
 		s.origins[origin] = true
 	}
@@ -114,7 +116,9 @@ func (s *server) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	}
 	path := r.URL.Path
 	methods, ok := routes[path]
-	if r.URL.RawQuery != "" || r.URL.EscapedPath() != path || len(r.Header.Values("Cookie")) > 0 {
+	route,id:=remoteRoute(path)
+	if route!="" { methods,ok=remoteMethods[route] }
+	if (route=="" && r.URL.RawQuery != "") || r.URL.EscapedPath() != path || len(r.Header.Values("Cookie")) > 0 {
 		w.fail(400, "invalid_request")
 		return
 	}
@@ -151,6 +155,7 @@ func (s *server) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		w.fail(503, "not_ready")
 		return
 	}
+	if route!="" {s.serveRemote(w,r,route,id);return}
 	switch path {
 	case "/v1/events":
 		nonce, err := base64.StdEncoding.DecodeString(r.Header.Get("Sec-WebSocket-Key"))
@@ -162,7 +167,7 @@ func (s *server) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	case "/v1/events/tickets":
 		s.idempotent(w, r)
 	case "/v1/status":
-		caps := map[string]bool{"localKernel": s.LocalKernel, "systemSQLite": runtime.GOOS == "ios", "range": false, "rclone": false, "ffmpeg": false, "ffprobe": false, "trash": false, "versions": false, "remoteLyrics": false, "bookSources": false, "nas": false}
+		caps := map[string]bool{"localKernel": s.LocalKernel, "systemSQLite": runtime.GOOS == "ios", "range": true, "rclone": false, "ffmpeg": false, "ffprobe": false, "trash": false, "versions": false, "remoteLyrics": false, "bookSources": false, "nas": false}
 		w.send(200, "data", map[string]any{"instanceId": s.Instance, "version": "0.1.0", "apiVersion": "v1", "ready": s.Suspended == nil || !s.Suspended(), "seq": s.Bus.Head(), "kernel": s.Health(), "capabilities": caps, "tools": []any{}})
 	case "/v1/kernel":
 		w.send(200, "data", s.Health())
@@ -204,7 +209,7 @@ func read(w response, r *http.Request) ([]byte, bool) {
 	return raw, true
 }
 
-// The only POST in 2A issues ephemeral grants. Replaying an old result never
+// Replaying a previous grant never
 // re-inserts its ticket into the bus, even if it has expired or been consumed.
 func (s *server) idempotent(w response, r *http.Request) {
 	key := r.Header.Get("Idempotency-Key")

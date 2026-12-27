@@ -105,7 +105,7 @@ func TestAuthenticationAndOrigin(t *testing.T) {
 		t.Fatal("CORS")
 	}
 	check(t, req(b, "GET", "/status?token=anything", ""), 400)
-	check(t, req(b, "GET", "/files", ""), 404)
+	check(t, req(b, "GET", "/unknown", ""), 404)
 	check(t, req(b, "POST", "/kernel", ""), 405)
 	data, _ := check(t, req(b, "GET", "/roots", ""), 200)
 	if !strings.Contains(string(data), "Docs") {
