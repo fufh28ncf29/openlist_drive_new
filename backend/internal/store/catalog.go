@@ -1,123 +1,164 @@
 package store
 
 import (
- "context"
- "database/sql"
- "errors"
- "strings"
- "time"
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+	"time"
 )
 
 type File struct {
- ID string `json:"id"`
- Rev string `json:"rev"`
- Site string `json:"siteId"`
- Path string `json:"path"`
- Name string `json:"name"`
- Kind string `json:"kind"`
- Size *string `json:"size"`
- Modified *string `json:"modifiedAt"`
- Mime string `json:"mime,omitempty"`
- Thumb bool `json:"hasThumb"`
- Favorite bool `json:"favorite"`
- Actions []string `json:"actions"`
+	ID       string   `json:"id"`
+	Rev      string   `json:"rev"`
+	Site     string   `json:"siteId"`
+	Path     string   `json:"path"`
+	Name     string   `json:"name"`
+	Kind     string   `json:"kind"`
+	Size     *string  `json:"size"`
+	Modified *string  `json:"modifiedAt"`
+	Mime     string   `json:"mime,omitempty"`
+	Thumb    bool     `json:"hasThumb"`
+	Favorite bool     `json:"favorite"`
+	Actions  []string `json:"actions"`
 }
 type Directory struct {
- Site string `json:"siteId"`
- Path string `json:"path"`
- Snapshot *string `json:"snapshot"`
- Complete bool `json:"complete"`
- Updated *string `json:"updatedAt"`
- Count string `json:"count"`
- Job *string `json:"jobId"`
+	Site     string  `json:"siteId"`
+	Path     string  `json:"path"`
+	Snapshot *string `json:"snapshot"`
+	Complete bool    `json:"complete"`
+	Updated  *string `json:"updatedAt"`
+	Count    string  `json:"count"`
+	Job      *string `json:"jobId"`
 }
 
-func (s *Store) Directory(ctx context.Context,site,dir string)(Directory,error){
- d:=Directory{Site:site,Path:dir,Count:"0"}
- if err:=s.acquire(ctx);err!=nil{return d,err}
- defer func(){<-s.gate}()
- err:=s.conn.QueryRowContext(ctx,"SELECT snapshot,updated,count FROM directories WHERE site=? AND path=?",site,dir).Scan(&d.Snapshot,&d.Updated,&d.Count)
- if errors.Is(err,sql.ErrNoRows){return d,nil}
- d.Complete=err==nil
- return d,err
+func (s *Store) Directory(ctx context.Context, site, dir string) (Directory, error) {
+	d := Directory{Site: site, Path: dir, Count: "0"}
+	if err := s.acquire(ctx); err != nil {
+		return d, err
+	}
+	defer func() { <-s.gate }()
+	err := s.conn.QueryRowContext(ctx, "SELECT snapshot,updated,count FROM directories WHERE site=? AND path=?", site, dir).Scan(&d.Snapshot, &d.Updated, &d.Count)
+	if errors.Is(err, sql.ErrNoRows) {
+		return d, nil
+	}
+	d.Complete = err == nil
+	return d, err
 }
 
 // Compare both the account revision and the previous directory generation.
 // A late scan can never overwrite a newer successful publication.
-func(s *Store) Publish(ctx context.Context,site Site,dir,previous,next string,entries []File)error{
- return s.write(ctx,func(tx *sql.Tx)error{
- var current string
- err:=tx.QueryRow("SELECT COALESCE((SELECT snapshot FROM directories WHERE site=sites.id AND path=?),'') FROM sites WHERE id=? AND rev=?",dir,site.ID,site.Rev).Scan(&current)
- if err!=nil{return err}
- if current!=previous{return ErrRevision}
- _,err=tx.Exec(`INSERT INTO directories(site,path,snapshot,updated,count) VALUES(?,?,?,?,?)
- ON CONFLICT(site,path) DO UPDATE SET snapshot=excluded.snapshot,updated=excluded.updated,count=excluded.count`,site.ID,dir,next,time.Now().UTC().Format(time.RFC3339Nano),len(entries))
- if err!=nil{return err}
- stmt,err:=tx.Prepare(`INSERT INTO files(id,site,parent,path,name,kind,size,modified,snapshot) VALUES(?,?,?,?,?,?,?,?,?)
+func (s *Store) Publish(ctx context.Context, site Site, dir, previous, next string, entries []File) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		var current string
+		err := tx.QueryRow("SELECT COALESCE((SELECT snapshot FROM directories WHERE site=sites.id AND path=?),'') FROM sites WHERE id=? AND rev=?", dir, site.ID, site.Rev).Scan(&current)
+		if err != nil {
+			return err
+		}
+		if current != previous {
+			return ErrRevision
+		}
+		_, err = tx.Exec(`INSERT INTO directories(site,path,snapshot,updated,count) VALUES(?,?,?,?,?)
+ ON CONFLICT(site,path) DO UPDATE SET snapshot=excluded.snapshot,updated=excluded.updated,count=excluded.count`, site.ID, dir, next, time.Now().UTC().Format(time.RFC3339Nano), len(entries))
+		if err != nil {
+			return err
+		}
+		stmt, err := tx.Prepare(`INSERT INTO files(id,site,parent,path,name,kind,size,modified,snapshot) VALUES(?,?,?,?,?,?,?,?,?)
  ON CONFLICT(site,path) DO UPDATE SET
  rev=files.rev+(files.kind<>excluded.kind OR files.size IS NOT excluded.size OR files.modified IS NOT excluded.modified),
  kind=excluded.kind,size=excluded.size,modified=excluded.modified,snapshot=excluded.snapshot`)
- if err!=nil{return err}
- defer stmt.Close()
- for _,f:=range entries{
- if _,err=stmt.Exec(f.ID,site.ID,dir,f.Path,f.Name,f.Kind,f.Size,f.Modified,next);err!=nil{return err}
- }
- if _,err=tx.Exec("DELETE FROM files WHERE site=? AND parent=? AND snapshot<>?",site.ID,dir,next);err!=nil{return err}
- // Drop descendants of folders no longer present in this complete listing.
- prefix:=strings.TrimSuffix(dir,"/")+"/"
- if _,err=tx.Exec(`DELETE FROM directories AS d WHERE site=? AND path<>? AND instr(path,?)=1 AND NOT EXISTS
- (SELECT 1 FROM files f WHERE f.site=d.site AND f.parent=? AND f.kind='folder' AND (d.path=f.path OR instr(d.path,f.path||'/')=1))`,site.ID,dir,prefix,dir);err!=nil{return err}
- _,err=tx.Exec("UPDATE sites SET catalog_rev=catalog_rev+1 WHERE id=?",site.ID)
- return err
- })
+		if err != nil {
+			return err
+		}
+		defer stmt.Close()
+		for _, f := range entries {
+			if _, err = stmt.Exec(f.ID, site.ID, dir, f.Path, f.Name, f.Kind, f.Size, f.Modified, next); err != nil {
+				return err
+			}
+		}
+		if _, err = tx.Exec("DELETE FROM files WHERE site=? AND parent=? AND snapshot<>?", site.ID, dir, next); err != nil {
+			return err
+		}
+		// Drop descendants of folders no longer present in this complete listing.
+		prefix := strings.TrimSuffix(dir, "/") + "/"
+		if _, err = tx.Exec(`DELETE FROM directories AS d WHERE site=? AND path<>? AND instr(path,?)=1 AND NOT EXISTS
+ (SELECT 1 FROM files f WHERE f.site=d.site AND f.parent=? AND f.kind='folder' AND (d.path=f.path OR instr(d.path,f.path||'/')=1))`, site.ID, dir, prefix, dir); err != nil {
+			return err
+		}
+		_, err = tx.Exec("UPDATE sites SET catalog_rev=catalog_rev+1 WHERE id=?", site.ID)
+		return err
+	})
 }
 
-const columns="SELECT id,rev,site,path,name,kind,size,modified FROM files "
-func readFile(row interface{Scan(...any)error})(File,error){
- var f File
- err:=row.Scan(&f.ID,&f.Rev,&f.Site,&f.Path,&f.Name,&f.Kind,&f.Size,&f.Modified)
- return f,err
+const columns = "SELECT id,rev,site,path,name,kind,size,modified FROM files "
+
+func readFile(row interface{ Scan(...any) error }) (File, error) {
+	var f File
+	err := row.Scan(&f.ID, &f.Rev, &f.Site, &f.Path, &f.Name, &f.Kind, &f.Size, &f.Modified)
+	return f, err
 }
-func (s *Store) File(ctx context.Context,id string)(File,error){
- if err:=s.acquire(ctx);err!=nil{return File{},err}
- defer func(){<-s.gate}()
- return readFile(s.conn.QueryRowContext(ctx,columns+"WHERE id=?",id))
+func (s *Store) File(ctx context.Context, id string) (File, error) {
+	if err := s.acquire(ctx); err != nil {
+		return File{}, err
+	}
+	defer func() { <-s.gate }()
+	return readFile(s.conn.QueryRowContext(ctx, columns+"WHERE id=?", id))
 }
 
-type Query struct{
- Site,Dir,Text,Kind,Sort,Order string
- FoldersFirst,Search bool
- Offset,Limit int
+type Query struct {
+	Site, Dir, Text, Kind, Sort, Order string
+	FoldersFirst, Search               bool
+	Offset, Limit                      int
 }
 
-func(s *Store) Query(ctx context.Context,q Query)([]File,string,error){
- if err:=s.acquire(ctx);err!=nil{return nil,"",err}
- defer func(){<-s.gate}()
- var snapshot string
- where:="WHERE site=? AND parent=?"
- args:=[]any{q.Site,q.Dir}
- if q.Search{
- if err:=s.conn.QueryRowContext(ctx,"SELECT catalog_rev FROM sites WHERE id=?",q.Site).Scan(&snapshot);err!=nil{return nil,"",err}
- where="WHERE site=? AND instr(path,?)=1 AND instr(lower(name),lower(?))>0"
- args=[]any{q.Site,strings.TrimSuffix(q.Dir,"/")+"/",q.Text}
- if q.Kind!=""{where+=" AND kind=?";args=append(args,q.Kind)}
- }else if err:=s.conn.QueryRowContext(ctx,"SELECT snapshot FROM directories WHERE site=? AND path=?",q.Site,q.Dir).Scan(&snapshot);err!=nil{return nil,"",err}
- order:=" ORDER BY "
- if q.FoldersFirst{order+="(kind='folder') DESC, "}
- switch q.Sort{
- case "modified": order+="modified"
- case "size": order+="size"
- default:order+="name COLLATE NOCASE"
- }
- if q.Order=="desc"{order+=" DESC"}
- rows,err:=s.conn.QueryContext(ctx,columns+where+order+",path ASC LIMIT ? OFFSET ?",append(args,q.Limit+1,q.Offset)...)
- if err!=nil{return nil,"",err}
- defer rows.Close()
- out:=[]File{}
- for rows.Next(){
- f,err:=readFile(rows)
- if err!=nil{return nil,"",err}
- out=append(out,f)
- }
- return out,snapshot,rows.Err()
+func (s *Store) Query(ctx context.Context, q Query) ([]File, string, error) {
+	if err := s.acquire(ctx); err != nil {
+		return nil, "", err
+	}
+	defer func() { <-s.gate }()
+	var snapshot string
+	where := "WHERE site=? AND parent=?"
+	args := []any{q.Site, q.Dir}
+	if q.Search {
+		if err := s.conn.QueryRowContext(ctx, "SELECT catalog_rev FROM sites WHERE id=?", q.Site).Scan(&snapshot); err != nil {
+			return nil, "", err
+		}
+		where = "WHERE site=? AND instr(path,?)=1 AND instr(lower(name),lower(?))>0"
+		args = []any{q.Site, strings.TrimSuffix(q.Dir, "/") + "/", q.Text}
+		if q.Kind != "" {
+			where += " AND kind=?"
+			args = append(args, q.Kind)
+		}
+	} else if err := s.conn.QueryRowContext(ctx, "SELECT snapshot FROM directories WHERE site=? AND path=?", q.Site, q.Dir).Scan(&snapshot); err != nil {
+		return nil, "", err
+	}
+	order := " ORDER BY "
+	if q.FoldersFirst {
+		order += "(kind='folder') DESC, "
+	}
+	switch q.Sort {
+	case "modified":
+		order += "modified"
+	case "size":
+		order += "size"
+	default:
+		order += "name COLLATE NOCASE"
+	}
+	if q.Order == "desc" {
+		order += " DESC"
+	}
+	rows, err := s.conn.QueryContext(ctx, columns+where+order+",path ASC LIMIT ? OFFSET ?", append(args, q.Limit+1, q.Offset)...)
+	if err != nil {
+		return nil, "", err
+	}
+	defer rows.Close()
+	out := []File{}
+	for rows.Next() {
+		f, err := readFile(rows)
+		if err != nil {
+			return nil, "", err
+		}
+		out = append(out, f)
+	}
+	return out, snapshot, rows.Err()
 }

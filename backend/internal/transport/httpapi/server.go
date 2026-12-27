@@ -44,7 +44,7 @@ type Config struct {
 
 type server struct {
 	Config
-	remote remoteState
+	remote  remoteState
 	origins map[string]bool
 	patchMu sync.Mutex
 	idemMu  sync.Mutex
@@ -116,9 +116,11 @@ func (s *server) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	}
 	path := r.URL.Path
 	methods, ok := routes[path]
-	route,id:=remoteRoute(path)
-	if route!="" { methods,ok=remoteMethods[route] }
-	if (route=="" && r.URL.RawQuery != "") || r.URL.EscapedPath() != path || len(r.Header.Values("Cookie")) > 0 {
+	route, id := remoteRoute(path)
+	if route != "" {
+		methods, ok = remoteMethods[route]
+	}
+	if (route == "" && r.URL.RawQuery != "") || r.URL.EscapedPath() != path || len(r.Header.Values("Cookie")) > 0 {
 		w.fail(400, "invalid_request")
 		return
 	}
@@ -155,7 +157,10 @@ func (s *server) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		w.fail(503, "not_ready")
 		return
 	}
-	if route!="" {s.serveRemote(w,r,route,id);return}
+	if route != "" {
+		s.serveRemote(w, r, route, id)
+		return
+	}
 	switch path {
 	case "/v1/events":
 		nonce, err := base64.StdEncoding.DecodeString(r.Header.Get("Sec-WebSocket-Key"))
