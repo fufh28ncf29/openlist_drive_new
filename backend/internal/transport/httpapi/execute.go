@@ -171,6 +171,7 @@ func (s *server) dispatch(parent context.Context, t jobs.Task, report jobs.Repor
 		_ = s.Bus.Publish("files.changed", t.Job.ID, map[string]string{"siteId": p.Site})
 	}
 	switch t.Job.Kind {
+ case "sync.folder","sync.metadata":return s.executeSync(ctx,env,t,report)
 	case "index.scan":
 		var v scan
 		if err = json.Unmarshal(t.Input, &v); err != nil {

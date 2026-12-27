@@ -90,11 +90,11 @@ func (s *Store) Publish(ctx context.Context, site Site, dir, previous, next stri
 	})
 }
 
-const columns = "SELECT id,rev,site,path,name,kind,size,modified FROM files "
+const columns = "SELECT id,rev,site,path,name,kind,size,modified,EXISTS(SELECT 1 FROM records WHERE bucket='data:'||files.site||':favorites' AND records.id=files.path) FROM files "
 
 func readFile(row interface{ Scan(...any) error }) (File, error) {
 	var f File
-	err := row.Scan(&f.ID, &f.Rev, &f.Site, &f.Path, &f.Name, &f.Kind, &f.Size, &f.Modified)
+	err := row.Scan(&f.ID, &f.Rev, &f.Site, &f.Path, &f.Name, &f.Kind, &f.Size, &f.Modified,&f.Favorite)
 	return f, err
 }
 func (s *Store) File(ctx context.Context, id string) (File, error) {
