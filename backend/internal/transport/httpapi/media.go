@@ -199,9 +199,15 @@ func (s *server) memoMedia(w response, r *http.Request, key string, raw []byte, 
 	s.memoMutation(w, r, key, raw, apply, status)
 }
 func (s *server) memoMutation(w response, r *http.Request, key string, raw []byte, apply func() (any, []store.Change, error), status int) bool {
-	ctx := r.Context()
 	s.work.mu.Lock()
 	defer s.work.mu.Unlock()
+	return s.memoLocked(w, r, key, raw, apply, status)
+}
+
+// Caller serializes this key namespace (media or NAS). Slow NAS probes
+// must not stall unrelated queue and library writes.
+func (s *server) memoLocked(w response, r *http.Request, key string, raw []byte, apply func() (any, []store.Change, error), status int) bool {
+	ctx := r.Context()
 	id := fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
 	hash := fmt.Sprintf("%x", sha256.Sum256(raw))
 	var old memo

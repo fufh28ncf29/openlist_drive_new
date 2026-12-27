@@ -82,6 +82,8 @@ var meta = regexp.MustCompile(`(?i)^\[(ar|al|ti|by|length|re|ve|au):`)
 
 func Parse(lrc, source, rev string) Lyrics {
 	v := Lyrics{Rev: rev, Source: source, Lines: []Line{}}
+	// Bound expanded output as a single line may contain many timestamps.
+	remaining := 4 << 20
 	seen := map[int]int{}
 	for _, raw := range strings.Split(strings.TrimPrefix(lrc, "\ufeff"), "\n") {
 		line := strings.TrimSpace(raw)
@@ -104,6 +106,11 @@ func Parse(lrc, source, rev string) Lyrics {
 			times = append(times, min*60000+sec*1000+ms)
 			line = strings.TrimSpace(line[len(m[0]):])
 		}
+		count := max(1, len(times))
+		if count > 16384-len(v.Lines) || len(line) > remaining/count {
+			break
+		}
+		remaining -= count * len(line)
 		if len(times) == 0 {
 			v.Lines = append(v.Lines, Line{Text: line})
 			continue

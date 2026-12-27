@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"net/http"
@@ -248,8 +250,15 @@ func (s *server) nasRequest(w response, r *http.Request, p []string, key string)
 			workError(w, os.ErrInvalid)
 			return
 		}
+		// Avoid storing a password-verification oracle in SQLite.
+		if p[3] == "login" {
+			mac := hmac.New(sha256.New, []byte(s.Token))
+			mac.Write(raw)
+			clear(raw)
+			raw = mac.Sum(nil)
+		}
 		// Session receipts are valid only for this process and device revision.
-		changed := s.memoMutation(w, r, key+"\x00"+s.Instance+d.ID+d.Rev, raw, func() (any, []store.Change, error) {
+		changed := s.memoLocked(w, r, key+"\x00"+s.Instance+d.ID+d.Rev, raw, func() (any, []store.Change, error) {
 			var body any
 			switch p[3] {
 			case "probe":

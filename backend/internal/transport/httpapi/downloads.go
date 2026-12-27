@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -118,6 +117,8 @@ func (s *server) saveDownload(ctx context.Context, d *nas.Record, request string
 	return nil
 }
 func (s *server) runDownload(ctx context.Context, env transfer.Env, t jobs.Task) error {
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
 	s.work.reconcile.Lock()
 	defer s.work.reconcile.Unlock()
 	var v downloadTask
@@ -251,23 +252,9 @@ func (s *server) downloads(w response, r *http.Request, p []string, key string) 
 			}
 			continue
 		}
-		before := d.Public
-		switch d.Public.State {
-		case "queued":
-			if t, e := s.work.engine.Get(d.Public.Job); e == nil && t.Job.State == "failed" {
-				d.Public.State = "unknown"
-			}
-		case "removed":
-		default:
-			if budget.Err() == nil {
-				_ = d.Reconcile(budget, a)
-			}
-		}
-		if !reflect.DeepEqual(before, d.Public) {
-			if err = s.saveDownload(ctx, &d, w.id); err != nil {
-				workError(w, err)
-				return
-			}
+		if err = s.refreshDownload(ctx, budget, &d, a, w.id); err != nil {
+			workError(w, err)
+			return
 		}
 		if len(p) == 2 {
 			w.send(200, "data", d.Public)
@@ -277,9 +264,62 @@ func (s *server) downloads(w response, r *http.Request, p []string, key string) 
 			out = append(out, d.Public)
 		}
 	}
-	if len(p) == 2 {
-		workError(w, sql.ErrNoRows)
-		return
-	}
 	pageOf(w, r, out)
+}
+
+// A queued upstream task has remote IDs. Only the pre-submission record
+// must wait for the local worker before the first upstream lookup.
+func (s *server) refreshDownload(ctx, budget context.Context, d *nas.Record, a *nas.Session, request string) error {
+	before := d.Public
+	switch {
+	case d.Public.State == "queued" && len(d.IDs) == 0:
+		if t, e := s.work.engine.Get(d.Public.Job); e == nil && t.Job.State == "failed" {
+			d.Public.State = "unknown"
+		}
+	case d.Public.State != "removed" && budget.Err() == nil:
+		_ = d.Reconcile(budget, a)
+	}
+	if !reflect.DeepEqual(before, d.Public) {
+		return s.saveDownload(ctx, d, request)
+	}
+	return nil
+}
+
+// Refresh even when no downloads page is open. Limit each sweep and rotate
+// the starting point so one slow NAS cannot starve the other services.
+func (s *server) watchDownloads(ctx context.Context) {
+	defer close(s.work.watchDone)
+	tick := time.NewTicker(15 * time.Second)
+	defer tick.Stop()
+	start := 0
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		if s.Suspended != nil && s.Suspended() || !s.work.reconcile.TryLock() {
+			continue
+		}
+		budget, cancel := context.WithTimeout(ctx, 3*time.Second)
+		list, err := store.All[nas.Record](budget, s.Store, "downloads")
+		if err == nil {
+			for range list {
+				if budget.Err() != nil {
+					break
+				}
+				d := list[start%len(list)]
+				start = (start + 1) % len(list)
+				if allowed("succeeded, failed, removed, cancelled", d.Public.State) {
+					continue
+				}
+				a, err := s.downloadSession(budget, d)
+				if err == nil {
+					_ = s.refreshDownload(ctx, budget, &d, a, d.Public.Job)
+				}
+			}
+		}
+		cancel()
+		s.work.reconcile.Unlock()
+	}
 }

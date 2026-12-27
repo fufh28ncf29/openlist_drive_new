@@ -28,6 +28,8 @@ import (
 )
 
 type workState struct {
+	watchCancel   context.CancelFunc
+	watchDone     chan struct{}
 	nas           nas.Manager
 	nasMu         sync.Mutex
 	reconcile     sync.Mutex
@@ -60,10 +62,16 @@ func (s *server) startWorkers() error {
 		s.clock.stop = make(chan struct{})
 		s.clock.done = make(chan struct{})
 		go s.schedule()
+		ctx, cancel := context.WithCancel(context.Background())
+		w.watchCancel = cancel
+		w.watchDone = make(chan struct{})
+		go s.watchDownloads(ctx)
 	}
 	return err
 }
 func (s *server) Close() {
+	s.work.watchCancel()
+	<-s.work.watchDone
 	s.vault.stop()
 	<-s.vault.done
 	close(s.clock.stop)

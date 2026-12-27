@@ -49,6 +49,18 @@ func fixtureWithRenameFault(t *testing.T, remote, reject string) *fixture {
 			_ = json.NewDecoder(r.Body).Decode(&in)
 		}
 		switch r.URL.Path {
+		case "/api/fs/add_offline_download":
+			if in.Path != "/test" {
+				w.WriteHeader(400)
+				return
+			}
+			send(map[string]any{"tasks": []map[string]any{{"id": "local1"}}})
+		case "/api/task/offline_download/info":
+			if r.URL.Query().Get("tid") != "local1" {
+				w.WriteHeader(404)
+				return
+			}
+			send(map[string]any{"id": "local1", "state": 2, "progress": 100, "total_bytes": 120})
 		case "/api/me":
 			send(map[string]any{"id": 1, "username": "demo"})
 		case "/api/fs/list":

@@ -15,7 +15,7 @@ import (
 )
 
 var otpRequired = errors.New("otp required")
-var unsupported = errors.New("unsupported DSM API")
+var unsupported = openlist.ErrNotFound
 
 func (a *Session) dsm(ctx context.Context, api, method string, form url.Values, out any) error {
 	if a.Kind != "dsm" {
