@@ -24,123 +24,164 @@ import (
 )
 
 type Bootstrap struct {
-	BaseURL string `json:"baseUrl"`
-	WSURL string `json:"wsUrl"`
+	BaseURL    string `json:"baseUrl"`
+	WSURL      string `json:"wsUrl"`
 	InstanceID string `json:"instanceId"`
-	Token string `json:"token"`
+	Token      string `json:"token"`
 	APIVersion string `json:"apiVersion"`
 }
 
 type config struct {
-	Origins []string `json:"origins"`
-	Roots []httpapi.Root `json:"roots"`
+	Origins []string       `json:"origins"`
+	Roots   []httpapi.Root `json:"roots"`
 }
 
-func load(dir string) (config,error) {
+func load(dir string) (config, error) {
 	var c config
-	raw,err:=os.ReadFile(filepath.Join(dir,"runtime.json"))
-	if errors.Is(err,os.ErrNotExist) { return c,nil }
-	if err!=nil { return c,err }
-	if len(raw)>1<<20 || wire.Object(raw,&c)!=nil { return c,errors.New("invalid runtime.json") }
-	for _,o:=range c.Origins {
-		u,err:=url.Parse(o)
-		if err!=nil || u.Host=="" || u.User!=nil || u.Scheme+"://"+u.Host!=o ||
-			!slices.Contains([]string{"http","https","tauri","app"},u.Scheme) { return c,errors.New("invalid origin") }
+	raw, err := os.ReadFile(filepath.Join(dir, "runtime.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return c, nil
 	}
-	seen:=map[string]bool{}
-	for _,v:=range c.Roots {
-		if v.ID=="" || v.Label=="" || seen[v.ID] { return c,errors.New("invalid root") }
-		seen[v.ID]=true
+	if err != nil {
+		return c, err
 	}
-	return c,nil
+	if len(raw) > 1<<20 || wire.Object(raw, &c) != nil {
+		return c, errors.New("invalid runtime.json")
+	}
+	for _, o := range c.Origins {
+		u, err := url.Parse(o)
+		if err != nil || u.Host == "" || u.User != nil || u.Scheme+"://"+u.Host != o ||
+			!slices.Contains([]string{"http", "https", "tauri", "app"}, u.Scheme) {
+			return c, errors.New("invalid origin")
+		}
+	}
+	seen := map[string]bool{}
+	for _, v := range c.Roots {
+		if v.ID == "" || v.Label == "" || seen[v.ID] {
+			return c, errors.New("invalid root")
+		}
+		seen[v.ID] = true
+	}
+	return c, nil
 }
 
 type Runtime struct {
-	Info Bootstrap
-	lock *os.File
-	db *store.Store
-	bus *events.Bus
-	server *http.Server
-	engine kernel.Engine
-	health atomic.Value
-	cancel context.CancelFunc
+	Info      Bootstrap
+	lock      *os.File
+	db        *store.Store
+	bus       *events.Bus
+	server    *http.Server
+	engine    kernel.Engine
+	health    atomic.Value
+	cancel    context.CancelFunc
 	suspended atomic.Bool
-	booted chan struct{}
-	Done chan struct{}
-	once sync.Once
-	stopErr error
+	booted    chan struct{}
+	Done      chan struct{}
+	once      sync.Once
+	stopErr   error
 }
 
-func Start(dir string) (*Runtime,error) { return StartWith(dir,kernel.Default()) }
+func Start(dir string) (*Runtime, error) { return StartWith(dir, kernel.Default()) }
 
-func StartWith(dir string,e kernel.Engine) (*Runtime,error) {
-	if !filepath.IsAbs(dir) || e==nil { return nil,errors.New("absolute data directory and kernel required") }
-	if err:=os.MkdirAll(dir,0700);err!=nil { return nil,err }
-	lock,err:=os.OpenFile(filepath.Join(dir,"drive.lock"),os.O_CREATE|os.O_RDWR,0600)
-	if err!=nil { return nil,err }
-	if err=lockFile(lock);err!=nil { lock.Close();return nil,fmt.Errorf("profile locked: %w",err) }
-	ok:=false
-	defer func(){if !ok { lock.Close() }}()
-	cfg,err:=load(dir)
-	if err!=nil { return nil,err }
-	db,err:=store.Open(context.Background(),filepath.Join(dir,"drive.db"))
-	if err!=nil { return nil,err }
-	defer func(){if !ok { db.Close() }}()
-	coreDir:=filepath.Join(dir,"OpenList")
-	if err=os.MkdirAll(coreDir,0700);err!=nil { return nil,err }
-	listener,err:=net.Listen("tcp4","127.0.0.1:0")
-	if err!=nil { return nil,err }
-	host:=listener.Addr().String()
-	info:=Bootstrap{"http://"+host+"/v1","ws://"+host+"/v1/events",events.ID(),events.ID(),"v1"}
-	ctx,cancel:=context.WithCancel(context.Background())
-	r:=&Runtime{Info:info,lock:lock,db:db,bus:events.New(info.InstanceID),engine:e,cancel:cancel,booted:make(chan struct{}),Done:make(chan struct{})}
-	r.health.Store(kernel.Health{State:"starting",Stage:"bootstrap"})
-	_,stub:=e.(kernel.Stub)
-	handler:=httpapi.New(httpapi.Config{Host:host,Token:info.Token,Instance:info.InstanceID,Origins:cfg.Origins,Roots:cfg.Roots,Store:db,Bus:r.bus,Health:r.Health,LocalKernel:!stub,Suspended:r.suspended.Load})
-	r.server=&http.Server{Handler:handler,ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:15*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:16384}
-	ok=true
-	go func(){
+func StartWith(dir string, e kernel.Engine) (*Runtime, error) {
+	if !filepath.IsAbs(dir) || e == nil {
+		return nil, errors.New("absolute data directory and kernel required")
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
+	}
+	lock, err := os.OpenFile(filepath.Join(dir, "drive.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err = lockFile(lock); err != nil {
+		lock.Close()
+		return nil, fmt.Errorf("profile locked: %w", err)
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			lock.Close()
+		}
+	}()
+	cfg, err := load(dir)
+	if err != nil {
+		return nil, err
+	}
+	db, err := store.Open(context.Background(), filepath.Join(dir, "drive.db"))
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if !ok {
+			db.Close()
+		}
+	}()
+	coreDir := filepath.Join(dir, "OpenList")
+	if err = os.MkdirAll(coreDir, 0700); err != nil {
+		return nil, err
+	}
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	host := listener.Addr().String()
+	info := Bootstrap{"http://" + host + "/v1", "ws://" + host + "/v1/events", events.ID(), events.ID(), "v1"}
+	ctx, cancel := context.WithCancel(context.Background())
+	r := &Runtime{Info: info, lock: lock, db: db, bus: events.New(info.InstanceID), engine: e, cancel: cancel, booted: make(chan struct{}), Done: make(chan struct{})}
+	r.health.Store(kernel.Health{State: "starting", Stage: "bootstrap"})
+	_, stub := e.(kernel.Stub)
+	handler := httpapi.New(httpapi.Config{Host: host, Token: info.Token, Instance: info.InstanceID, Origins: cfg.Origins, Roots: cfg.Roots, Store: db, Bus: r.bus, Health: r.Health, LocalKernel: !stub, Suspended: r.suspended.Load})
+	r.server = &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
+	ok = true
+	go func() {
 		defer close(r.booted)
-		report:=func(h kernel.Health){
-			if ctx.Err()!=nil { return }
+		report := func(h kernel.Health) {
+			if ctx.Err() != nil {
+				return
+			}
 			r.health.Store(h)
-			_ = r.bus.Publish("kernel.changed","",h)
+			_ = r.bus.Publish("kernel.changed", "", h)
 		}
-		if err:=e.Start(ctx,coreDir,report);err!=nil {
-			report(kernel.Health{State:"failed",Stage:"initialization_failed"})
+		if err := e.Start(ctx, coreDir, report); err != nil {
+			report(kernel.Health{State: "failed", Stage: "initialization_failed"})
 		}
 	}()
-	go func(){
-		if err:=r.server.Serve(listener); !errors.Is(err,http.ErrServerClosed) { _=r.Stop() }
+	go func() {
+		if err := r.server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+			_ = r.Stop()
+		}
 	}()
-	return r,nil
+	return r, nil
 }
 
 func (r *Runtime) Health() kernel.Health { return r.health.Load().(kernel.Health) }
-func (r *Runtime) Suspend() { r.suspended.Store(true) }
-func (r *Runtime) Resume() { r.suspended.Store(false) }
+func (r *Runtime) Suspend()              { r.suspended.Store(true) }
+func (r *Runtime) Resume()               { r.suspended.Store(false) }
 
 func (r *Runtime) Stop() error {
-	r.once.Do(func(){
+	r.once.Do(func() {
 		defer close(r.Done)
 		r.cancel()
-		ctx,cancel:=context.WithTimeout(context.Background(),5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		r.bus.Close()
-		err:=r.server.Shutdown(ctx)
-		if err!=nil { _=r.server.Close() }
+		err := r.server.Shutdown(ctx)
+		if err != nil {
+			_ = r.server.Close()
+		}
 		select {
 		case <-r.booted:
-			err=errors.Join(err,r.engine.Stop(ctx))
+			err = errors.Join(err, r.engine.Stop(ctx))
 		case <-ctx.Done():
-			err=errors.Join(err,ctx.Err())
+			err = errors.Join(err, ctx.Err())
 		}
-		r.stopErr=errors.Join(err,r.db.Close(),r.lock.Close())
+		r.stopErr = errors.Join(err, r.db.Close(), r.lock.Close())
 	})
 	return r.stopErr
 }
 
-func (b Bootstrap) JSON() (string,error) {
-	data,err:=json.Marshal(b)
-	return string(data),err
+func (b Bootstrap) JSON() (string, error) {
+	data, err := json.Marshal(b)
+	return string(data), err
 }

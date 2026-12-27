@@ -87,7 +87,6 @@ func drivePrepare(dir string) error {
 	return nil
 }
 
-
 var boot struct {
 	sync.Mutex
 	attempted bool
@@ -100,18 +99,26 @@ var boot struct {
 func Guard(dir string, install func(func(int)) func(bool), initCore func() error) (err error) {
 	boot.Lock()
 	defer boot.Unlock()
-	if boot.attempted { return errors.New("restart_required") }
-	if err=drivePrepare(dir); err!=nil { return err }
-	boot.attempted=true
-	if runtime.GOOS=="ios" {
+	if boot.attempted {
+		return errors.New("restart_required")
+	}
+	if err = drivePrepare(dir); err != nil {
+		return err
+	}
+	boot.attempted = true
+	if runtime.GOOS == "ios" {
 		runtime.GOMAXPROCS(2)
-		debug.SetMemoryLimit(128<<20)
+		debug.SetMemoryLimit(128 << 20)
 	}
 	var cleanup func(bool)
-	defer func(){
-		if recover()!=nil { err=errors.New("OpenList initialization aborted") }
-		if cleanup!=nil { cleanup(err==nil) }
+	defer func() {
+		if recover() != nil {
+			err = errors.New("OpenList initialization aborted")
+		}
+		if cleanup != nil {
+			cleanup(err == nil)
+		}
 	}()
-	cleanup=install(func(int){panic("bootstrap exit")})
+	cleanup = install(func(int) { panic("bootstrap exit") })
 	return initCore()
 }

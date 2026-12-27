@@ -12,9 +12,13 @@ import (
 // Never link a second copy of SQLite or silently switch iOS to modernc.
 func driver() (string, error) {
 	want := "sqlite"
-	if runtime.GOOS == "ios" { want = "sqlite3" }
+	if runtime.GOOS == "ios" {
+		want = "sqlite3"
+	}
 	for _, name := range sql.Drivers() {
-		if name == want { return want, nil }
+		if name == want {
+			return want, nil
+		}
 	}
 	return "", errors.New("host SQLite driver not registered: " + want)
 }

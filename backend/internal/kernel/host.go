@@ -12,15 +12,19 @@ import (
 type Host interface {
 	Configure(string) error
 	InstallExitGuard(func(int)) func(bool)
-	Init(context.Context,func(Health)) error
+	Init(context.Context, func(Health)) error
 	Stop(context.Context) error
 }
 
-type Embedded struct { Host }
+type Embedded struct{ Host }
 
-func (e Embedded) Start(ctx context.Context,dir string,report func(Health)) error {
-	if err:=e.Configure(dir); err!=nil { return err }
-	initCore:=func()error{ return e.Init(ctx,report) }
-	if runtime.GOOS=="ios" { return ios.Guard(dir,e.InstallExitGuard,initCore) }
+func (e Embedded) Start(ctx context.Context, dir string, report func(Health)) error {
+	if err := e.Configure(dir); err != nil {
+		return err
+	}
+	initCore := func() error { return e.Init(ctx, report) }
+	if runtime.GOOS == "ios" {
+		return ios.Guard(dir, e.InstallExitGuard, initCore)
+	}
 	return initCore()
 }

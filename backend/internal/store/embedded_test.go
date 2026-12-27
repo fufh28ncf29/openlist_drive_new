@@ -3,11 +3,15 @@
 package store
 
 import (
-	"testing"
 	"database/sql"
+	"testing"
 )
 
 func TestMissingHostDriver(t *testing.T) {
-	if len(sql.Drivers())!=0 { t.Fatal("unexpected bundled driver") }
-	if _,err:=driver();err==nil { t.Fatal("accepted missing host driver") }
+	if len(sql.Drivers()) != 0 {
+		t.Fatal("unexpected bundled driver")
+	}
+	if _, err := driver(); err == nil {
+		t.Fatal("accepted missing host driver")
+	}
 }

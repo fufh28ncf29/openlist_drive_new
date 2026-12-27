@@ -16,13 +16,13 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version: '1.24.x'
-          cache-dependency-path: backend/go.mod
+          cache-dependency-path: backend/go.sum
       - name: Dependencies
         run: |
           go mod download
@@ -30,8 +30,7 @@ jobs:
           go mod tidy -diff
       - name: Check formatting
         run: |
-          gofmt -w .
-          git diff -U1 -- '*.go'
+          test -z "$(gofmt -l .)"
       - name: Unit and race tests
         if: hashFiles('backend/**/*.go') != ''
         run: |
@@ -60,7 +59,9 @@ jobs:
           PY
           go doc ./mobile
           go build -tags drive_cgo -buildmode=c-archive -o "$RUNNER_TEMP/mobile.a" ./mobile/cbridge
-          grep -E "extern .*(Start|Suspend|Resume|Stop|DriveFree)\(" "$RUNNER_TEMP/mobile.h"
+          for symbol in Start Suspend Resume Stop DriveFree; do
+            grep -E "extern .* $symbol\(" "$RUNNER_TEMP/mobile.h"
+          done
           go test -v ./cmd/drive-sidecar ./mobile
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/drive.exe" ./cmd/drive-sidecar
           CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -o "$RUNNER_TEMP/drive" ./cmd/drive-sidecar

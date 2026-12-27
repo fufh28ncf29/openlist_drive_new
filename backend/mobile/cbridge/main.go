@@ -16,25 +16,31 @@ import (
 
 //export Start
 func Start(dir *C.char) *C.char {
-	if dir==nil { return nil }
-	v,err:=mobile.Start(C.GoString(dir))
-	if err!=nil { return nil }
+	if dir == nil {
+		return nil
+	}
+	v, err := mobile.Start(C.GoString(dir))
+	if err != nil {
+		return nil
+	}
 	return C.CString(v)
 }
 
 //export Suspend
-func Suspend(){ mobile.Suspend() }
+func Suspend() { mobile.Suspend() }
 
 //export Resume
-func Resume(){ mobile.Resume() }
+func Resume() { mobile.Resume() }
 
 //export Stop
 func Stop() C.int {
-	if mobile.Stop()!=nil { return 1 }
+	if mobile.Stop() != nil {
+		return 1
+	}
 	return 0
 }
 
 //export DriveFree
-func DriveFree(v *C.char){ C.free(unsafe.Pointer(v)) }
+func DriveFree(v *C.char) { C.free(unsafe.Pointer(v)) }
 
-func main(){}
+func main() {}
