@@ -1,0 +1,54 @@
+name: Backend checks
+on:
+  push:
+    paths: ['backend/**', '.github/workflows/backend.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: backend-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache-dependency-path: backend/go.mod
+      - name: Dependencies
+        run: |
+          go mod download all
+          go mod verify
+          if [ -d internal ]; then
+            go mod tidy
+            if ! git diff --exit-code go.mod || ! git ls-files --error-unmatch go.sum; then
+              echo BEGINMOD
+              cat go.mod
+              echo BEGINSUM
+              cat go.sum
+              echo ENDSUM
+            fi
+          fi
+      - name: Unit and race tests
+        if: hashFiles('backend/**/*.go') != ''
+        run: |
+          go test ./...
+          go test -race ./...
+      - name: Validate entry points
+        if: hashFiles('backend/cmd/drive-sidecar/main.go') != ''
+        run: |
+          go vet ./...
+          go build -o "$RUNNER_TEMP/sidecar" ./cmd/drive-sidecar
+          go doc ./mobile
+          go test -v ./cmd/drive-sidecar ./mobile
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/drive.exe" ./cmd/drive-sidecar
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -o "$RUNNER_TEMP/drive" ./cmd/drive-sidecar
+          go build -tags openlist_embedded ./mobile
