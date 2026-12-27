@@ -1,0 +1,47 @@
+package store
+
+import (
+ "context"
+ "database/sql"
+ "encoding/json"
+)
+
+// Changes in one batch are committed together, including outbox and cursor updates.
+type Change struct{ Bucket,ID string; Value any }
+func (s *Store) Batch(ctx context.Context, changes ...Change)error{
+ return s.write(ctx,func(tx *sql.Tx)error{
+ for _,c:=range changes {
+ if c.Value==nil{
+ if _,err:=tx.Exec("DELETE FROM records WHERE bucket=? AND id=?",c.Bucket,c.ID);err!=nil{return err}
+ continue
+ }
+ raw,err:=json.Marshal(c.Value)
+ if err!=nil{return err}
+ if _,err=tx.Exec("INSERT OR REPLACE INTO records(bucket,id,body) VALUES(?,?,?)",c.Bucket,c.ID,raw);err!=nil{return err}
+ }
+ return nil
+ })
+}
+func (s *Store) Load(ctx context.Context,bucket,id string,v any)error{
+ if err:=s.acquire(ctx);err!=nil{return err}
+ defer func(){<-s.gate}()
+ var b []byte
+ if err:=s.conn.QueryRowContext(ctx,"SELECT body FROM records WHERE bucket=? AND id=?",bucket,id).Scan(&b);err!=nil{return err}
+ return json.Unmarshal(b,v)
+}
+func All[T any](ctx context.Context,s *Store,bucket string)([]T,error){
+ if err:=s.acquire(ctx);err!=nil{return nil,err}
+ defer func(){<-s.gate}()
+ rows,err:=s.conn.QueryContext(ctx,"SELECT body FROM records WHERE bucket=? ORDER BY id",bucket)
+ if err!=nil{return nil,err}
+ defer rows.Close()
+ list:=[]T{}
+ for rows.Next(){
+ var b []byte
+ var v T
+ if err:=rows.Scan(&b);err!=nil{return nil,err}
+ if err:=json.Unmarshal(b,&v);err!=nil{return nil,err}
+ list=append(list,v)
+ }
+ return list,rows.Err()
+}

@@ -16,6 +16,9 @@ var initial string
 //go:embed migrations/002.sql
 var catalog string
 
+//go:embed migrations/003.sql
+var records string
+
 var ErrRevision = errors.New("settings revision changed")
 
 type Settings struct {
@@ -84,14 +87,18 @@ func (s *Store) setup(ctx context.Context) error {
 			}
 			v = 1
 		}
-		if v < 1 || v > 2 {
+		if v < 1 || v > 3 {
 			return fmt.Errorf("unsupported schema version %d", v)
 		}
 		if err := tx.QueryRow("SELECT version FROM schema_migrations WHERE version=?", v).Scan(&v); err != nil {
 			return err
 		}
 		if v == 1 {
-			_, err := tx.Exec(catalog)
+			if _, err := tx.Exec(catalog); err != nil { return err }
+ v = 2
+ }
+ if v == 2 {
+ _, err := tx.Exec(records)
 			return err
 		}
 		return nil
