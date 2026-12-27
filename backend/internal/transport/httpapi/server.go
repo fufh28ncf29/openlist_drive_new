@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net/http"
 	"runtime"
+ "github.com/fufh28ncf29/openlist_drive_new/backend/internal/tools"
 	"strconv"
 	"strings"
 	"sync"
@@ -142,7 +143,7 @@ func (s *server) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 			w.fail(403, "forbidden")
 			return
 		}
-		h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, If-Match, Idempotency-Key")
+		h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, If-Match, If-None-Match, Idempotency-Key")
 		h.Set("Access-Control-Allow-Methods", methods)
 		w.WriteHeader(204)
 		return
@@ -190,7 +191,8 @@ func (s *server) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		s.idempotent(w, r)
 	case "/v1/status":
 		caps := map[string]bool{"persistentCredentials": s.vault.provider != nil, "localKernel": s.LocalKernel, "systemSQLite": runtime.GOOS == "ios", "range": true, "rclone": false, "ffmpeg": false, "ffprobe": false, "trash": false, "versions": false, "remoteLyrics": false, "bookSources": false, "nas": false}
-		w.send(200, "data", map[string]any{"instanceId": s.Instance, "version": "0.1.0", "apiVersion": "v1", "ready": s.Suspended == nil || !s.Suspended(), "seq": s.Bus.Head(), "kernel": s.Health(), "capabilities": caps, "tools": []any{}})
+		for _,t:=range tools.List(){caps[t.Name]=t.Available}
+ w.send(200, "data", map[string]any{"instanceId": s.Instance, "version": "0.1.0", "apiVersion": "v1", "ready": s.Suspended == nil || !s.Suspended(), "seq": s.Bus.Head(), "kernel": s.Health(), "capabilities": caps, "tools": tools.List()})
 	case "/v1/kernel":
 		w.send(200, "data", s.Health())
 	case "/v1/roots":

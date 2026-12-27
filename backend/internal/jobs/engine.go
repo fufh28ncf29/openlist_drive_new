@@ -37,7 +37,15 @@ type Result struct {
 	Outcome string   `json:"outcome"`
 	Problem *Problem `json:"problem,omitempty"`
 }
+type Artifact struct {
+ ID string `json:"id"`
+ Name string `json:"name"`
+ Mime string `json:"mime"`
+ Size string `json:"size"`
+ Expires time.Time `json:"expiresAt"`
+}
 type Job struct {
+ Artifact *Artifact `json:"artifact,omitempty"`
 	ID       string    `json:"id"`
 	Rev      string    `json:"rev"`
 	Site     string    `json:"siteId,omitempty"`
@@ -321,6 +329,11 @@ func (e *Engine) execute(id string) {
 		return
 	}
 	state := "succeeded"
+ if err==nil&&current.Job.Kind=="tools.media"{
+  var artifact Artifact
+  err=e.db.Load(ctx,"artifacts",id,&artifact)
+  if err==nil{current.Job.Artifact=&artifact}
+ }
 	if errors.Is(err, Offline) {
 		state = "waiting"
 	} else if err != nil {

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+ "github.com/fufh28ncf29/openlist_drive_new/backend/internal/tools"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
@@ -68,7 +69,8 @@ func workMethods(p string) string {
 	if !strings.HasPrefix(p, "/v1/") {
 		return ""
 	}
-	if methods := syncMethods(parts); methods != "" {
+	if m:=mediaMethods(parts);m!=""{return m}
+ if methods := syncMethods(parts); methods != "" {
 		return methods
 	}
 	switch p {
@@ -103,7 +105,8 @@ func workMethods(p string) string {
 }
 func workError(w response, err error) {
 	switch {
-	case errors.Is(err, jobs.Conflict):
+	case errors.Is(err,tools.ErrUnavailable):w.fail(422,"capability_unavailable")
+ case errors.Is(err, jobs.Conflict):
 		w.fail(409, "conflict")
 	case errors.Is(err, os.ErrInvalid):
 		w.fail(422, "validation_failed")
@@ -161,7 +164,8 @@ func (s *server) workRequest(w response, r *http.Request) {
 		return
 	}
 	key = r.URL.Path + "\x00" + key
-	if parts[0] == "sync" || parts[0] == "favorites" {
+	if mediaMethods(parts)!=""{s.mediaRequest(w,r,parts,key);return}
+ if parts[0] == "sync" || parts[0] == "favorites" {
 		s.syncRequest(w, r, parts, key)
 		return
 	}
