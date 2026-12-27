@@ -28,7 +28,15 @@ type Exif struct {
 func orientation(raw []byte) (out Exif, date string) {
 	// Some malformed TIFFs trigger a panic inside the legacy EXIF reader.
 	defer func() { _ = recover() }()
-	for _, magic := range [][]byte{[]byte("II*\x00"), []byte("MM\x00*")} {
+	if isHEIC(raw){
+  if v,err:=heic.DecodeExif(bytes.NewReader(raw));err==nil{
+   out=Exif{Model:v.Model,ISO:v.ISOSpeed,Orientation:v.Orientation}
+   stamp:=v.DateTimeOriginal;if stamp==""{stamp=v.DateTime}
+   if t,e:=time.ParseInLocation("2006:01:02 15:04:05",stamp,time.Local);e==nil{date=t.Format(time.RFC3339)}
+   return
+  }
+ }
+ for _, magic := range [][]byte{[]byte("II*\x00"), []byte("MM\x00*")} {
 		n := bytes.Index(raw, magic)
 		if n < 0 {
 			continue

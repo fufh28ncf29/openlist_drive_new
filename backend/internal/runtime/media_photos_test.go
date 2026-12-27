@@ -18,12 +18,18 @@ func TestPhotoAlbum(t *testing.T){
  f:=fixtureAt(t,t.TempDir())
  var b bytes.Buffer
  png.Encode(&b,image.NewRGBA(image.Rect(0,0,96,48)))
- mustWrite(t,f.remote,"Bther.PNG",b.String())
+ mustWrite(t,f.remote,"Other.PNG",b.String())
  mustWrite(t,f.remote,"omit.mov","omitted")
  for i:=0;i<197;i++{mustWrite(t,f.remote,fmt.Sprintf("A%03d.txt",i),"")}
  // Separate the two inputs across index pages (offsets 199 and 200).
- mustWrite(t,f.remote,"Z.HEIC","unknown metadata")
- mustWrite(t,f.remote,"Z.mov","motion")
+ heic,mov:="unknown metadata","motion"
+ if source:=os.Getenv("DRIVE_HEIC_FIXTURE");source!=""{
+  img,err:=os.ReadFile(source);if err!=nil{t.Fatal(err)}
+  movie,err:=os.ReadFile(os.Getenv("DRIVE_MOV_FIXTURE"));if err!=nil{t.Fatal(err)}
+  heic,mov=string(img),string(movie)
+ }
+ mustWrite(t,f.remote,"Z.HEIC",heic)
+ mustWrite(t,f.remote,"Z.mov",mov)
  var l photos.Library
  input:=fmt.Sprintf(`{"root":{"siteId":%q,"path":"/"},"kind":"photos","recursive":true,"exclude":["omit*"]}`,f.site)
  f.call("POST","/libraries",input,201,&l)
@@ -44,6 +50,11 @@ func TestPhotoAlbum(t *testing.T){
  f.call("GET",base+"&kind=live","",200,&res)
  if len(res.Items)!=1||res.Items[0].Motion==nil{t.Fatal(res)}
  a:=res.Items[0]
+ if os.Getenv("DRIVE_TEST_TOOLS")=="1"{
+  if a.Width<=0||a.Height<=0||a.Duration!=1000{t.Fatal(a)}
+  f.run("/tools/media",fmt.Sprintf(`{"fileId":%q,"action":"probe"}`,*a.Motion))
+  f.run("/tools/media",fmt.Sprintf(`{"fileId":%q,"action":"frame","atMs":500,"edge":128}`,*a.Motion))
+ }
  endpoint:="/photos/"+a.ID
  f.call("PATCH",endpoint,`{"favorite":true}`,428,nil)
  patch:=func(rev string,code int){

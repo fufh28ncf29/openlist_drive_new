@@ -91,7 +91,15 @@ func (s *server) updatePhotos(ctx context.Context,env transfer.Env,l photos.Libr
    f,err:=s.Store.File(ctx,a.File);if err!=nil{return err}
    if f.Site!=l.Root.Site{return os.ErrPermission}
    m,err:=photos.Read(ctx,env.Clients[f.Site],f);if err!=nil{return err}
-   fresh[id]=m;changes=append(changes,store.Change{Bucket:"probe",ID:f.ID+":"+f.Rev,Value:m})
+   var prev media.Metadata
+   k:=f.ID+":"+f.Rev
+   if e:=s.Store.Load(ctx,"probe",k,&prev);e==nil{
+    m.Tracks=prev.Tracks
+    if m.Width==0{m.Width,m.Height=prev.Width,prev.Height}
+    if m.Duration==0{m.Duration=prev.Duration}
+    if m.Identifier==""{m.Identifier=prev.Identifier}
+   }
+   fresh[id]=m;changes=append(changes,store.Change{Bucket:"probe",ID:k,Value:m})
    if err=report("metadata",int64(i+1),int64(len(ids)),"items",nil);err!=nil{return err}
   }
  }

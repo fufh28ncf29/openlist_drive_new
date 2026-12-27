@@ -25,4 +25,6 @@ jobs:
           export DRIVE_FFMPEG="$(command -v ffmpeg)" DRIVE_FFPROBE="$(command -v ffprobe)" DRIVE_RCLONE="$(command -v rclone)" DRIVE_TEST_TOOLS=1
           go mod download github.com/gen2brain/heic
           export DRIVE_HEIC_FIXTURE="$(go list -m -f '{{.Dir}}' github.com/gen2brain/heic)/testdata/test.heic"
-          go test -count=1 -v -run 'TestRealTools|TestRealHEIC|TestMedia|TestPhoto' ./internal/tools ./internal/runtime
+          export DRIVE_MOV_FIXTURE="$RUNNER_TEMP/pair.mov"
+          ffmpeg -nostdin -v error -f lavfi -i color=c=blue:s=128x64:r=10 -t 1 -c:v mpeg4 "$DRIVE_MOV_FIXTURE"
+          go test -tags nodynamic -count=1 -v -run 'TestRealTools|TestRealHEIC|TestMedia|TestPhoto' ./internal/tools ./internal/runtime

@@ -331,3 +331,14 @@ func (s *server) artifact(w response, r *http.Request, id string) {
 	w.Header().Set("ETag", strconv.Quote(a.ID))
 	http.ServeContent(w, r, a.Name, time.Time{}, file)
 }
+
+// Preserve tombstones for 410 responses after removing the bytes.
+func (s *server) expireArtifacts(now time.Time){
+ list,err:=store.All[jobs.Artifact](context.Background(),s.Store,"artifacts")
+ if err!=nil{return}
+ for _,a:=range list{
+  if now.After(a.Expires)&&filepath.Base(a.ID)==a.ID{
+   _=os.Remove(filepath.Join(s.work.temp,"artifact-"+a.ID))
+  }
+ }
+}
