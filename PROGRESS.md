@@ -1,3 +1,3 @@
-- 已完成（2A–2E）｜双入口、SQLite、HTTP/WS、站点与索引、文件任务与同步、可选内嵌 OpenList、加密会话和容器启动守卫。
-- 核心入口｜backend/ 下 cmd/drive-sidecar、mobile、internal/{runtime,transport/httpapi,jobs,sync,secrets}、host/link.py。
-- 遗留｜默认 Stub，实核需链接。Android 需宿主注入密钥，无密钥仅内存。未验四端真机、LiveContainer、真实 NAS，媒体工具待接入。
+- 已完成（2A–2F）｜双入口、SQLite、HTTP/WS、站点、索引、文件任务与同步、可选实核、加密会话、Rclone 暂存、FFmpeg 抽帧、ffprobe 探测、缩略图、媒体详情和本地进度。
+- 核心入口｜backend/ 下 cmd/drive-sidecar、mobile、host/link.py、internal/{runtime,jobs,sync,media,tools,transport/httpapi}。
+- 遗留｜默认 Stub，实核需链接。Android 需注入密钥，外部工具需宿主配置，缩略图只输出 JPEG。未验 Apple 真机与 NAS，进度尚未跨设备。
