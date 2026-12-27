@@ -22,3 +22,14 @@ func TestBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRangeResponse(t *testing.T) {
+	for _, span := range []string{"bytes=2-4", "bytes=2-", "bytes=-3", "bytes=2-10"} {
+		if !matchesRange(span, "bytes 2-4/5", 3) {
+			t.Fatal(span)
+		}
+	}
+	if matchesRange("bytes=2-4", "bytes 0-2/5", 3) || matchesRange("bytes=2-4", "bytes 2-4/5", 5) {
+		t.Fatal("accepted wrong offset or length")
+	}
+}

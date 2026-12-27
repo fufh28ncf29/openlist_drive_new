@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -219,7 +220,7 @@ func (c Client) Stream(ctx context.Context, path, span string) (*http.Response, 
 		err = ErrNotFound
 	case res.StatusCode == 416 || (span != "" && res.StatusCode == 200):
 		err = ErrRange
-	case span != "" && res.StatusCode == 206 && strings.HasPrefix(res.Header.Get("Content-Range"), "bytes "):
+	case span != "" && res.StatusCode == 206 && matchesRange(span, res.Header.Get("Content-Range"), res.ContentLength):
 		return res, nil
 	case span == "" && res.StatusCode == 200:
 		return res, nil
@@ -228,4 +229,42 @@ func (c Client) Stream(ctx context.Context, path, span string) (*http.Response, 
 	}
 	res.Body.Close()
 	return nil, err
+}
+
+// Reject a 206 for the wrong segment before it can corrupt a seek or download.
+func matchesRange(span, actual string, length int64) bool {
+	if !strings.HasPrefix(span, "bytes=") || !strings.HasPrefix(actual, "bytes ") {
+		return false
+	}
+	wantStart, wantEnd, ok := strings.Cut(span[6:], "-")
+	if !ok {
+		return false
+	}
+	segment, total, ok := strings.Cut(actual[6:], "/")
+	if !ok {
+		return false
+	}
+	start, end, ok := strings.Cut(segment, "-")
+	first, e1 := strconv.ParseInt(start, 10, 64)
+	last, e2 := strconv.ParseInt(end, 10, 64)
+	size, e3 := strconv.ParseInt(total, 10, 64)
+	if !ok || e1 != nil || e2 != nil || e3 != nil || first < 0 || last < first || last >= size {
+		return false
+	}
+	if length >= 0 && length != last-first+1 {
+		return false
+	}
+	if wantStart == "" {
+		n, err := strconv.ParseInt(wantEnd, 10, 64)
+		return err == nil && n > 0 && first == max(0, size-n) && last == size-1
+	}
+	offset, err := strconv.ParseInt(wantStart, 10, 64)
+	if err != nil || offset != first {
+		return false
+	}
+	if wantEnd == "" {
+		return last == size-1
+	}
+	limit, err := strconv.ParseInt(wantEnd, 10, 64)
+	return err == nil && last == min(limit, size-1)
 }

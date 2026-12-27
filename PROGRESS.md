@@ -1,3 +1,3 @@
-- 已完成（2A）｜双入口运行时、SQLite、HTTP 基础接口、WebSocket 票据与重放。
-- 核心入口｜backend/ 下的 cmd/drive-sidecar/main.go、mobile/mobile.go、internal/runtime/runtime.go、internal/transport/httpapi/server.go。
-- 遗留｜内核默认 Stub，openlist_real 缺 linkedOpenList 适配器。移动端嵌入需宿主注册 SQLite，未真机验证。
+- 已完成（2A–2B）｜双入口、SQLite、HTTP/WS、远程 OpenList 站点与登录、目录快照、本地搜索、文件详情和单段 Range 读取。
+- 核心入口｜backend/ 下的 cmd/drive-sidecar/main.go、mobile/mobile.go、internal/runtime/runtime.go、internal/transport/httpapi/{server,sites,browse}.go、internal/index/index.go。
+- 遗留｜本机内核仍为 Stub，缺 linkedOpenList 和移动端真机验证。令牌仅存内存，重启需重登。目录按需建索引，刷新用 Cache-Control: no-cache。异步扫描、写操作和任务引擎尚未实现。

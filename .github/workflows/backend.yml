@@ -30,8 +30,7 @@ jobs:
           go mod tidy -diff
       - name: Check formatting
         run: |
-          gofmt -w .
-          git diff -- "*.go"
+          test -z "$(gofmt -l .)"
       - name: Unit and race tests
         if: hashFiles('backend/**/*.go') != ''
         run: |
