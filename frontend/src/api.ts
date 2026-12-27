@@ -1,0 +1,348 @@
+import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
+import { QueryClient } from "@tanstack/react-query";
+
+export interface Bootstrap {
+  baseUrl: string;
+  wsUrl: string;
+  instanceId: string;
+  token: string;
+  apiVersion: string;
+}
+export type Site = {
+  id: string;
+  rev: string;
+  name: string;
+  authenticated: boolean;
+  kind: "remote" | "embedded";
+  baseUrl?: string;
+};
+export type Kind =
+  "folder" | "photo" | "video" | "audio" | "document" | "book" | "other";
+export type Entry = {
+  id: string;
+  rev: string;
+  name: string;
+  siteId: string;
+  path: string;
+  kind: Kind;
+  size: string | null;
+  modifiedAt: string | null;
+  favorite: boolean;
+  mime?: string;
+};
+export type Page<T> = { items: T[]; next: string | null; snapshot: string };
+export type Job = {
+  id: string;
+  rev: string;
+  kind: string;
+  state: string;
+  progress: { done: string; total: string | null; unit: string };
+  actions: string[];
+  createdAt: string;
+  artifact?: { id: string; name: string };
+};
+export type Status = {
+  ready: boolean;
+  kernel: { state: string };
+  capabilities: Record<string, boolean>;
+};
+export const cache = new QueryClient({
+  defaultOptions: {
+    queries: { retry: false, staleTime: 20000, refetchOnWindowFocus: false },
+  },
+});
+let boot: Bootstrap;
+export class Failure extends Error {
+  constructor(
+    public code: string,
+    public status = 0,
+  ) {
+    super(
+      (
+        {
+          forbidden: "请重新登录，或检查当前账号的操作权限",
+          unauthorized: "连接已失效，请重新启动应用",
+          offline: "站点暂时离线",
+          not_found: "找不到该项目，请刷新目录",
+          validation_failed: "请检查输入内容",
+          invalid_request: "请求格式有误",
+          upstream_failed: "无法读取上游数据，请检查站点连接",
+          revision_mismatch: "内容已有变化，请刷新后重新确认",
+          cursor_expired: "目录已更新，请重新载入",
+          conflict: "已存在同名项目或操作冲突",
+          capability_unavailable: "当前环境不支持这项操作",
+          invalid_range: "站点不支持分段读取",
+          expired: "文件已过期",
+        } as Record<string, string>
+      )[code] ?? "请求未完成，请稍后重试",
+    );
+  }
+}
+export function message(e: unknown) {
+  return e instanceof TypeError
+    ? "无法连接服务，请检查网络后重试"
+    : e instanceof Error
+      ? e.message
+      : "操作未完成";
+}
+export async function initialize() {
+  if (isTauri()) boot = await invoke<Bootstrap>("bootstrap");
+  else if (import.meta.env.DEV && location.hostname === "127.0.0.1") {
+    const r = await fetch("/__drive/bootstrap", {
+      method: "POST",
+      headers: { "X-Drive-Demo": "1" },
+    });
+    if (!r.ok)
+      throw Error("请通过 Tauri 启动，或运行 npm run demo 连接本地示例空间。");
+    boot = await r.json();
+  } else throw Error("请从 OpenList Drive 应用启动。");
+  if (
+    boot.apiVersion !== "v1" ||
+    !/^http:\/\/127\.0\.0\.1:\d+\/v1$/.test(boot.baseUrl) ||
+    boot.wsUrl !== boot.baseUrl.replace("http:", "ws:") + "/events" ||
+    !boot.token
+  )
+    throw Error("本地服务启动信息无效");
+  return get<Status>("/status");
+}
+export function url(
+  path: string,
+  params: Record<string, string | number | undefined>,
+) {
+  const q = new URLSearchParams();
+  for (const [key, v] of Object.entries(params))
+    if (v !== undefined) q.set(key, String(v));
+  return path + "?" + q.toString();
+}
+async function request(path: string, opts: RequestInit = {}) {
+  if (!/^\/[a-z]/.test(path)) throw Error("无效的请求地址");
+  const headers = new Headers(opts.headers);
+  headers.set("Authorization", "Bearer " + boot.token);
+  if (opts.method === "POST" && !headers.has("Idempotency-Key"))
+    headers.set("Idempotency-Key", crypto.randomUUID());
+  const r = await fetch(boot.baseUrl + path, {
+    ...opts,
+    headers,
+    credentials: "omit",
+    redirect: "error",
+    referrerPolicy: "no-referrer",
+  });
+  if (!r.ok) {
+    const problem = await r.json().catch(() => null);
+    throw new Failure(problem?.error?.code || "failed", r.status);
+  }
+  return r;
+}
+export async function get<T>(
+  path: string,
+  signal?: AbortSignal,
+  refresh = false,
+): Promise<T> {
+  const r = await request(path, {
+    signal,
+    headers: refresh ? { "Cache-Control": "no-cache" } : {},
+  });
+  return (await r.json()).data;
+}
+export async function write<T = unknown>(
+  path: string,
+  body?: unknown,
+  method = "POST",
+  rev?: string,
+  signal?: AbortSignal,
+): Promise<T> {
+  const headers = new Headers();
+  if (body !== undefined) headers.set("Content-Type", "application/json");
+  if (rev !== undefined)
+    headers.set(
+      rev === "0" ? "If-None-Match" : "If-Match",
+      rev === "0" ? "*" : JSON.stringify(rev),
+    );
+  const r = await request(path, {
+    method,
+    headers,
+    signal,
+    body: JSON.stringify(body),
+  });
+  return (await r.json()).data;
+}
+export const content = (id: string) => "/files/" + id + "/content";
+export async function blob(path: string, signal?: AbortSignal) {
+  return (await request(path, { signal })).blob();
+}
+export const mediaURL = (id: string) =>
+  isTauri() ? convertFileSrc(id, "drive-media") : "/__drive/media/" + id;
+export async function download(path: string, name: string) {
+  const r = await request(path);
+  const picker = (
+    window as Window & {
+      showSaveFilePicker?: (o: {
+        suggestedName: string;
+      }) => Promise<{ createWritable(): Promise<WritableStream> }>;
+    }
+  ).showSaveFilePicker;
+  if (picker && r.body) {
+    const h = await picker.call(window, { suggestedName: name });
+    await r.body.pipeTo(await h.createWritable());
+    return;
+  }
+  if (Number(r.headers.get("content-length")) > 256 * 1024 * 1024) {
+    await r.body?.cancel();
+    throw Error("文件超过 256 MB，请使用支持直接写入磁盘的客户端");
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(await r.blob());
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+}
+export const sleep = (ms: number) =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+export async function waitJob(job: Job, signal?: AbortSignal) {
+  for (let i = 0; i < 180; i++) {
+    if (job.state === "succeeded") return job;
+    if (["partial", "cancelled", "failed"].includes(job.state))
+      throw Error(
+        job.state === "partial"
+          ? "仅部分项目已完成，请查看任务记录"
+          : "任务未完成，请检查站点权限或同名文件",
+      );
+    if (job.state === "waiting" || job.state === "paused") break;
+    signal?.throwIfAborted();
+    await sleep(Math.min(100 + i * 50, 950));
+    job = await get<Job>("/jobs/" + job.id, signal);
+  }
+  throw Error("任务仍在等待或处理中，请到传输任务查看");
+}
+export async function upload(
+  siteId: string,
+  path: string,
+  file: File,
+  progress: (n: number) => void,
+  signal: AbortSignal,
+) {
+  type Upload = { id: string; offset: string; maxChunkBytes: number };
+  const u = await write<Upload>("/uploads", {
+    destination: { siteId, path },
+    size: String(file.size),
+    collision: "fail",
+  });
+  let offset = Number(u.offset);
+  const base = "/uploads/" + u.id;
+  try {
+    while (offset < file.size) {
+      const data = await file
+        .slice(offset, offset + u.maxChunkBytes)
+        .arrayBuffer();
+      const digest = new Uint8Array(
+        await crypto.subtle.digest("SHA-256", data),
+      );
+      const hash = Array.from(digest, (n) =>
+        n.toString(16).padStart(2, "0"),
+      ).join("");
+      const r = await request(base + "/chunks/" + offset, {
+        method: "PUT",
+        signal,
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "X-Chunk-SHA256": hash,
+        },
+        body: data,
+      });
+      const next = Number((await r.json()).data.offset);
+      if (next !== offset + data.byteLength) throw Error("上传位置不一致");
+      offset = next;
+      progress(offset / file.size);
+    }
+    signal.throwIfAborted();
+  } catch (e) {
+    await write(base, undefined, "DELETE").catch(() => {});
+    throw e;
+  }
+  return waitJob(
+    await write<Job>(base + "/complete", {
+      size: String(file.size),
+      checksum: "",
+    }),
+  );
+}
+export function subscribe(onStatus: (online: boolean) => void) {
+  let closed = false,
+    ws: WebSocket | undefined,
+    after: string | undefined,
+    timer: number | undefined,
+    failures = 0;
+  function retry() {
+    onStatus(false);
+    if (!closed)
+      timer = window.setTimeout(
+        connect,
+        Math.min(20000, 800 * 2 ** failures++),
+      );
+  }
+  async function connect() {
+    try {
+      const { ticket } = await write<{ ticket: string }>("/events/tickets");
+      if (closed) return;
+      const socket = (ws = new WebSocket(boot.wsUrl));
+      socket.onopen = () =>
+        socket.send(
+          JSON.stringify({
+            type: "hello",
+            instanceId: boot.instanceId,
+            ticket,
+            after,
+          }),
+        );
+      socket.onclose = () => {
+        if (!closed) retry();
+      };
+      socket.onmessage = ({ data }) => {
+        const e = JSON.parse(data);
+        if (e.type === "reset" || e.instanceId !== boot.instanceId) {
+          after = undefined;
+          socket.close();
+          return;
+        }
+        if (e.type === "ready") {
+          if (!after) void cache.invalidateQueries();
+          after = e.head;
+          onStatus(true);
+          failures = 0;
+          return;
+        }
+        if (after && BigInt(e.seq) <= BigInt(after)) return;
+        if (after && BigInt(e.seq) !== BigInt(after) + 1n) {
+          after = undefined;
+          socket.close();
+          return;
+        }
+        after = e.seq;
+        const scope = e.type.split(".")[0];
+        const keys: Record<string, string[]> = {
+          job: ["jobs"],
+          files: ["files", "favorites"],
+          library: ["libraries", "center"],
+          photos: ["center"],
+          site: ["sites"],
+          kernel: ["status"],
+          music: ["center"],
+          cinema: ["center"],
+        };
+        for (const k of keys[scope] ?? [])
+          void cache.invalidateQueries(
+            { queryKey: [k], refetchType: "active" },
+            { cancelRefetch: false },
+          );
+      };
+    } catch {
+      if (!closed) retry();
+    }
+  }
+  void connect();
+  return () => {
+    closed = true;
+    clearTimeout(timer);
+    ws?.close();
+  };
+}

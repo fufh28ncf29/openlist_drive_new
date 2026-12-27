@@ -315,3 +315,21 @@ func TestLockKernelFailureAndShutdown(t *testing.T) {
 		t.Fatal("token not rotated")
 	}
 }
+
+func TestWebViewPreflight(t *testing.T) {
+	b := start(t).Info
+	for _, tc := range []struct{ method, path, header string }{
+		{"PUT", "/uploads/id/chunks/0", "X-Chunk-SHA256"},
+		{"GET", "/files", "Cache-Control"},
+		{"GET", "/files/id/content", "Range"},
+	} {
+		q := req(b, "OPTIONS", tc.path, "")
+		q.Header.Del("Authorization")
+		q.Header.Set("Access-Control-Request-Method", tc.method)
+		q.Header.Set("Access-Control-Request-Headers", "authorization,"+tc.header)
+		_, h := check(t, q, 204)
+		if !strings.Contains(h.Get("Access-Control-Allow-Headers"), tc.header) || !strings.Contains(h.Get("Access-Control-Expose-Headers"), "Content-Range") {
+			t.Fatal(tc)
+		}
+	}
+}

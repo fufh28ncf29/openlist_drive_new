@@ -122,7 +122,7 @@ func (s *server) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	}
 	if origin != "" {
 		h.Set("Access-Control-Allow-Origin", origin)
-		h.Set("Access-Control-Expose-Headers", "ETag, X-Request-Id")
+		h.Set("Access-Control-Expose-Headers", "ETag, X-Request-Id, Content-Range, Accept-Ranges, Content-Disposition")
 	}
 	path := r.URL.Path
 	methods, ok := routes[path]
@@ -143,7 +143,7 @@ func (s *server) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 			w.fail(403, "forbidden")
 			return
 		}
-		h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, If-Match, If-None-Match, Idempotency-Key")
+		h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, If-Match, If-None-Match, Idempotency-Key, X-Chunk-SHA256, Cache-Control, Range")
 		h.Set("Access-Control-Allow-Methods", methods)
 		w.WriteHeader(204)
 		return
