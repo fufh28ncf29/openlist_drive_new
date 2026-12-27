@@ -77,6 +77,10 @@ func precondition(w response, r *http.Request, rev string) bool {
 		header = "If-None-Match"
 		want = "*"
 	}
+	if rev != "0" && r.Header.Get("If-None-Match") == "*" {
+		w.fail(412, "revision_mismatch")
+		return false
+	}
 	if r.Header.Get(header) == "" {
 		w.fail(428, "precondition_required")
 		return false

@@ -2,11 +2,11 @@ package transfer
 
 import (
 	"context"
- "github.com/fufh28ncf29/openlist_drive_new/backend/internal/tools"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/tools"
 	"io"
 	"io/fs"
 	"os"
@@ -69,7 +69,7 @@ func HashOK(s string) bool {
 }
 func Policy(s string) bool { return s == "fail" || s == "replace" || s == "keepBoth" }
 func (r Request) Valid() bool {
-	return r.Source.Valid() && r.Destination.Valid() && (r.Source.Remote != nil || r.Destination.Remote != nil) && (r.Engine == "auto" || r.Engine == "go" || r.Engine=="rclone") && Policy(r.Collision) && (r.Checksum == "" || HashOK(r.Checksum))
+	return r.Source.Valid() && r.Destination.Valid() && (r.Source.Remote != nil || r.Destination.Remote != nil) && (r.Engine == "auto" || r.Engine == "go" || r.Engine == "rclone") && Policy(r.Collision) && (r.Checksum == "" || HashOK(r.Checksum))
 }
 func (e Env) Open(l Local, write bool) (*os.Root, error) {
 	r, ok := e.Roots[l.Root]
@@ -142,12 +142,16 @@ func (e Env) Copy(ctx context.Context, req Request, report jobs.Report) error {
 		return err
 	}
 	defer src.Close()
- if req.Engine=="rclone"{
-  staged,err:=tools.Receive(ctx,e.Temp,src,size);if err!=nil{return err}
-  defer os.Remove(staged.Name());defer staged.Close()
-  src=staged
- }
- return e.Write(ctx, req.Destination, src, size, req.Checksum, req.Collision, report)
+	if req.Engine == "rclone" {
+		staged, err := tools.Receive(ctx, e.Temp, src, size)
+		if err != nil {
+			return err
+		}
+		defer os.Remove(staged.Name())
+		defer staged.Close()
+		src = staged
+	}
+	return e.Write(ctx, req.Destination, src, size, req.Checksum, req.Collision, report)
 }
 
 func (e Env) Write(ctx context.Context, d Target, src io.Reader, size int64, checksum, collision string, report jobs.Report) error {

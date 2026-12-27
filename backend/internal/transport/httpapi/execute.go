@@ -2,9 +2,9 @@ package httpapi
 
 import (
 	"context"
- "github.com/fufh28ncf29/openlist_drive_new/backend/internal/tools"
 	"encoding/json"
 	"errors"
+	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/tools"
 	"os"
 	"path"
 	"strconv"
@@ -56,8 +56,10 @@ func (s *server) prepare(ctx context.Context, parts []string, raw []byte) (jobs.
 		if wire.Object(raw, &v) != nil || !v.Valid() {
 			return bad(os.ErrInvalid)
 		}
-		if v.Engine=="rclone"&&!tools.Has("rclone"){return bad(tools.ErrUnavailable)}
- for _, t := range []transfer.Target{v.Source, v.Destination} {
+		if v.Engine == "rclone" && !tools.Has("rclone") {
+			return bad(tools.ErrUnavailable)
+		}
+		for _, t := range []transfer.Target{v.Source, v.Destination} {
 			if t.Remote != nil {
 				ids = append(ids, t.Remote.Site)
 			}
@@ -173,8 +175,9 @@ func (s *server) dispatch(parent context.Context, t jobs.Task, report jobs.Repor
 		_ = s.Bus.Publish("files.changed", t.Job.ID, map[string]string{"siteId": p.Site})
 	}
 	switch t.Job.Kind {
-	case "tools.media":return s.executeMedia(ctx,env,t)
- case "sync.folder", "sync.metadata":
+	case "tools.media":
+		return s.executeMedia(ctx, env, t)
+	case "sync.folder", "sync.metadata":
 		return s.executeSync(ctx, env, t, report)
 	case "index.scan":
 		var v scan
