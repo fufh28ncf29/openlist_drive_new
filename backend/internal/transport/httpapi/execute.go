@@ -175,6 +175,10 @@ func (s *server) dispatch(parent context.Context, t jobs.Task, report jobs.Repor
 		_ = s.Bus.Publish("files.changed", t.Job.ID, map[string]string{"siteId": p.Site})
 	}
 	switch t.Job.Kind {
+	case "collection.scan":
+		return s.collectionScan(ctx, env, t, report)
+	case "source.import", "source.subscribe":
+		return s.executeSource(ctx, env, t, report)
 	case "cinema.plan", "cinema.apply", "cinema.scan", "cinema.scrape", "cinema.writeback":
 		return s.executeCinema(ctx, env, t, report)
 	case "library.scan", "photos.metadata":

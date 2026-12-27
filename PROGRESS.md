@@ -1,3 +1,3 @@
-- 已完成（2A–2H）｜Go 双入口、SQLite、HTTP/WS、站点与文件索引、任务与同步、可选实核、加密会话、媒体工具、相册和视界影院。影院支持季集、已看、改名预览与补偿、豆瓣/IMDb 匹配、人工锁定及旁车写回。
-- 核心入口｜backend/ 下 cmd/drive-sidecar、mobile、host/link.py、internal/{runtime,jobs,sync,tools,media/{photos,cinema}}、internal/transport/httpapi/cinema*.go。
-- 遗留｜默认 Stub，实核须链接。在线源可能限流，云端改名只能尽力回滚。FFmpeg 须配置，视频暂存上限 2 GiB。媒体进度仅本地，未验真实 NAS、四端真机与 LiveContainer。前端未开始，Actions 待 2J。
+- 已完成（2A–2I）｜Go 双入口、SQLite、HTTP/WS、站点与文件索引、任务与同步、可选实核、加密会话、媒体工具、相册、影院、音乐标签与歌词/播放队列、书籍章节与阅读进度、书源导入与订阅。
+- 核心入口｜backend/ 下 cmd/drive-sidecar、mobile、host/link.py、internal/{runtime,jobs,sync,tools,media/{photos,cinema,music,books}}、internal/transport/httpapi/collections.go。
+- 遗留｜默认 Stub，实核须链接。FFmpeg 须配置，在线源可能限流。书源仅支持声明式 CSS 子集，PDF/MOBI/AZW3 仅索引原件。进度仅本地，前端及真机未验。Actions 待 2J。

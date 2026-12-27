@@ -108,6 +108,10 @@ func (s *server) albumRequest(w response, r *http.Request, p []string, key strin
 			workError(w, os.ErrInvalid)
 			return
 		}
+		if l.Kind == "books" || l.Kind == "music" {
+			s.libraryJob(w, r, key, raw, "collection.scan", l, scan)
+			return
+		}
 		if cinemaLibrary(l) {
 			s.libraryJob(w, r, key, raw, "cinema.scan", l, scan)
 			return
@@ -156,6 +160,28 @@ func (s *server) albumRequest(w response, r *http.Request, p []string, key strin
 		return
 	}
 	changes := []store.Change{}
+	if l.Kind == "books" || l.Kind == "music" {
+		old, err := store.All[collectionItem](ctx, s.Store, collectionBucket(l))
+		if err != nil {
+			workError(w, err)
+			return
+		}
+		for _, v := range old {
+			changes = append(changes, save(collectionBucket(l), v.File, nil))
+		}
+		if r.Method == "DELETE" || input.Kind != "books" {
+			subs, err := store.All[struct{ ID string }](ctx, s.Store, subscriptionBucket(l))
+			if err != nil {
+				workError(w, err)
+				return
+			}
+			for _, v := range subs {
+				changes = append(changes, save(subscriptionBucket(l), v.ID, nil))
+			}
+		}
+		l.Count = "0"
+		l.Last = nil
+	}
 	// Drop derived rows when detaching the scope. No calls to any remote mutator.
 	if r.Method == "DELETE" || l.Root != input.Root || l.Kind != input.Kind || cinemaLibrary(l) {
 		if cinemaLibrary(l) {

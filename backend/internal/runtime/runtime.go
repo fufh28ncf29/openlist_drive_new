@@ -141,7 +141,7 @@ func StartWith(dir string, e kernel.Engine) (*Runtime, error) {
 		return nil, err
 	}
 	r.stopWorkers = handler.Close
-	r.server = &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
+	r.server = &http.Server{Handler: handler, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
 	ok = true
 	go func() {
 		defer close(r.booted)

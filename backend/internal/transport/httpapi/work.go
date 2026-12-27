@@ -69,6 +69,9 @@ func workMethods(p string) string {
 	if !strings.HasPrefix(p, "/v1/") {
 		return ""
 	}
+	if m := collectionMethods(parts); m != "" {
+		return m
+	}
 	if m := cinemaMethods(parts); m != "" {
 		return m
 	}
@@ -173,6 +176,10 @@ func (s *server) workRequest(w response, r *http.Request) {
 		return
 	}
 	key = r.URL.Path + "\x00" + key
+	if collectionMethods(parts) != "" {
+		s.collectionRequest(w, r, parts, key)
+		return
+	}
 	if cinemaMethods(parts) != "" {
 		s.cinemaRequest(w, r, parts, key)
 		return

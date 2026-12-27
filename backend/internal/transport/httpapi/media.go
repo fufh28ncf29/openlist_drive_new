@@ -196,6 +196,9 @@ func (s *server) mediaRequest(w response, r *http.Request, p []string, key strin
 	w.send(200, "data", d)
 }
 func (s *server) memoMedia(w response, r *http.Request, key string, raw []byte, apply func() (any, []store.Change, error), status int) {
+	s.memoMutation(w, r, key, raw, apply, status)
+}
+func (s *server) memoMutation(w response, r *http.Request, key string, raw []byte, apply func() (any, []store.Change, error), status int) bool {
 	ctx := r.Context()
 	s.work.mu.Lock()
 	defer s.work.mu.Unlock()
@@ -206,31 +209,32 @@ func (s *server) memoMedia(w response, r *http.Request, key string, raw []byte, 
 	if err == nil && time.Since(old.At) < 24*time.Hour {
 		if hash != old.Hash {
 			workError(w, jobs.Conflict)
-			return
+			return false
 		}
 		w.send(status, "data", old.Value)
-		return
+		return false
 	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		workError(w, err)
-		return
+		return false
 	}
 	body, changes, err := apply()
 	if err != nil {
 		workError(w, err)
-		return
+		return false
 	}
 	data, err := json.Marshal(body)
 	if err != nil {
 		workError(w, err)
-		return
+		return false
 	}
 	changes = append(changes, store.Change{Bucket: "media-writes", ID: id, Value: memo{hash, data, time.Now()}})
 	if err = s.Store.Batch(ctx, changes...); err != nil {
 		workError(w, err)
-		return
+		return false
 	}
 	w.send(status, "data", body)
+	return true
 }
 
 type mediaTask struct {

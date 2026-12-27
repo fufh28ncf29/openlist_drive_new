@@ -1,0 +1,221 @@
+package httpapi
+
+import (
+	"context"
+	"database/sql"
+	"net/http"
+	"os"
+	"sort"
+	"strings"
+
+	b "github.com/fufh28ncf29/openlist_drive_new/backend/internal/media/books"
+	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/media/photos"
+	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/store"
+	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/transport/events"
+)
+
+func subscriptionBucket(l photos.Library) string {
+	return mediaBucket(l.Root.Site, "subscriptions:"+l.ID)
+}
+func (s *server) getBook(ctx context.Context, id string) (b.Record, store.File, error) {
+	if lib, _, remote := strings.Cut(id, "."); remote {
+		var rec b.Record
+		l, e := s.library(ctx, lib)
+		if e != nil {
+			return rec, store.File{}, e
+		}
+		e = s.Store.Load(ctx, subscriptionBucket(l), id, &rec)
+		return rec, store.File{ID: id, Site: l.Root.Site}, e
+	}
+	item, f, e := s.item(ctx, id, "books")
+	if e != nil {
+		return b.Record{}, f, e
+	}
+	if item.Book == nil {
+		return b.Record{}, f, sql.ErrNoRows
+	}
+	return *item.Book, f, nil
+}
+func (s *server) bookParts(ctx context.Context, v b.Record, f store.File) ([]b.Part, error) {
+	if v.Source != "" {
+		return v.Parts, nil
+	}
+	switch v.Format {
+	case "txt", "md", "epub":
+		raw, e := s.fileBytes(ctx, f, 32<<20, false)
+		if e != nil {
+			return nil, e
+		}
+		if v.Format == "epub" {
+			_, parts, e := b.EPUB(raw)
+			return parts, e
+		}
+		return b.Plain(raw, v.Title), nil
+	}
+	return []b.Part{}, nil
+}
+func (s *server) bookRequest(w response, r *http.Request, p []string, key string) {
+	ctx := r.Context()
+	q := r.URL.Query()
+	if len(p) == 1 {
+		if !queryOK(q, "libraryId, q, author, cursor, limit") {
+			w.fail(400, "invalid_request")
+			return
+		}
+		l, e := s.library(ctx, q.Get("libraryId"))
+		if e != nil {
+			workError(w, e)
+			return
+		}
+		if l.Kind != "books" {
+			workError(w, os.ErrInvalid)
+			return
+		}
+		items, e := store.All[collectionItem](ctx, s.Store, collectionBucket(l))
+		if e != nil {
+			workError(w, e)
+			return
+		}
+		subs, e := store.All[b.Record](ctx, s.Store, subscriptionBucket(l))
+		if e != nil {
+			workError(w, e)
+			return
+		}
+		out := []b.Book{}
+		add := func(v b.Book) {
+			if (!q.Has("author") || strings.EqualFold(v.Author, q.Get("author"))) && strings.Contains(strings.ToLower(v.Title+" "+v.Author), strings.ToLower(q.Get("q"))) {
+				out = append(out, v)
+			}
+		}
+		for _, item := range items {
+			if item.Book != nil {
+				add(item.Book.Book)
+			}
+		}
+		for _, v := range subs {
+			add(v.Book)
+		}
+		sort.SliceStable(out, func(i, j int) bool { return out[i].Title < out[j].Title })
+		pageOf(w, r, out)
+		return
+	}
+	v, f, e := s.getBook(ctx, p[1])
+	if e != nil {
+		workError(w, e)
+		return
+	}
+	if len(p) == 2 {
+		w.send(200, "data", v.Book)
+		return
+	}
+	if p[2] == "progress" {
+		s.mediaState(w, r, f, "progress")
+		return
+	}
+	if p[2] == "chapters" {
+		parts, e := s.bookParts(ctx, v, f)
+		if e != nil {
+			workError(w, e)
+			return
+		}
+		out := []b.Chapter{}
+		for _, part := range parts {
+			if len(p) == 3 {
+				out = append(out, part.Chapter)
+				continue
+			}
+			if part.ID != p[3] {
+				continue
+			}
+			if v.Source != "" {
+				var src b.Source
+				if e = s.Store.Load(ctx, "book-sources", v.Source, &src); e != nil {
+					workError(w, e)
+					return
+				}
+				if src.Rev != v.SourceRev {
+					workError(w, store.ErrRevision)
+					return
+				}
+				part.Text, e = src.Content(ctx, part.URL)
+				if e != nil {
+					w.fail(502, "upstream_failed")
+					return
+				}
+			}
+			w.send(200, "data", map[string]string{"chapterId": part.ID, "text": part.Text})
+			return
+		}
+		if len(p) == 4 {
+			workError(w, sql.ErrNoRows)
+			return
+		}
+		pageOf(w, r, out)
+		return
+	}
+	bucket := mediaBucket(f.Site, "marks:"+v.ID)
+	if r.Method == "GET" {
+		all, err := store.All[b.Highlight](ctx, s.Store, bucket)
+		if err != nil {
+			workError(w, err)
+			return
+		}
+		pageOf(w, r, all)
+		return
+	}
+	var in b.HighlightInput
+	var raw []byte
+	if r.Method != "DELETE" {
+		var ok bool
+		raw, ok = decodeBody(w, r, &in)
+		if !ok {
+			return
+		}
+		var parts []b.Part
+		if in.Chapter != "" {
+			parts, e = s.bookParts(ctx, v, f)
+			if e != nil {
+				workError(w, e)
+				return
+			}
+		}
+		if !in.Valid(parts) {
+			workError(w, os.ErrInvalid)
+			return
+		}
+	}
+	var mark b.Highlight
+	if r.Method == "POST" {
+		if s.memoMutation(w, r, key, raw, func() (any, []store.Change, error) {
+			mark = b.Highlight{ID: events.ID(), Rev: "1", HighlightInput: in}
+			return mark, []store.Change{save(bucket, mark.ID, mark)}, nil
+		}, 201) {
+			s.publishChange("books.changed", w.id, f.Site, v.ID, mark.Rev, "upsert")
+		}
+		return
+	}
+	s.work.mu.Lock()
+	defer s.work.mu.Unlock()
+	if e = s.Store.Load(ctx, bucket, p[3], &mark); e != nil {
+		workError(w, e)
+		return
+	}
+	if !precondition(w, r, mark.Rev) {
+		return
+	}
+	mark.Rev = photos.Next(mark.Rev)
+	mark.HighlightInput = in
+	var data any = mark
+	if r.Method == "DELETE" {
+		data = nil
+	}
+	if e = s.Store.Batch(ctx, save(bucket, mark.ID, data)); e != nil {
+		workError(w, e)
+		return
+	}
+	s.publishChange("books.changed", w.id, f.Site, v.ID, mark.Rev, "upsert")
+	if data == nil {
+		data = map[string]bool{"ok": true}
+	}
+	w.send(200, "data", data)
+}

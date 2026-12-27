@@ -119,6 +119,9 @@ func (s *server) mediaState(w response, r *http.Request, f store.File, kind stri
 		workError(w, err)
 		return
 	}
+	if kind == "progress" {
+		s.publishChange("progress.changed", w.id, f.Site, f.ID, v.Rev, "upsert")
+	}
 	_ = s.Bus.Publish("media.changed", w.id, map[string]any{"siteId": f.Site, "fileIds": []string{f.ID}})
 	w.Header().Set("ETag", strconv.Quote(v.Rev))
 	w.send(200, "data", value)
