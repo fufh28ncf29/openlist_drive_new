@@ -175,6 +175,12 @@ func (s *server) dispatch(parent context.Context, t jobs.Task, report jobs.Repor
 		_ = s.Bus.Publish("files.changed", t.Job.ID, map[string]string{"siteId": p.Site})
 	}
 	switch t.Job.Kind {
+	case "nas.container":
+		return s.runContainer(ctx, t)
+	case "download.add", "download.action":
+		return s.runDownload(ctx, env, t)
+	case "cache.clear", "diagnostics.export":
+		return s.runDiagnostics(ctx, env, t)
 	case "collection.scan":
 		return s.collectionScan(ctx, env, t, report)
 	case "source.import", "source.subscribe":

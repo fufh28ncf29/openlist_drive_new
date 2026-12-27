@@ -18,7 +18,9 @@ import (
 	"time"
 
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/jobs"
+	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/nas"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/openlist"
+	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/secrets"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/store"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/transfer"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/transport/events"
@@ -26,14 +28,19 @@ import (
 )
 
 type workState struct {
-	engine *jobs.Engine
-	roots  map[string]transfer.Root
-	temp   string
-	mu     sync.Mutex
+	nas           nas.Manager
+	nasMu         sync.Mutex
+	reconcile     sync.Mutex
+	downloadVault secrets.Provider
+	engine        *jobs.Engine
+	roots         map[string]transfer.Root
+	temp          string
+	mu            sync.Mutex
 }
 
 func (s *server) startWorkers() error {
 	w := &s.work
+	w.downloadVault = secrets.DownloadVault(s.DataDir)
 	w.roots = map[string]transfer.Root{}
 	for _, r := range s.Roots {
 		if p, ok := s.RootPaths[r.ID]; ok {
@@ -68,6 +75,9 @@ func workMethods(p string) string {
 	parts := strings.Split(strings.TrimPrefix(p, "/v1/"), "/")
 	if !strings.HasPrefix(p, "/v1/") {
 		return ""
+	}
+	if m := nasMethods(parts); m != "" {
+		return m
 	}
 	if m := collectionMethods(parts); m != "" {
 		return m
@@ -176,6 +186,10 @@ func (s *server) workRequest(w response, r *http.Request) {
 		return
 	}
 	key = r.URL.Path + "\x00" + key
+	if nasMethods(parts) != "" {
+		s.nasRequest(w, r, parts, key)
+		return
+	}
 	if collectionMethods(parts) != "" {
 		s.collectionRequest(w, r, parts, key)
 		return

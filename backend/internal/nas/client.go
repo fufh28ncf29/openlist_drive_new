@@ -133,7 +133,8 @@ func (a *Session) probe(ctx context.Context) (string, bool) {
 	if a.Kind == "tailscale" && v.Self.ID != "" {
 		return "node:" + v.Self.ID, true
 	}
-	if res.TLS != nil && len(res.TLS.VerifiedChains) > 0 {
+	// A shared reverse proxy certificate alone cannot identify a service.
+	if res.TLS != nil && len(res.TLS.VerifiedChains) > 0 && res.Header.Get("X-Drive-Service-ID") != "" {
 		cert := res.TLS.PeerCertificates[0]
 		return fmt.Sprintf("%x:%s:%s", sha256.Sum256(cert.RawSubjectPublicKeyInfo), res.Request.URL.Path, res.Header.Get("X-Drive-Service-ID")), true
 	}

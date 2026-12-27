@@ -299,14 +299,16 @@ func (s *server) artifact(w response, r *http.Request, id string) {
 		workError(w, jobs.Conflict)
 		return
 	}
-	owners, err := s.owners(ctx, []string{t.Job.Site})
-	if err != nil {
-		workError(w, err)
-		return
-	}
-	if owners[t.Job.Site] != t.Owners[t.Job.Site] {
-		workError(w, os.ErrPermission)
-		return
+	if t.Job.Kind != "diagnostics.export" {
+		owners, err := s.owners(ctx, []string{t.Job.Site})
+		if err != nil {
+			workError(w, err)
+			return
+		}
+		if owners[t.Job.Site] != t.Owners[t.Job.Site] {
+			workError(w, os.ErrPermission)
+			return
+		}
 	}
 	name := filepath.Join(s.work.temp, "artifact-"+a.ID)
 	if r.Method == "DELETE" || time.Now().After(a.Expires) {

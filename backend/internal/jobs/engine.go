@@ -161,6 +161,13 @@ func (e *Engine) save(t *Task, state string, extra ...store.Change) error {
 			j.Actions = []string{"cancel"}
 		}
 	}
+	// Replaying a non-idempotent remote write could issue it twice.
+	if j.Kind == "download.add" || j.Kind == "download.action" || j.Kind == "nas.container" {
+		j.Actions = []string{}
+		if j.Problem != nil {
+			j.Problem.Retryable = false
+		}
+	}
 	for i := range extra {
 		if receipt, ok := extra[i].Value.(Receipt); ok {
 			receipt.Job = *j
@@ -349,7 +356,7 @@ func (e *Engine) execute(id string) {
 			current.Job.Plan = &PlanRef{ref.ID, ref.Rev}
 		}
 	}
-	if err == nil && current.Job.Kind == "tools.media" {
+	if err == nil && (current.Job.Kind == "tools.media" || current.Job.Kind == "diagnostics.export") {
 		var artifact Artifact
 		err = e.db.Load(ctx, "artifacts", id, &artifact)
 		if err == nil {

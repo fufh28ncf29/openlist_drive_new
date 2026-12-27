@@ -4,6 +4,7 @@ package secrets
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/rand"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -52,4 +53,20 @@ func ForProfile(dir string) Provider {
 	defer clear(key)
 	v, _ := fromKey(key)
 	return v
+}
+
+// DownloadVault protects signed URLs in persisted intents. Without a host key
+// they intentionally expire on process exit.
+func DownloadVault(dir string) Provider {
+	if p := ForProfile(dir); p != nil {
+		return p
+	}
+	var key [32]byte
+	rand.Read(key[:])
+	defer clear(key[:])
+	p, err := fromKey(key[:])
+	if err != nil {
+		panic(err)
+	}
+	return p
 }
