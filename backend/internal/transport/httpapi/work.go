@@ -48,18 +48,24 @@ func (s *server) startWorkers() error {
 	}
 	e, err := jobs.New(s.Store, s.Bus, s.dispatch)
 	w.engine = e
- if err==nil{s.clock.stop=make(chan struct{});s.clock.done=make(chan struct{});go s.schedule()}
+	if err == nil {
+		s.clock.stop = make(chan struct{})
+		s.clock.done = make(chan struct{})
+		go s.schedule()
+	}
 	return err
 }
-func (s *server) Close() { close(s.clock.stop);<-s.clock.done;s.work.engine.Close() }
+func (s *server) Close() { close(s.clock.stop); <-s.clock.done; s.work.engine.Close() }
 
 func workMethods(p string) string {
 	parts := strings.Split(strings.TrimPrefix(p, "/v1/"), "/")
 	if !strings.HasPrefix(p, "/v1/") {
 		return ""
 	}
-	if methods:=syncMethods(parts); methods!=""{return methods}
- switch p {
+	if methods := syncMethods(parts); methods != "" {
+		return methods
+	}
+	switch p {
 	case "/v1/jobs":
 		return "GET"
 	case "/v1/uploads", "/v1/index/scans", "/v1/files/operations", "/v1/directories", "/v1/transfers":
@@ -149,8 +155,11 @@ func (s *server) workRequest(w response, r *http.Request) {
 		return
 	}
 	key = r.URL.Path + "\x00" + key
-	if parts[0]=="sync"||parts[0]=="favorites"{s.syncRequest(w,r,parts,key);return}
- if parts[0] == "jobs" && r.Method == "GET" {
+	if parts[0] == "sync" || parts[0] == "favorites" {
+		s.syncRequest(w, r, parts, key)
+		return
+	}
+	if parts[0] == "jobs" && r.Method == "GET" {
 		if len(parts) == 1 {
 			list, err := e.List()
 			if err != nil {
@@ -193,7 +202,10 @@ func (s *server) workRequest(w response, r *http.Request) {
 		s.onceWrite(w, r, key, raw)
 		return
 	}
- if parts[0]=="uploads" {s.work.mu.Lock();defer s.work.mu.Unlock()}
+	if parts[0] == "uploads" {
+		s.work.mu.Lock()
+		defer s.work.mu.Unlock()
+	}
 	status := 202
 	j, err := e.Apply(key, raw, func() (jobs.Task, string, error) {
 		if parts[0] == "jobs" {

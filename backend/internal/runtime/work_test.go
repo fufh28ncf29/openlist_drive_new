@@ -221,8 +221,14 @@ func TestWork(t *testing.T) {
 		t.Fatal("missing nested entry")
 	}
 	file := result.Items[0]
+	f.call("PUT", "/favorites/"+file.ID, "", 200, nil)
 	move := fmt.Sprintf(`{"action":"rename","items":[{"source":{"id":%q,"rev":%q},"destination":%s}],"collision":"fail"}`, file.ID, file.Rev, p("/dir/new.txt"))
 	f.run("/files/operations", move)
+	var moved store.File
+	f.call("GET", "/files/"+file.ID, "", 200, &moved)
+	if moved.Name != "new.txt" || !moved.Favorite {
+		t.Fatal("lost file identity or favorite after rename")
+	}
 	mustRead(t, f.remote, "dir/new.txt", "abcdef")
 	download := fmt.Sprintf(`{"source":{"remote":%s},"destination":{"local":{"rootId":"r","relative":"test.txt"}},"collision":"fail","engine":"go"}`, p("/dir/new.txt"))
 	f.run("/transfers", download)

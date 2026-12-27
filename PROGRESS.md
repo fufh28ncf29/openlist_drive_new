@@ -1,3 +1,3 @@
-- 已完成（2A–2C）｜双入口、SQLite、HTTP/WS、站点与索引、持久任务、递归扫描、文件写操作、Go 传输与分片续传。
-- 核心入口｜backend/ 下的 cmd/drive-sidecar/main.go、mobile/mobile.go、internal/runtime/runtime.go、internal/jobs/engine.go、internal/transport/httpapi/{work,execute}.go。
-- 遗留｜内核仍为 Stub，重启需重登。宿主用 runtime.json 的 rootPaths 授权目录。暂不支持远端回收站和 Rclone。中断写入先核对再重试。未验证真实 NAS 和移动真机。
+- 已完成（2A–2D）｜双入口、SQLite、HTTP/WS、远程站点、索引、文件写入、持久任务、分片续传、定时与手动目录同步、冲突处理、收藏与偏好跨设备同步。
+- 核心入口｜backend/ 下的 cmd/drive-sidecar/main.go、mobile/mobile.go、internal/runtime/runtime.go、internal/transport/httpapi/{work,sync}.go、internal/jobs/engine.go、internal/sync/{run,replica}.go。
+- 遗留｜本机内核仍为 Stub，凭据仅驻内存。需授权 rootPaths，元数据需独立可信目录。媒体同步待接入，Rclone 未接入。仅模拟站点，未验真实 NAS 和四端真机。

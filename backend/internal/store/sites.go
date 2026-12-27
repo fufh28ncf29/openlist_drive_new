@@ -44,7 +44,9 @@ func (s *Store) Sites(ctx context.Context) ([]Site, error) {
 func (s *Store) SaveSite(ctx context.Context, v Site, remove bool) (Site, error) {
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		if remove {
- if _,err:=tx.Exec("DELETE FROM records WHERE bucket LIKE ?", "data:"+v.ID+":%");err!=nil{return err}
+			if _, err := tx.Exec("DELETE FROM records WHERE bucket LIKE ?", "data:"+v.ID+":%"); err != nil {
+				return err
+			}
 			result, err := tx.Exec("DELETE FROM sites WHERE id=? AND rev=?", v.ID, v.Rev)
 			if err != nil {
 				return err
@@ -71,7 +73,9 @@ func (s *Store) SaveSite(ctx context.Context, v Site, remove bool) (Site, error)
 			return err
 		}
 		if reset {
- if _,err:=tx.Exec("DELETE FROM records WHERE bucket LIKE ?", "data:"+v.ID+":%");err!=nil{return err}
+			if _, err := tx.Exec("DELETE FROM records WHERE bucket LIKE ?", "data:"+v.ID+":%"); err != nil {
+				return err
+			}
 			if _, err := tx.Exec("DELETE FROM directories WHERE site=?", v.ID); err != nil {
 				return err
 			}

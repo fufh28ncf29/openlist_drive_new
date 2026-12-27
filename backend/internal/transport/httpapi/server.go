@@ -45,7 +45,7 @@ type Config struct {
 }
 
 type server struct {
- clock scheduler
+	clock scheduler
 	Config
 	work    workState
 	remote  remoteState

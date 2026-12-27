@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"path"
 	"strings"
 	"time"
 )
@@ -94,7 +95,7 @@ const columns = "SELECT id,rev,site,path,name,kind,size,modified,EXISTS(SELECT 1
 
 func readFile(row interface{ Scan(...any) error }) (File, error) {
 	var f File
-	err := row.Scan(&f.ID, &f.Rev, &f.Site, &f.Path, &f.Name, &f.Kind, &f.Size, &f.Modified,&f.Favorite)
+	err := row.Scan(&f.ID, &f.Rev, &f.Site, &f.Path, &f.Name, &f.Kind, &f.Size, &f.Modified, &f.Favorite)
 	return f, err
 }
 func (s *Store) File(ctx context.Context, id string) (File, error) {
@@ -169,4 +170,33 @@ func (s *Store) ByPath(ctx context.Context, site, p string) (File, error) {
 	}
 	defer func() { <-s.gate }()
 	return readFile(s.conn.QueryRowContext(ctx, columns+"WHERE site=? AND path=?", site, p))
+}
+
+// Renamed preserves the ID on same-directory renames and moves its favorite
+// in the same transaction. Directory enumeration reconciles the next snapshot.
+func (s *Store) Renamed(ctx context.Context, f File, dst string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		result, err := tx.Exec("UPDATE files SET path=?,name=?,rev=rev+1 WHERE id=? AND rev=? AND path=?", dst, path.Base(dst), f.ID, f.Rev, f.Path)
+		if err != nil {
+			return err
+		}
+		if n, _ := result.RowsAffected(); n != 1 {
+			return ErrRevision
+		}
+		bucket := "data:" + f.Site + ":favorites"
+		result, err = tx.Exec("DELETE FROM records WHERE bucket=? AND id=?", bucket, f.Path)
+		if err != nil {
+			return err
+		}
+		if n, _ := result.RowsAffected(); n == 0 {
+			return nil
+		}
+		if err = putValue(tx, bucket, dst, dst); err != nil {
+			return err
+		}
+		if err = outbox(tx, "favorites", f.Path, f.Path, true, f.Site); err != nil {
+			return err
+		}
+		return outbox(tx, "favorites", dst, dst, false, f.Site)
+	})
 }

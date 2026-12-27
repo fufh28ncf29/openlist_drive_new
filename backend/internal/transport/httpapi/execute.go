@@ -84,10 +84,10 @@ func (s *server) prepare(ctx context.Context, parts []string, raw []byte) (jobs.
 		}
 		u.Sealed = true
 		site := u.Input.Destination.Site
- t,state,err:=jobs.Create("upload",site,u,map[string]string{site:u.Owner})
- t.CommitWith(u.Change())
- return t,state,err
- case "files":
+		t, state, err := jobs.Create("upload", site, u, map[string]string{site: u.Owner})
+		t.CommitWith(u.Change())
+		return t, state, err
+	case "files":
 		var v operation
 		if wire.Object(raw, &v) != nil || !allowed("rename, copy, move, delete", v.Action) || len(v.Items) == 0 || len(v.Items) > 1000 || !transfer.Policy(v.Collision) {
 			return bad(os.ErrInvalid)
@@ -171,7 +171,8 @@ func (s *server) dispatch(parent context.Context, t jobs.Task, report jobs.Repor
 		_ = s.Bus.Publish("files.changed", t.Job.ID, map[string]string{"siteId": p.Site})
 	}
 	switch t.Job.Kind {
- case "sync.folder","sync.metadata":return s.executeSync(ctx,env,t,report)
+	case "sync.folder", "sync.metadata":
+		return s.executeSync(ctx, env, t, report)
 	case "index.scan":
 		var v scan
 		if err = json.Unmarshal(t.Input, &v); err != nil {
@@ -262,7 +263,7 @@ func (s *server) dispatch(parent context.Context, t jobs.Task, report jobs.Repor
 			e = store.ErrRevision
 		}
 		if e == nil {
-			e = executeFile(ctx, env, f, item, v)
+			e = s.executeFile(ctx, env, f, item, v)
 		}
 		result := jobs.Result{ID: id, Label: f.Name, Outcome: "ok"}
 		if e != nil {
@@ -288,7 +289,7 @@ func (s *server) dispatch(parent context.Context, t jobs.Task, report jobs.Repor
 	return nil
 }
 
-func executeFile(ctx context.Context, env transfer.Env, f store.File, it opItem, v operation) error {
+func (s *server) executeFile(ctx context.Context, env transfer.Env, f store.File, it opItem, v operation) error {
 	c := env.Clients[f.Site]
 	before, ok, err := c.Find(ctx, f.Path)
 	if err != nil || !ok || before.Directory != (f.Kind == "folder") {
@@ -316,7 +317,10 @@ func executeFile(ctx context.Context, env transfer.Env, f store.File, it opItem,
 	}
 	if f.Site == d.Site && !exists {
 		if v.Action == "rename" || v.Action == "move" && path.Dir(f.Path) == path.Dir(d.Path) {
-			return c.Mutate(ctx, "rename", f.Path, d.Path)
+			if err := c.Mutate(ctx, "rename", f.Path, d.Path); err != nil {
+				return err
+			}
+			return s.Store.Renamed(ctx, f, d.Path)
 		}
 		if path.Base(f.Path) == path.Base(d.Path) {
 			return c.Mutate(ctx, v.Action, f.Path, d.Path)
@@ -326,6 +330,7 @@ func executeFile(ctx context.Context, env transfer.Env, f store.File, it opItem,
 		return jobs.Conflict
 	}
 	req := transfer.Request{Source: transfer.Target{Remote: &transfer.Path{Site: f.Site, Path: f.Path}}, Destination: transfer.Target{Remote: d}, Engine: "go", Collision: v.Collision}
+	env.Verify = v.Action != "copy"
 	if err = env.Copy(ctx, req, nil); err != nil {
 		return err
 	}

@@ -52,7 +52,7 @@ type Job struct {
 	Problem  *Problem  `json:"problem,omitempty"`
 }
 type Task struct {
- commit []store.Change
+	commit  []store.Change
 	Job     Job
 	Input   json.RawMessage
 	Owners  map[string]string
@@ -120,8 +120,8 @@ func (e *Engine) List() ([]Task, error) {
 }
 
 func (e *Engine) save(t *Task, state string, extra ...store.Change) error {
-	extra=append(extra,t.commit...)
- j := &t.Job
+	extra = append(extra, t.commit...)
+	j := &t.Job
 	n, _ := strconv.Atoi(j.Rev)
 	j.Rev = strconv.Itoa(n + 1)
 	j.Updated = time.Now().UTC()
@@ -182,9 +182,10 @@ func (e *Engine) Apply(key string, raw []byte, fn func() (Task, string, error)) 
 	e.Wake()
 	return t.Job, nil
 }
+
 // CommitWith ties input ownership to admission without a crash window.
 func (t *Task) CommitWith(change store.Change) {
- t.commit=append(t.commit,change)
+	t.commit = append(t.commit, change)
 }
 func Create(kind, site string, input any, owners map[string]string) (Task, string, error) {
 	b, err := json.Marshal(input)

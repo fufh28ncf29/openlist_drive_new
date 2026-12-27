@@ -46,6 +46,7 @@ type Env struct {
 	Roots   map[string]Root
 	Clients map[string]openlist.Client
 	Temp    string
+	Verify  bool
 }
 
 func ValidLocal(l Local) bool {
@@ -242,6 +243,18 @@ func (e Env) Write(ctx context.Context, d Target, src io.Reader, size int64, che
 	info, found, err := c.Find(ctx, dst)
 	if err != nil || !found || info.Size != n {
 		return openlist.ErrUpstream
+	}
+	if e.Verify {
+		res, err := c.Stream(ctx, dst, "")
+		if err != nil {
+			return err
+		}
+		defer res.Body.Close()
+		check := sha256.New()
+		got, err := io.Copy(check, res.Body)
+		if err != nil || got != n || hex.EncodeToString(check.Sum(nil)) != hex.EncodeToString(h.Sum(nil)) {
+			return openlist.ErrUpstream
+		}
 	}
 	return nil
 }
