@@ -1,0 +1,114 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	_ "embed"
+	"errors"
+	"fmt"
+	"strconv"
+	"time"
+)
+
+//go:embed migrations/001.sql
+var initial string
+
+var ErrRevision = errors.New("settings revision changed")
+
+type Settings struct {
+	Rev string `json:"rev"`
+	DefaultSiteID *string `json:"defaultSiteId"`
+	Parallel int `json:"parallel"`
+	CacheBytes string `json:"cacheBytes"`
+	LogLevel string `json:"logLevel"`
+}
+
+// Pin one connection so foreign_keys and busy_timeout cannot drift across a pool.
+type Store struct {
+	db *sql.DB
+	conn *sql.Conn
+	gate chan struct{}
+}
+
+func Open(ctx context.Context, path string) (*Store, error) {
+	name, err := driver()
+	if err != nil { return nil, err }
+	db, err := sql.Open(name, path)
+	if err != nil { return nil, err }
+	db.SetMaxOpenConns(1)
+	conn, err := db.Conn(ctx)
+	if err != nil { db.Close(); return nil, err }
+	s := &Store{db:db, conn:conn, gate:make(chan struct{},1)}
+	if err := s.setup(ctx); err != nil { s.Close(); return nil, err }
+	return s, nil
+}
+
+func (s *Store) setup(ctx context.Context) error {
+	for _, q := range []string{"PRAGMA busy_timeout=2000", "PRAGMA foreign_keys=ON"} {
+		if _, err := s.conn.ExecContext(ctx, q); err != nil { return err }
+	}
+	var mode string
+	var fk int
+	if err := s.conn.QueryRowContext(ctx,"PRAGMA journal_mode=WAL").Scan(&mode); err != nil { return err }
+	if err := s.conn.QueryRowContext(ctx,"PRAGMA foreign_keys").Scan(&fk); err != nil { return err }
+	if mode != "wal" || fk != 1 { return errors.New("SQLite requires WAL and foreign keys") }
+	return s.write(ctx,func(tx *sql.Tx) error {
+		var v int
+		if err := tx.QueryRow("PRAGMA user_version").Scan(&v); err != nil { return err }
+		switch v {
+		case 0:
+			_, err := tx.Exec(initial)
+			return err
+		case 1:
+			return tx.QueryRow("SELECT version FROM schema_migrations WHERE version=1").Scan(&v)
+		default:
+			return fmt.Errorf("unsupported schema version %d",v)
+		}
+	})
+}
+
+func (s *Store) Close() error { return errors.Join(s.conn.Close(),s.db.Close()) }
+
+func (s *Store) acquire(ctx context.Context) error {
+	select {
+	case s.gate <- struct{}{}: return nil
+	case <-ctx.Done(): return ctx.Err()
+	}
+}
+
+func (s *Store) write(ctx context.Context, fn func(*sql.Tx) error) error {
+	ctx,cancel := context.WithTimeout(ctx,3*time.Second)
+	defer cancel()
+	if err := s.acquire(ctx); err != nil { return err }
+	defer func(){ <-s.gate }()
+	tx, err := s.conn.BeginTx(ctx,nil)
+	if err != nil { return err }
+	defer tx.Rollback()
+	if err = fn(tx); err != nil { return err }
+	return tx.Commit()
+}
+
+func (s *Store) Settings(ctx context.Context) (v Settings, err error) {
+	if err = s.acquire(ctx); err != nil { return }
+	defer func(){ <-s.gate }()
+	err = s.conn.QueryRowContext(ctx,"SELECT rev, default_site, parallel, cache_bytes, log_level FROM settings WHERE id=1").
+		Scan(&v.Rev,&v.DefaultSiteID,&v.Parallel,&v.CacheBytes,&v.LogLevel)
+	return
+}
+
+// Compare-and-swap in SQL, even if an HTTP precondition has already been checked.
+func (s *Store) Save(ctx context.Context, v Settings) (Settings,error) {
+	rev,err := strconv.ParseInt(v.Rev,10,64)
+	if err != nil { return Settings{},ErrRevision }
+	err = s.write(ctx,func(tx *sql.Tx) error {
+		res,err := tx.Exec("UPDATE settings SET rev=rev+1, default_site=?, parallel=?, cache_bytes=?, log_level=? WHERE id=1 AND rev=?",v.DefaultSiteID,v.Parallel,v.CacheBytes,v.LogLevel,rev)
+		if err != nil { return err }
+		n,err := res.RowsAffected()
+		if err != nil { return err }
+		if n != 1 { return ErrRevision }
+		return nil
+	})
+	if err != nil { return Settings{},err }
+	v.Rev = strconv.FormatInt(rev+1,10)
+	return v,nil
+}
