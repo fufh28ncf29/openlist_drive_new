@@ -202,7 +202,14 @@ var quality = regexp.MustCompile(`(?i)[ ._\-\[]+(?:2160p|1080[pi]|720p|4k|web[ .
 var sep = regexp.MustCompile(`[._\s]+`)
 
 func Stem(s string) string { return strings.TrimSuffix(s, path.Ext(s)) }
-func Parse(name string) Parsed {
+
+// A malformed release name must not terminate the shared jobs worker.
+func Parse(name string) (parsed Parsed) {
+	defer func() {
+		if recover() != nil {
+			parsed = Parsed{Name: Stem(name), Ambiguous: true}
+		}
+	}()
 	s := Stem(name)
 	p := Parsed{}
 	cut := len(s)

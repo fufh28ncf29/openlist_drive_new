@@ -42,6 +42,7 @@ func (s *server) scopeFor(ctx context.Context, ids []string) (photos.Library, er
 		return lib, os.ErrInvalid
 	}
 	seen := map[string]bool{}
+	var libs []photos.Library
 	for _, id := range ids {
 		if seen[id] {
 			return lib, os.ErrInvalid
@@ -51,21 +52,23 @@ func (s *server) scopeFor(ctx context.Context, ids []string) (photos.Library, er
 		if e != nil {
 			return lib, e
 		}
-		if lib.ID == "" {
-			libs, e := store.All[photos.Library](ctx, s.Store, libBucket(f.Site))
+		if libs == nil {
+			libs, e = store.All[photos.Library](ctx, s.Store, libBucket(f.Site))
 			if e != nil {
 				return lib, e
 			}
-			for _, l := range libs {
-				if cinemaLibrary(l) && inScope(l, f) {
-					if lib.ID != "" {
-						return lib, jobs.Conflict
-					}
-					lib = l
+		}
+		found := false
+		for _, l := range libs {
+			if cinemaLibrary(l) && inScope(l, f) {
+				if found || lib.ID != "" && lib.ID != l.ID {
+					return lib, jobs.Conflict
 				}
+				found = true
+				lib = l
 			}
 		}
-		if lib.ID == "" || !inScope(lib, f) {
+		if !found {
 			return lib, os.ErrPermission
 		}
 	}
@@ -282,6 +285,13 @@ func (s *server) executeCinema(ctx context.Context, env transfer.Env, t jobs.Tas
 		if e != nil {
 			return e
 		}
+		if _, err = run.directories(videos, true); err != nil {
+			return err
+		}
+		videos, err = run.selected(req.Files)
+		if err != nil {
+			return err
+		}
 		return run.catalog(videos, req, false)
 	case "cinema.writeback":
 		var req c.Writeback
@@ -341,6 +351,20 @@ func (x cinemaRun) preview(videos []store.File) (c.Plan, error) {
 		fresh, e := x.s.Store.File(x.ctx, v.ID)
 		if e != nil || fresh.Rev != v.Rev || v.Path != fresh.Path {
 			return c.Plan{}, stalePlan
+		}
+	}
+	libs, err := store.All[photos.Library](x.ctx, x.s.Store, libBucket(x.l.Root.Site))
+	if err != nil {
+		return c.Plan{}, err
+	}
+	for _, other := range libs {
+		if other.Kind != "personal" {
+			continue
+		}
+		for _, f := range videos {
+			if inScope(other, f) {
+				return c.Plan{}, os.ErrPermission
+			}
 		}
 	}
 	plan := c.Preview(x.l.ID, x.l.Rev, x.cfg, videos, dirs)

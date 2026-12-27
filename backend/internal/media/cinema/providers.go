@@ -33,7 +33,7 @@ var throttle struct {
 	next map[string]time.Time
 }
 
-func fetch(ctx context.Context, key, endpoint string, max int64) ([]byte, error) {
+func fetch(ctx context.Context, key, endpoint string, limit int64) ([]byte, error) {
 	throttle.Lock()
 	if throttle.next == nil {
 		throttle.next = map[string]time.Time{}
@@ -43,7 +43,7 @@ func fetch(ctx context.Context, key, endpoint string, max int64) ([]byte, error)
 		throttle.Unlock()
 		return nil, ErrUnavailable
 	}
-	throttle.next[key] = time.Now().Add(maxDuration(0, delay) + 500*time.Millisecond)
+	throttle.next[key] = time.Now().Add(max(0, delay) + 500*time.Millisecond)
 	throttle.Unlock()
 	if delay > 0 {
 		select {
@@ -70,17 +70,11 @@ func fetch(ctx context.Context, key, endpoint string, max int64) ([]byte, error)
 	if resp.StatusCode != 200 {
 		return nil, ErrUnavailable
 	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, max+1))
-	if err != nil || int64(len(b)) > max {
+	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil || int64(len(b)) > limit {
 		return nil, ErrUnavailable
 	}
 	return b, nil
-}
-func maxDuration(a, b time.Duration) time.Duration {
-	if a > b {
-		return a
-	}
-	return b
 }
 func Image(ctx context.Context, source string) ([]byte, error) {
 	u, e := url.Parse(source)
@@ -140,8 +134,19 @@ func Search(ctx context.Context, providers []string, q string, year int, externa
 		if external != "" && !ValidID(provider, external) {
 			continue
 		}
-		if term == "" {
-			term = external
+		if external != "" && term == "" {
+			m := Match{Candidate: Candidate{Provider: provider, External: external, Score: 1}}
+			n := Detail(ctx, m, "zh-CN")
+			if n.Title != "" {
+				m.Title = n.Title
+				m.Year = n.Year
+				out = append(out, m)
+				success = true
+				continue
+			}
+			if term == "" {
+				term = external
+			}
 		}
 		if term == "" || len(term) > 512 {
 			continue
@@ -207,12 +212,20 @@ func Detail(ctx context.Context, m Match, language string) NFO {
 	}
 	for _, group := range ld.FindAllSubmatch(b, 8) {
 		var d struct {
-			Type        string `json:"@type"`
-			Description string
-			Genre       json.RawMessage
+			Type          string `json:"@type"`
+			Name          string
+			DatePublished string
+			Description   string
+			Genre         json.RawMessage
 		}
 		if json.Unmarshal(group[1], &d) != nil || !slices.Contains([]string{"Movie", "TVSeries", "TVEpisode", "VideoObject"}, d.Type) {
 			continue
+		}
+		if n.Title == "" {
+			n.Title = d.Name
+		}
+		if n.Year == 0 && len(d.DatePublished) >= 4 {
+			n.Year, _ = strconv.Atoi(d.DatePublished[:4])
 		}
 		n.Plot = d.Description
 		if json.Unmarshal(d.Genre, &n.Genres) != nil {

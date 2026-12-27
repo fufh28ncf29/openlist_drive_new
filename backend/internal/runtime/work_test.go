@@ -30,6 +30,9 @@ type fixture struct {
 }
 
 func fixtureAt(t *testing.T, remote string) *fixture {
+	return fixtureWithRenameFault(t, remote, "")
+}
+func fixtureWithRenameFault(t *testing.T, remote, reject string) *fixture {
 	f := &fixture{t: t, home: t.TempDir(), local: t.TempDir(), remote: remote}
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "mock" {
@@ -81,6 +84,10 @@ func fixtureAt(t *testing.T, remote string) *fixture {
 			}
 			send(nil)
 		case "/api/fs/rename":
+			if reject != "" && in.Path == reject {
+				w.WriteHeader(500)
+				return
+			}
 			if os.Rename(disk(in.Path), filepath.Join(filepath.Dir(disk(in.Path)), in.Name)) != nil {
 				w.WriteHeader(500)
 				return

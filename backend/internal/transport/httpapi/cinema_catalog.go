@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"errors"
 	"io"
 	"os"
 	"path"
@@ -106,7 +105,7 @@ func (x cinemaRun) online(v *c.Record, req c.Scrape) error {
 	}
 	return x.ctx.Err()
 }
-func (x cinemaRun) catalog(videos []store.File, req c.Scrape, full bool) error {
+func (x *cinemaRun) catalog(videos []store.File, req c.Scrape, full bool) error {
 	ctx := x.ctx
 	l := x.l
 	s := x.s
@@ -135,7 +134,7 @@ func (x cinemaRun) catalog(videos []store.File, req c.Scrape, full bool) error {
 		parsed := c.Parse(f.Name)
 		n, poster, e := x.local(f, peers[path.Dir(f.Path)])
 		if e != nil {
-			if !errors.Is(e, os.ErrInvalid) && n.Title == "" && ctx.Err() != nil {
+			if ctx.Err() != nil {
 				return ctx.Err()
 			}
 			if e = x.report("nfo", int64(i), int64(len(videos)), "items", &jobs.Result{ID: f.ID, Label: f.Name, Outcome: "skipped", Problem: &jobs.Problem{Code: "invalid_nfo", Message: "旁车不可读，保留已有资料"}}); e != nil {
@@ -262,6 +261,7 @@ func (x cinemaRun) catalog(videos []store.File, req c.Scrape, full bool) error {
 	if fresh.Rev != l.Rev {
 		s.libraryChanged(x.task.Job.ID, l, "upsert")
 	}
+	x.l = l
 	s.cinemaChanged(x.task.Job.ID, l.Root.Site, l.ID)
 	return nil
 }
