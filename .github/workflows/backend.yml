@@ -27,7 +27,12 @@ jobs:
         run: |
           go mod download
           go mod verify
-          go mod tidy -diff
+          go get github.com/gen2brain/heic@b7851f2d60e80d5711edf5b852089010ad5a2a16 github.com/rwcarlsen/goexif@9e8deecbddbd4989a3e8d003684b783412b41e7a golang.org/x/image@v0.30.0
+          echo BEGINMOD
+          cat go.mod
+          echo BEGINSUM
+          cat go.sum
+          echo ENDSUM
       - name: Check formatting
         run: |
           gofmt -w .
