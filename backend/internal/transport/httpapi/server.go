@@ -38,6 +38,7 @@ type Config struct {
 	Bus *events.Bus
 	Health func() kernel.Health
 	LocalKernel bool
+	Suspended func() bool
 }
 
 type server struct {
@@ -120,6 +121,7 @@ func (s *server) ServeHTTP(out http.ResponseWriter,r *http.Request) {
 	if !ok { w.fail(404,"not_found");return }
 	if !allowed(methods,r.Method) { h.Set("Allow",methods);w.fail(405,"method_not_allowed");return }
 	if r.Method=="GET" && (r.ContentLength!=0 || len(r.TransferEncoding)>0) { w.fail(400,"invalid_request");return }
+	if s.Suspended!=nil && s.Suspended() && path!="/v1/status" { w.fail(503,"not_ready");return }
 	switch path {
 	case "/v1/events":
 		if !ws || r.Header.Get("Sec-WebSocket-Version")!="13" { w.fail(400,"invalid_request");return }
@@ -128,7 +130,7 @@ func (s *server) ServeHTTP(out http.ResponseWriter,r *http.Request) {
 		s.idempotent(w,r)
 	case "/v1/status":
 		caps:=map[string]bool{"localKernel":s.LocalKernel,"systemSQLite":runtime.GOOS=="ios","range":false,"rclone":false,"ffmpeg":false,"ffprobe":false,"trash":false,"versions":false,"remoteLyrics":false,"bookSources":false,"nas":false}
-		w.send(200,"data",map[string]any{"instanceId":s.Instance,"version":"0.1.0","apiVersion":"v1","ready":true,"seq":s.Bus.Head(),"kernel":s.Health(),"capabilities":caps,"tools":[]any{}})
+		w.send(200,"data",map[string]any{"instanceId":s.Instance,"version":"0.1.0","apiVersion":"v1","ready":s.Suspended==nil || !s.Suspended(),"seq":s.Bus.Head(),"kernel":s.Health(),"capabilities":caps,"tools":[]any{}})
 	case "/v1/kernel":
 		w.send(200,"data",s.Health())
 	case "/v1/roots":

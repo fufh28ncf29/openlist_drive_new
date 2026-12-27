@@ -52,6 +52,8 @@ jobs:
           go vet ./...
           go build -o "$RUNNER_TEMP/sidecar" ./cmd/drive-sidecar
           go doc ./mobile
+          go build -tags drive_cgo -buildmode=c-archive -o "$RUNNER_TEMP/mobile.a" ./mobile/cbridge
+          grep -E "extern .*(Start|Suspend|Resume|Stop|DriveFree)\(" "$RUNNER_TEMP/mobile.h"
           go test -v ./cmd/drive-sidecar ./mobile
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/drive.exe" ./cmd/drive-sidecar
           CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -o "$RUNNER_TEMP/drive" ./cmd/drive-sidecar
