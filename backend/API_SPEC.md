@@ -1,0 +1,482 @@
+# OpenList Drive · 本地 API v1
+
+**待确认的目标契约** · [架构、迁移及构建边界](ARCHITECTURE.md)。这是新后端的完整 v1 提案，不声明与未审阅的 Glass 路由逐条兼容。四端使用同一协议，无平台专用业务路由。下列方法及事件为白名单。
+
+## 1. 传输约定
+
+- 宿主私有启动结果 Bootstrap，非 HTTP 接口。baseUrl 形如 http://127.0.0.1:49152/v1，wsUrl 形如 ws://127.0.0.1:49152/v1/events。每次启动生成新 instanceId 和随机令牌。除允许来源的 CORS 预检、WS 握手外均要求 `Authorization: Bearer <token>`，含下载和 Range。只接受绑定的 Host 与端口，校验宿主明确登记的 Origin，无 Origin 的原生客户端仍需鉴权。禁止 URL 令牌、Cookie 鉴权、任意代理及原始日志回传。
+- 路径均相对 /v1，花括号为 URL 编码的 ID。GET 输入是查询参数，DELETE 无请求体，其他方法默认 UTF-8 JSON。数组查询重复同名键。PATCH 省略字段保持原值，显式 null 仅用于可空字段。JSON 拒绝未知请求字段，响应可增加字段。默认请求上限 1 MiB，字节流例外。
+- 表内输出 T 表示 HTTP 200 的 Success<T>，标有 201 为创建，202 表示任务已持久化，未保证完成。Bytes 为裸字节流，断点返回 206 和 Content-Range，范围错误 416。OPTIONS 预检成功 204。响应带 X-Request-Id，包含私人数据时 Cache-Control 为 no-store。
+- 所有 POST 必传 Idempotency-Key，按实例所属配置、站点、方法和路径隔离，同键同内容 24 小时复用原结果，同键异内容 409。WS 票据每次用新键，已消费不重新签发。资源带 rev 时 PUT/PATCH/DELETE 需 If-Match，首次 PUT 用 If-None-Match: *，过期 412，缺失 428。动作存在 rev 字段时显式传入预期版本。分片以 offset 和哈希代替 If-Match。任务结果以查询为准。
+- 页大小 1–200，默认 60。cursor 绑定过滤条件、排序、站点与快照。末页 next=null，快照失效 410 后从第一页重查。路径为站点内绝对路径，禁止越根、NUL 和二次解码。Local 仅引用宿主预先授权根下的相对路径，须校验符号链接与重解析点。秘密字段仅写，任何响应、错误、事件和导出均不得含上游密码、上游令牌或带签名上游地址。
+- 错误使用 Failure。400 invalid_request，401 unauthorized，403 forbidden，404 not_found，405 method_not_allowed，409 conflict / stale_plan / duplicate_pending / restart_required，410 cursor_expired / expired，412 revision_mismatch，413 too_large，415 unsupported_media，416 invalid_range，422 validation_failed / capability_unavailable，428 precondition_required，429 rate_limited，500 internal，502 upstream_failed，503 not_ready / offline，504 timeout。仅 retryable=true 可退避重试，先复用原幂等键。批量部分失败查询 Job 和 Result，不能把 202 当作全部成功。
+
+### 结构记法
+
+下方为 JSON 类型简写。str 字符串，bool 布尔，int 安全整数，num 有限数，obj 任意 JSON 对象（只用于指定扩展）。ID、Rev 为非空字符串，U 为非负十进制整数字符串（字节、游标序号等），Time 为含时区的 RFC 3339 字符串，毫秒为 int。? 在键后表示可省略，在类型后表示可为 null。[] 为数组，& 合并字段，/ 分隔引号内枚举值，- 表示无输入。Map<T> 为字符串键对象。默认 ID 仅在当前配置有效，实体外键须验证站点。
+
+```text
+Bootstrap = {baseUrl:str,wsUrl:str,instanceId:ID,token:str,apiVersion:"v1"}
+Success<T> = {requestId:ID,data:T}
+Failure = {requestId:ID,error:Problem}
+Problem = {code:str,message:str,retryable:bool,field?:str,retryAfterMs?:int}
+Ok = {ok:bool}
+PageQ = {cursor?:str,limit?:int}
+Page<T> = {items:T[],next:str?,snapshot:ID}
+Ref = {id:ID,rev:Rev}
+SiteQ = {siteId:ID}
+Path = {siteId:ID,path:str}
+Local = {rootId:ID,relative:str}
+Target = {remote:Path} or {local:Local}
+Artifact = {id:ID,name:str,mime:str,size:U,expiresAt:Time}
+Ticket = {ticket:str,expiresAt:Time}
+```
+
+## 2. 实例、站点与配置
+
+|方法与路径|输入|输出|语义|
+|---|---|---|---|
+|GET /status|-|Status|启动阶段、工具和可用能力|
+|GET /roots|-|Root[]|宿主授权目录，不泄露物理路径|
+|POST /events/tickets|-|201 Ticket|一次性，30 秒内消费|
+|GET /kernel|-|Kernel|本机内核独立健康状态|
+|POST /kernel/actions|KernelAction|202 Job|控制本机内核，拒绝不安全的重复初始化|
+|GET /settings|-|Settings|本地设置|
+|PATCH /settings|SettingsPatch|Settings|更新资源限制与默认站点|
+|POST /config/export|-|202 Job|导出脱敏配置到临时制品|
+|POST /config/import|Import|202 Job|预检或按预检版本导入|
+|POST /migration/inspect|Legacy|202 Job|只读识别旧库与归属冲突|
+|POST /migration/apply|PlanRef|202 Job|备份、转换与完整性检查|
+|GET /sites|-|Site[]|本机与远端 OpenList|
+|POST /sites|SiteInput|201 Site|建立连接配置|
+|GET /sites/{siteId}|-|Site|详情|
+|PATCH /sites/{siteId}|SitePatch|Site|换地址须重新授权|
+|DELETE /sites/{siteId}|-|Ok|仅解绑，无远程删除，有活动任务则冲突|
+|POST /sites/{siteId}/login|Login|Account|凭据入安全存储|
+|POST /sites/{siteId}/logout|-|Ok|清除会话|
+|GET /sites/{siteId}/me|-|Account|当前身份与权限|
+|PUT /sites/{siteId}/password|Password|Ok|修改当前账号密码|
+|GET /sites/{siteId}/drivers|-|Driver[]|驱动参数及代理能力|
+|GET /sites/{siteId}/storages|PageQ|Page<Storage>|列举存储|
+|POST /sites/{siteId}/storages|StorageInput|201 Storage|新增存储|
+|GET /sites/{siteId}/storages/{id}|-|Storage|脱敏详情|
+|PUT /sites/{siteId}/storages/{id}|StorageInput|Storage|未提交的秘密保留|
+|DELETE /sites/{siteId}/storages/{id}|-|Ok|移除配置，保留远端文件|
+
+```text
+Status = {instanceId:ID,version:str,apiVersion:"v1",ready:bool,seq:U,kernel:Kernel,capabilities:Map<bool>,tools:Tool[]}
+Kernel = {state:"starting/ready/stopping/stopped/failed",stage:str,version?:str,problem?:Problem}
+KernelAction = {action:"start/stop/restart"}
+Root = {id:ID,label:str,writable:bool}
+Settings = {rev:Rev,defaultSiteId:ID?,parallel:int,cacheBytes:U,logLevel:"error/warn/info/debug"}
+SettingsPatch = {defaultSiteId?:ID?,parallel?:int,cacheBytes?:U,logLevel?:"error/warn/info/debug"}
+Import = {source:Local,mode:"inspect"} or {mode:"apply",plan:PlanRef}
+Legacy = {sources:Local[],siteMap:Map<ID>}
+PlanRef = {planId:ID,rev:Rev}
+Site = Ref & {name:str,kind:"embedded/remote",baseUrl:str?,online:bool,authenticated:bool}
+SiteInput = {name:str,kind:"embedded/remote",baseUrl?:str}
+SitePatch = {name?:str,baseUrl?:str}
+Login = {username:str,password:str,otp?:str} or {token:str}
+Password = {oldPassword:str,newPassword:str}
+Account = {id:ID,username:str,permissions:str[]}
+Driver = {name:str,proxyStream:bool,webdavProxy:bool,fields:Field[]}
+Field = {name:str,type:"text/number/bool/secret",required:bool}
+StorageInput = {driver:str,mountPath:str,enabled:bool,options:obj,secrets?:Map<str>}
+Storage = Ref & {driver:str,mountPath:str,enabled:bool,options:obj,status:str}
+```
+
+capabilities 固定键包含 localKernel、systemSQLite、range、rclone、ffmpeg、ffprobe、trash、versions、remoteLyrics、bookSources、nas。Storage 的 mountPath 仅指 OpenList 内部虚拟目录。options 仅允许驱动声明的非秘密字段。远端连接默认 HTTPS，回环和获明确授权的局域网站点除外。重定向不得将认证头跨源转发。
+
+## 3. 文件、索引、预览与分享
+
+|方法与路径|输入|输出|语义|
+|---|---|---|---|
+|GET /files|ListQ|Page<File>|按目录分页，返回最后成功快照|
+|GET /files/{fileId}|-|File|详情与可执行动作|
+|GET /search|SearchQ|Page<File>|本地索引或远端检索|
+|POST /index/scans|Scan|202 Job|目录增量或全量扫描|
+|GET /index/status|Path|IndexState|目录完整性和最近成功时间|
+|POST /directories|Path|201 File|创建目录|
+|POST /files/operations|Operation|202 Job|批量重命名、复制、移动、回收或永久删除|
+|GET /files/{fileId}/content|ContentQ|Bytes|原图、PDF、视频或音频，支持单段 Range|
+|GET /files/{fileId}/thumbnail|ThumbQ|Bytes|缩略图，未生成可提交工具任务|
+|GET /files/{fileId}/versions|PageQ|Page<Version>|历史版本|
+|POST /files/{fileId}/restore|Restore|202 Job|恢复指定版本|
+|GET /trash|SiteQ & PageQ|Page<Trash>|回收站|
+|POST /trash/actions|TrashAction|202 Job|恢复或明确清除|
+|GET /favorites|SiteQ & PageQ|Page<File>|收藏|
+|PUT /favorites/{fileId}|-|Ok|添加收藏|
+|DELETE /favorites/{fileId}|-|Ok|取消收藏|
+|GET /recent|SiteQ & PageQ|Page<Visit>|最近访问|
+|POST /recent|VisitInput|Ok|记录打开|
+|DELETE /recent/{fileId}|-|Ok|移除访问记录|
+|GET /shares|SiteQ & PageQ|Page<Share>|分享记录|
+|POST /shares|ShareInput|201 Share|创建限时分享|
+|DELETE /shares/{id}|-|Ok|撤销分享|
+
+```text
+ListQ = Path & PageQ & {sort?:"name/size/modified",order?:"asc/desc",foldersFirst?:bool}
+SearchQ = Path & PageQ & {q:str,scope?:"index/remote",kind?:str,tags?:str[]}
+File = Ref & Path & {name:str,kind:"folder/photo/video/audio/book/document/other",size:U?,modifiedAt:Time?,mime:str?,hasThumb:bool,favorite:bool,actions:str[]}
+Scan = Path & {recursive:bool,mode:"full/incremental"}
+IndexState = Path & {snapshot:ID?,complete:bool,updatedAt:Time?,count:U,jobId:ID?}
+Operation = {action:"rename/copy/move/trash/delete",items:FileOp[],collision:"fail/keepBoth/replace",confirmPermanent?:bool}
+FileOp = {source:Ref,destination?:Path}
+ContentQ = {disposition?:"inline/attachment",versionId?:ID}
+ThumbQ = {edge:int,format?:"jpeg/webp"}
+Version = {id:ID,createdAt:Time,size:U}
+Restore = {versionId:ID,rev:Rev}
+Trash = Ref & {original:Path,deletedAt:Time,expiresAt:Time?}
+TrashAction = {action:"restore/purge",items:Ref[],confirmPermanent?:bool}
+Visit = {file:File,openedAt:Time}
+VisitInput = {fileId:ID}
+ShareInput = {fileIds:ID[],expiresAt:Time,password?:str}
+Share = Ref & {siteId:ID,fileIds:ID[],url:str,expiresAt:Time,protected:bool}
+```
+
+destination 是含新名称的完整目标，仅 rename/copy/move 必填。跨站移动由传输引擎校验复制成功后再删源。delete/purge 要求 confirmPermanent=true，回收能力缺失禁止降级永久删除。Share.url 是用户主动创建的分享地址，不含站点认证信息。缩略图 edge 限 64–2048。流响应提供 Content-Type、Content-Length（已知时）、ETag 和实际可用的 Accept-Ranges。上游不支持跳读则拒绝 Range，不能把完整流标成 206。断开应取消上游读取。
+
+## 4. 持久任务、传输与同步
+
+|方法与路径|输入|输出|语义|
+|---|---|---|---|
+|GET /jobs|JobQ|Page<Job>|统一任务列表，含历史|
+|GET /jobs/{id}|-|Job|单任务快照|
+|GET /jobs/{id}/results|PageQ|Page<Result>|逐项结果和补偿记录|
+|POST /jobs/{id}/actions|JobAction|Job|请求暂停、恢复、取消或重试|
+|GET /artifacts/{id}|-|Bytes|下载导出物，过期 410|
+|DELETE /artifacts/{id}|-|Ok|提前清理|
+|POST /transfers|Transfer|202 Job|本地与站点间上传、下载或站点间复制|
+|POST /uploads|UploadInput|201 Upload|无本机授权路径时创建分片会话|
+|GET /uploads/{id}|-|Upload|断点查询|
+|PUT /uploads/{id}/chunks/{offset}|Bytes|Upload|顺序传入分片|
+|POST /uploads/{id}/complete|Complete|202 Job|校验并提交|
+|DELETE /uploads/{id}|-|Ok|放弃会话，清除暂存|
+|GET /sync/rules|PageQ|Page<Rule>|文件夹规则|
+|POST /sync/rules|RuleInput|201 Rule|添加同步|
+|GET /sync/rules/{id}|-|Rule|规则与最近锚点|
+|PUT /sync/rules/{id}|RuleInput|Rule|更新策略或停用|
+|DELETE /sync/rules/{id}|-|Ok|移除规则，保留文件|
+|POST /sync/rules/{id}/runs|Run|202 Job|预演或执行同步|
+|GET /sync/conflicts|ConflictQ|Page<Conflict>|查询待决冲突|
+|POST /sync/conflicts/{id}/resolve|Resolution|202 Job|复核两侧版本后解决|
+|GET /sync/metadata|-|Replica|跨设备元数据同步设置|
+|PUT /sync/metadata|ReplicaInput|Replica|设置范围与云端目录|
+|GET /sync/peers|-|Peer[]|对端水位|
+|POST /sync/metadata/runs|-|202 Job|拉取、去重、回放和提交本地变更|
+
+```text
+JobQ = PageQ & {siteId?:ID,kind?:str,state?:State,parentId?:ID}
+State = "queued/running/waiting/paused/cancelling/cancelled/succeeded/partial/failed"
+Job = Ref & {kind:str,siteId?:ID,parentId?:ID,state:State,phase:str,progress:Progress,createdAt:Time,updatedAt:Time,actions:str[],problem?:Problem,artifact?:Artifact,plan?:PlanRef}
+Progress = {done:U,total:U?,unit:"bytes/items/steps",bytesPerSecond?:U}
+Result = {itemId:ID,label:str,outcome:"ok/skipped/failed/rolledBack",fileId?:ID,problem?:Problem,before?:str,after?:str}
+JobAction = {action:"pause/resume/cancel/retry",rev:Rev}
+Transfer = {source:Target,destination:Target,engine:"auto/go/rclone",collision:"fail/keepBoth/replace",checksum?:str}
+UploadInput = {destination:Path,size:U,collision:"fail/keepBoth/replace",checksum?:str}
+Upload = {id:ID,offset:U,size:U,maxChunkBytes:int,expiresAt:Time}
+Complete = {size:U,checksum?:str}
+RuleInput = {name:str,local:Local,remote:Path,direction:"both/upload/download",ignore:str[],deletePolicy:"never/trash",conflict:"keepBoth/ask/local/remote",intervalSec:int,enabled:bool}
+Rule = Ref & RuleInput & {lastSuccessAt:Time?,anchor:ID?}
+Run = {dryRun:bool}
+ConflictQ = PageQ & {ruleId?:ID}
+Conflict = Ref & {ruleId:ID,relative:str,localRev:Rev?,remoteRev:Rev?,reason:str}
+Resolution = {rev:Rev,choice:"local/remote/keepBoth/skip"}
+ReplicaInput = {enabled:bool,deviceId:ID,root:Path,scopes:str[]}
+Replica = ReplicaInput & {rev:Rev,pending:U,lastSuccessAt:Time?}
+Peer = {deviceId:ID,appliedThrough:U,lastSeenAt:Time}
+```
+
+迁移、配置导入与影院预览的 Job.plan 提供 planId 和 rev，逐项差异通过 results 获取。计划绑定来源快照和目标配置，30 分钟过期。提交成功后只允许同一幂等键重放。
+
+任务从 queued 进入 running，可 waiting 或 paused 后恢复，取消经 cancelling 到 cancelled。succeeded、failed、partial、cancelled 为终态。retry 创建关联原任务的新任务，仅重做未成功项。actions 表示当前支持的操作。分片使用 application/octet-stream、Content-Length 和 X-Chunk-SHA256（小写十六进制），offset 是从零起的 U，重复分片内容一致时返回现有进度，间隙或内容冲突返回 409。完整 checksum 同格式。intervalSec=0 表示手动。跨设备按 (deviceId,seq) 去重，删除保留墓碑至对端确认。scopes 仅接受 favorites、tags、progress、playlists、highlights、watched、preferences。
+
+## 5. 媒体库与时光相册
+
+|方法与路径|输入|输出|语义|
+|---|---|---|---|
+|GET /libraries|SiteQ|Library[]|各中心扫描范围|
+|POST /libraries|LibraryInput|201 Library|添加范围|
+|PUT /libraries/{id}|LibraryInput|Library|修改范围|
+|DELETE /libraries/{id}|-|Ok|仅解除范围|
+|POST /libraries/{id}/scans|LibraryScan|202 Job|复用目录索引和资产识别|
+|GET /media/{fileId}|TrackPref|Media|媒体详情、旁车、字幕与推荐轨道|
+|PUT /media/{fileId}/tags|Tags|Tags|替换用户标签|
+|GET /media/{fileId}/progress|-|Position|读取或返回默认进度|
+|PUT /media/{fileId}/progress|PositionInput|Position|跨设备进度|
+|GET /media/{fileId}/skip|-|Skip|片头片尾配置|
+|PUT /media/{fileId}/skip|SkipInput|Skip|保存跳过区间|
+|GET /photos|PhotoQ|Page<Photo>|时间轴、筛选和检索|
+|GET /photos/timeline|TimelineQ|Page<Bucket>|按年、月、日定位|
+|GET /photos/{id}|-|Photo|实况双文件及 EXIF|
+|PATCH /photos/{id}|PhotoPatch|Photo|收藏、隐藏或纠正日期|
+|POST /photos/metadata|MetadataRequest|202 Job|补读 EXIF 或导入标签|
+
+```text
+LibraryInput = {root:Path,kind:"photos/personal/movies/series/anime/music/books",recursive:bool,exclude:str[]}
+Library = Ref & LibraryInput & {count:U,lastScanAt:Time?}
+LibraryScan = {mode:"full/incremental",refreshMetadata:bool}
+TrackPref = {audioLang?:str,subtitleLang?:str}
+Media = {file:File,durationMs:int?,width:int?,height:int?,tracks:Track[],sidecars:Sidecar[],tags:Tags}
+Track = {id:ID,kind:"audio/subtitle/video",language?:str,codec:str,recommended:bool,fileId?:ID}
+Sidecar = {kind:"nfo/poster/thumb/subtitle/lyrics",fileId:ID}
+Tags = {values:str[],rev?:Rev}
+PositionInput = {positionMs?:int,durationMs?:int,chapterId?:ID,page?:int,offset?:int,completed:bool}
+Position = PositionInput & {rev:Rev,updatedAt:Time?}
+SkipInput = {introEndMs:int,creditsStartMs:int?}
+Skip = SkipInput & {rev:Rev}
+PhotoQ = PageQ & {libraryId:ID,from?:Time,to?:Time,kind?:"still/live/video",favorite?:bool,hidden?:bool,q?:str,tags?:str[]}
+TimelineQ = PhotoQ & {group:"year/month/day",timezone:str}
+Bucket = {start:Time,end:Time,count:U,firstId:ID}
+Photo = Ref & {libraryId:ID,kind:"still/live/video",fileId:ID,motionFileId:ID?,takenAt:Time,width:int?,height:int?,durationMs:int?,favorite:bool,hidden:bool,tags:str[],exif?:Exif}
+Exif = {model?:str,lens?:str,iso?:int,orientation?:int,latitude?:num,longitude?:num}
+PhotoPatch = {favorite?:bool,hidden?:bool,takenAt?:Time}
+MetadataRequest = {photoIds:ID[],mode:"exif"} or {mode:"tags",entries:Map<str[]>}
+```
+
+时间范围左闭右开，按 takenAt、id 降序稳定分页，默认排除隐藏项。timeline 的 timezone 使用 IANA 名称。实况静图和动态部分通过对应 fileId 取流。标签导入以照片 ID 为键，默认不上传照片。阅读位置采用章节 ID 与 Unicode 码点偏移，音视频采用毫秒。音轨与字幕推荐可由 TrackPref 覆盖。
+
+## 6. 视界影院
+
+|方法与路径|输入|输出|语义|
+|---|---|---|---|
+|GET /cinema/titles|TitleQ|Page<Title>|片库检索|
+|GET /cinema/titles/{id}|-|Title|详情|
+|GET /cinema/titles/{id}/episodes|EpisodeQ|Page<Episode>|季集|
+|PATCH /cinema/titles/{id}|TitlePatch|Title|纠错并锁定人工字段|
+|PUT /cinema/watched/{fileId}|Watched|Watched|已看标记|
+|GET /cinema/settings|SiteQ|CinemaSettings|站点命名与刮削策略|
+|PUT /cinema/settings/{siteId}|CinemaInput|CinemaSettings|策略保存|
+|POST /cinema/plans|Organize|202 Job|先生成名称映射和旁车冲突预览|
+|GET /cinema/plans/{id}|PageQ|Page<Rename>|分页预览|
+|POST /cinema/plans/{id}/apply|ApplyPlan|202 Job|按已确认版本改名，再刮削|
+|GET /cinema/candidates|CandidateQ|Page<Candidate>|按片名、年份或外部 ID 手动匹配|
+|POST /cinema/scrape|Scrape|202 Job|复用已有名称刷新元数据|
+|POST /cinema/writeback|Writeback|202 Job|明确写回同目录 NFO、海报|
+
+```text
+TitleQ = PageQ & {libraryId:ID,q?:str,year?:int,genre?:str,watched?:bool,favorite?:bool}
+Title = Ref & {libraryId:ID,name:str,originalName?:str,year?:int,summary?:str,genres:str[],posterId:ID?,fileIds:ID[],externalIds:Map<str>,locked:str[],watched:bool}
+EpisodeQ = PageQ & {season?:int}
+Episode = {id:ID,season:int,number:int,title:str,fileId:ID,watched:bool}
+TitlePatch = {name?:str,year?:int,summary?:str,genres?:str[],posterId?:ID,locked?:str[]}
+Watched = {watched:bool,rev?:Rev}
+CinemaInput = {providers:str[],moviePattern:str,episodePattern:str,autoOrganize:bool,writeback:bool,language:str}
+CinemaSettings = CinemaInput & {rev:Rev,siteId:ID}
+Organize = {libraryId:ID,fileIds?:ID[]}
+Rename = {source:Ref,from:Path,to:Path,sidecar:bool,conflict?:str}
+ApplyPlan = {rev:Rev,scrape:bool,writeback:bool}
+CandidateQ = PageQ & {q:str,year?:int,provider?:str,externalId?:str}
+Candidate = {provider:str,externalId:str,title:str,year?:int,score:num}
+Scrape = {fileIds:ID[],providers:str[],match?:Candidate,overwrite:bool}
+Writeback = {fileIds:ID[],kinds:str[],overwrite:bool}
+```
+
+默认 autoOrganize=false、writeback=false。启用自动整理只处理明确授权范围内无重名、无歧义的计划，执行前复核版本。自摄库不联网。影视优先 sibling NFO、poster，在线来源 douban、imdb 按可用性探测，无结果保留原内容。手选 match 限单项。overwrite 不突破 locked。写回 kinds 只允许 nfo、poster、thumb。
+
+## 7. 音乐与阅读
+
+|方法与路径|输入|输出|语义|
+|---|---|---|---|
+|GET /music/tracks|TrackQ|Page<Song>|按目录、歌手和专辑检索|
+|GET /music/tracks/{id}/lyrics|LyricsQ|Lyrics|同名 LRC、内嵌或指定在线源|
+|PUT /music/tracks/{id}/lyrics|LyricsInput|Lyrics|校正文本与偏移|
+|GET /music/playlists|SiteQ & PageQ|Page<Playlist>|歌单|
+|POST /music/playlists|PlaylistInput|201 Playlist|创建歌单|
+|GET /music/playlists/{id}|-|Playlist|读取顺序|
+|PUT /music/playlists/{id}|PlaylistInput|Playlist|重排、增删或改名|
+|DELETE /music/playlists/{id}|-|Ok|移除歌单|
+|GET /music/queue|-|Queue|当前逻辑队列|
+|POST /music/queue/actions|QueueAction|Queue|修改队列和循环策略|
+|POST /music/queue/events|PlaybackEvent|Queue|消费宿主反馈并过滤旧事件|
+|GET /books|BookQ|Page<Book>|本地书架|
+|GET /books/{id}|-|Book|格式与元数据|
+|GET /books/{id}/progress|-|Position|阅读位置|
+|PUT /books/{id}/progress|PositionInput|Position|保存章节或页码位置|
+|GET /books/{id}/chapters|PageQ|Page<Chapter>|可解析章节|
+|GET /books/{id}/chapters/{chapterId}|-|ChapterText|纯文本内容|
+|GET /books/{id}/highlights|PageQ|Page<Highlight>|书签、划线、笔记|
+|POST /books/{id}/highlights|HighlightInput|201 Highlight|新增批注|
+|PUT /books/{id}/highlights/{markId}|HighlightInput|Highlight|修改批注|
+|DELETE /books/{id}/highlights/{markId}|-|Ok|删除批注|
+|GET /book-sources|PageQ|Page<BookSource>|书源库|
+|POST /book-sources/import|SourceImport|202 Job|导入书源 JSON 并报告不支持的规则|
+|PUT /book-sources/{id}|SourceInput|BookSource|更改源配置|
+|DELETE /book-sources/{id}|-|Ok|移除书源|
+|POST /book-sources/{id}/test|-|SourceCheck|验证可用性|
+|GET /book-sources/{id}/search|SourceQ|Page<RemoteBook>|书源检索|
+|POST /book-sources/{id}/subscribe|Subscription|202 Job|加入书架、更新章节|
+
+```text
+TrackQ = PageQ & {libraryId:ID,q?:str,artist?:str,album?:str,folderId?:ID}
+Song = {id:ID,fileId:ID,title:str,artist:str,album?:str,durationMs:int?,coverId:ID?}
+LyricsQ = {source?:"auto/sibling/embedded/lrclib"}
+LyricsInput = {lrc:str,offsetMs:int}
+Lyrics = {rev:Rev,source:str,offsetMs:int,lines:Line[]}
+Line = {startMs:int?,text:str,translation?:str}
+PlaylistInput = {siteId:ID,name:str,trackIds:ID[]}
+Playlist = Ref & PlaylistInput
+Queue = {rev:Rev,entries:Entry[],currentId:ID?,repeat:"off/one/all",shuffle:bool,playing:bool,sessionId:ID?}
+Entry = {id:ID,trackId:ID}
+QueueAction = {rev:Rev,action:"replace/append/appendFolder/select/remove/next/previous/mode/clear",trackIds?:ID[],folderId?:ID,entryId?:ID,repeat?:"off/one/all",shuffle?:bool}
+PlaybackEvent = {sessionId:ID,entryId:ID,seq:U,state:"playing/paused/ended/error",positionMs:int}
+BookQ = PageQ & {libraryId:ID,q?:str,author?:str}
+Book = Ref & {title:str,author?:str,format:str,fileId?:ID,sourceId?:ID,coverId?:ID}
+Chapter = {id:ID,title:str,ordinal:int}
+ChapterText = {chapterId:ID,text:str}
+HighlightInput = {chapterId?:ID,page?:int,start:int,end:int,quote?:str,note?:str,color?:str}
+Highlight = Ref & HighlightInput
+SourceImport = {source:Local,replace:bool}
+SourceInput = {name:str,baseUrl:str,enabled:bool,rules:Map<str>}
+BookSource = Ref & SourceInput & {unsupported:str[]}
+SourceCheck = {available:bool,unsupported:str[],problem?:Problem}
+SourceQ = PageQ & {q:str}
+RemoteBook = {key:ID,title:str,author?:str}
+Subscription = {key:ID,libraryId:ID}
+```
+
+replace/append 传 trackIds，appendFolder 传 folderId，select/remove 传 entryId，mode 至少传一个模式字段。切曲生成新 sessionId，旧会话和重复序号忽略。Go 只维护逻辑状态。文件书籍原文经文件内容接口获取，PDF 可直接 inline。线上书籍进度和批注使用 bookId，文件书籍 bookId 与 fileId 一致，两种进度路由共用同一记录。书源仅接受声明式安全子集，禁用脚本、文件访问与未授权内网地址，逐跳检查目标。仅使用经授权的书源内容。
+
+## 8. NAS、远程下载、工具与诊断
+
+|方法与路径|输入|输出|语义|
+|---|---|---|---|
+|GET /nas/devices|-|Device[]|设备及服务|
+|POST /nas/devices|DeviceInput|201 Device|注册设备|
+|GET /nas/devices/{id}|-|Device|当前路由|
+|PUT /nas/devices/{id}|DeviceInput|Device|端点及路径映射|
+|DELETE /nas/devices/{id}|-|Ok|解绑设备并清除关联凭据|
+|POST /nas/services/{id}/probe|-|Route|探测、选择路由|
+|POST /nas/services/{id}/login|Login|Auth|含 DSM 二次验证|
+|POST /nas/services/{id}/logout|-|Ok|撤销会话|
+|GET /nas/services/{id}/storage|-|Health|DSM 卷与硬盘|
+|GET /nas/services/{id}/containers|PageQ|Page<Container>|容器列表|
+|POST /nas/services/{id}/containers/{containerId}/actions|ContainerAction|202 Job|启动、停止、重启|
+|GET /nas/services/{id}/peers|PageQ|Page<Node>|Tailscale 节点与在线状态|
+|GET /downloads|DownloadQ|Page<Download>|远端离线任务与本地任务关联|
+|POST /downloads|DownloadInput|202 Job|本机或 NAS OpenList/aria2、qBittorrent|
+|GET /downloads/{id}|-|Download|对账结果|
+|POST /downloads/{id}/actions|DownloadAction|202 Job|控制远程任务|
+|GET /tools|-|Tool[]|版本与能力|
+|POST /tools/rclone/plan|Tune|Tuning|传输调优，不开放挂载|
+|POST /tools/media|ToolRequest|202 Job|探测、抽帧或生成缩略图|
+|GET /cache|-|Cache|各类缓存占用|
+|POST /cache/clear|Clear|202 Job|仅清理可再生数据|
+|GET /diagnostics/logs|LogQ|Page<Log>|已脱敏运行记录|
+|GET /diagnostics/audit|PageQ|Page<Audit>|操作审计|
+|POST /diagnostics/export|Export|202 Job|脱敏诊断包，由 artifact.id 直接下载|
+
+```text
+DeviceInput = {name:str,services:Service[],mappings:Mapping[]}
+Device = Ref & DeviceInput & {routes:Route[]}
+Service = {id:ID,kind:"openlist/dsm/qbittorrent/tailscale",endpoints:Endpoint[]}
+Endpoint = {id:ID,kind:"lan/tailscale/wan",url:str,priority:int}
+Mapping = {containerPath:str,sharePath:str,remote:Path}
+Route = {serviceId:ID,endpointId:ID?,online:bool,latencyMs?:int,retryAt?:Time}
+Auth = {state:"authenticated/otpRequired/expired",expiresAt?:Time}
+Health = {volumes:Volume[],disks:Disk[]}
+Volume = {id:ID,name:str,total:U,free:U,status:str}
+Disk = {id:ID,model:str,status:str,temperatureC?:num}
+Container = Ref & {name:str,image:str,state:str}
+ContainerAction = {action:"start/stop/restart",rev:Rev,confirmImpact?:bool}
+Node = {id:ID,name:str,online:bool,addresses:str[],lastSeenAt?:Time}
+DownloadQ = PageQ & {serviceId?:ID,siteId?:ID,state?:str}
+DownloadInput = {engine:"openlist_aria2/qbittorrent",serviceId?:ID,siteId?:ID,urls:str[],destination:Path,deletePolicy?:"delete_never/delete_on_upload_succeed/delete_on_upload_failed/delete_always"}
+Download = Ref & {jobId:ID,remoteId:ID?,engine:str,state:str,progress:Progress,destination:Path}
+DownloadAction = {rev:Rev,action:"pause/resume/remove/recheck",deleteData?:bool,confirmPermanent?:bool}
+Tool = {name:"ffmpeg/ffprobe/rclone",available:bool,version?:str,reason?:str}
+Tune = {memoryBytes:U,cpuCount:int,bandwidthBytesPerSec?:U}
+Tuning = {transfers:int,checkers:int,bufferBytes:U}
+ToolRequest = {fileId:ID,action:"probe/frame/thumbnail",atMs?:int,edge?:int}
+Cache = {thumbnailBytes:U,metadataBytes:U,temporaryBytes:U}
+Clear = {kinds:str[]}
+LogQ = PageQ & {level?:str,since?:Time,jobId?:ID}
+Log = {at:Time,level:str,module:str,message:str,requestId?:ID}
+Audit = {at:Time,action:str,resourceId?:ID,outcome:str,requestId:ID}
+Export = {since?:Time,includeLogs:bool,includeAudit:bool}
+```
+
+服务和端点 ID 由调用方生成并校验唯一。路由切换须验证同一服务身份。DSM 请求 OTP 后重新提交带 otp 的 Login。可能中断当前连接的容器动作需 confirmImpact=true。离线提交 serviceId 与 siteId 二选一，qBittorrent 必须使用 serviceId。远端删除默认保留文件，deleteData=true 还需 confirmPermanent=true。远端任务消失先对账，不能推定成功。Clear.kinds 限 thumbnail、metadata、temporary，禁止删除进行中任务文件、原件和业务记录。探测结果、导出包和抽帧通过 Job.artifact 获取。
+
+## 9. WebSocket · GET /events（101 Upgrade）
+
+1. 使用 POST /events/tickets 取得票据，连接 Bootstrap.wsUrl。5 秒内发送唯一 Hello，未认证前不发送业务数据。票据绑定实例、来源和配置，消费后失效。认证失败关闭 4401，版本不兼容 4406，非法帧 4400。
+2. 首次连接省略 after，服务发 Ready 并从该水位之后推送。调用方先缓冲事件，查询所需 REST 快照，再按 rev 去重或按 ID 重查。重连提交上次已处理的 seq 和 instanceId，在同一实例按序重放至 Ready.head，再无缝转入实时。协议不支持通过 WS 修改业务。
+3. 每实例全局有序，seq 从 1 递增。至少一次交付，以 (instanceId,seq) 去重。保留最近 10 分钟内最多 4096 条。越界、断号、重启或消费者落后时发 Reset 并关闭 4410。重新取票、无游标连接并重查快照。控制帧不占 seq。20 秒 ping，10 秒无 pong 断开。每连接队列上限 256，无法发送 Reset 时直接关闭，客户端照常重连。
+4. 事务提交后才发布。高频进度在分配序号前每任务每 250 ms 至多一次，终态必发 job.changed。事件是快照或失效提示，删除后只发标识，不复用 ID。
+
+```text
+Hello = {type:"hello",ticket:str,instanceId:ID,after?:U}
+Ready = {type:"ready",instanceId:ID,head:U}
+Reset = {type:"reset",reason:"expired/restart/overflow/gap",head:U}
+Event<T> = {type:str,instanceId:ID,seq:U,at:Time,requestId?:ID,data:T}
+Change = {id:ID,op:"upsert/delete",rev:Rev,siteId?:ID}
+Invalidation = {siteId:ID,libraryId?:ID,fileIds?:ID[],snapshot?:ID}
+JobProgress = Ref & {phase:str,progress:Progress}
+```
+
+|事件 type|data 类型|消费方式|
+|---|---|---|
+|kernel.changed|Kernel|启动阶段、失败与恢复|
+|capabilities.changed|Status|工具或能力变化|
+|settings.changed|Change|重新加载配置|
+|site.changed|Change|连接、登录、存储或解绑|
+|index.changed|IndexState|目录快照发布|
+|files.changed|Invalidation|文件操作、分享、回收、收藏及最近记录|
+|job.changed|Job|创建、状态变化、结果就绪|
+|job.progress|JobProgress|按任务 ID 更新进度|
+|sync.rule.changed|Change|同步策略变化|
+|sync.conflict.changed|Change|发现或处理冲突|
+|sync.metadata.changed|Replica|跨设备同步水位|
+|library.changed|Change|范围变更|
+|photos.changed|Invalidation|资产、配对或分组变化|
+|media.changed|Invalidation|旁车、标签、轨道或歌词变化|
+|progress.changed|Change|按文件或书籍 ID 重读进度|
+|cinema.changed|Invalidation|命名、刮削、已看与设置变化|
+|music.queue.changed|Queue|队列或当前会话变化|
+|music.playlist.changed|Change|歌单变更|
+|books.changed|Change|书架、章节或批注变化|
+|bookSource.changed|Change|书源变化|
+|nas.device.changed|Change|设备与容器变化|
+|nas.route.changed|Route|路由与健康状态|
+|download.changed|Download|远程任务对账|
+
+## 10. 可对照的 JSON 样例
+
+POST /libraries/lib1/scans，携带新 Idempotency-Key。
+
+```json
+{"mode":"incremental","refreshMetadata":false}
+```
+
+HTTP 202。随后可 GET /jobs/j1 或监听事件。
+
+```json
+{"requestId":"r1","data":{"id":"j1","rev":"1","kind":"library.scan","siteId":"s1","state":"queued","phase":"enumerate","progress":{"done":"0","total":null,"unit":"items"},"createdAt":"2026-12-27T10:00:00Z","updatedAt":"2026-12-27T10:00:00Z","actions":["cancel"]}}
+```
+
+WS 首帧与服务端应答分别如下。
+
+```json
+{"type":"hello","ticket":"example-only","instanceId":"i1","after":"40"}
+```
+
+```json
+{"type":"ready","instanceId":"i1","head":"41"}
+```
+
+```json
+{"type":"job.progress","instanceId":"i1","seq":"41","at":"2026-12-27T10:00:03Z","requestId":"r1","data":{"id":"j1","rev":"3","phase":"pair","progress":{"done":"120","total":"200","unit":"items"}}}
+```
+
+GET /photos?libraryId=lib1 的末页，配对后保留两个文件引用。
+
+```json
+{"requestId":"r2","data":{"items":[{"id":"p1","rev":"1","libraryId":"lib1","kind":"live","fileId":"heic1","motionFileId":"mov1","takenAt":"2026-12-26T08:10:00+08:00","width":4032,"height":3024,"durationMs":3000,"favorite":false,"hidden":false,"tags":[]}],"next":null,"snapshot":"snap8"}}
+```
+
+HTTP 409 计划过期，不自动覆盖目标。
+
+```json
+{"requestId":"r3","error":{"code":"stale_plan","message":"源文件已变化，请重新生成改名计划。","retryable":false}}
+```
