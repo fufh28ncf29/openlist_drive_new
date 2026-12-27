@@ -45,7 +45,7 @@ type Config struct {
 }
 
 type server struct {
- vault credentials
+	vault credentials
 	clock scheduler
 	Config
 	work    workState
@@ -71,9 +71,11 @@ func New(c Config) (*server, error) {
 	if s.Roots == nil {
 		s.Roots = []Root{}
 	}
-	if err:=s.startWorkers();err!=nil{return nil,err}
- s.restoreCredentials()
- return s,nil
+	if err := s.startWorkers(); err != nil {
+		return nil, err
+	}
+	s.restoreCredentials()
+	return s, nil
 }
 
 type response struct {
@@ -187,7 +189,7 @@ func (s *server) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	case "/v1/events/tickets":
 		s.idempotent(w, r)
 	case "/v1/status":
-		caps := map[string]bool{"persistentCredentials":s.vault.provider!=nil,"localKernel": s.LocalKernel, "systemSQLite": runtime.GOOS == "ios", "range": true, "rclone": false, "ffmpeg": false, "ffprobe": false, "trash": false, "versions": false, "remoteLyrics": false, "bookSources": false, "nas": false}
+		caps := map[string]bool{"persistentCredentials": s.vault.provider != nil, "localKernel": s.LocalKernel, "systemSQLite": runtime.GOOS == "ios", "range": true, "rclone": false, "ffmpeg": false, "ffprobe": false, "trash": false, "versions": false, "remoteLyrics": false, "bookSources": false, "nas": false}
 		w.send(200, "data", map[string]any{"instanceId": s.Instance, "version": "0.1.0", "apiVersion": "v1", "ready": s.Suspended == nil || !s.Suspended(), "seq": s.Bus.Head(), "kernel": s.Health(), "capabilities": caps, "tools": []any{}})
 	case "/v1/kernel":
 		w.send(200, "data", s.Health())

@@ -35,10 +35,12 @@ static int profileKey(const char *account, unsigned char *out) {
 import "C"
 import "unsafe"
 
-func platformKey(dir,id string)[]byte{
- name:=C.CString(id)
- defer C.free(unsafe.Pointer(name))
- key:=make([]byte,32)
- if C.profileKey(name,(*C.uchar)(&key[0]))!=1{return nil}
- return key
+func platformKey(dir, id string) []byte {
+	name := C.CString(id)
+	defer C.free(unsafe.Pointer(name))
+	key := make([]byte, 32)
+	if C.profileKey(name, (*C.uchar)(&key[0])) != 1 {
+		return nil
+	}
+	return key
 }

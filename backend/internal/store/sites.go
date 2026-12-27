@@ -35,8 +35,11 @@ func (s *Store) Sites(ctx context.Context) ([]Site, error) {
 		if err := rows.Scan(&v.ID, &v.Rev, &v.Name, &v.Base, &v.Account); err != nil {
 			return nil, err
 		}
-		if v.ID=="local"{v.Kind="embedded";v.Base=""}
- out = append(out, v)
+		if v.ID == "local" {
+			v.Kind = "embedded"
+			v.Base = ""
+		}
+		out = append(out, v)
 	}
 	return out, rows.Err()
 }
@@ -44,13 +47,17 @@ func (s *Store) Sites(ctx context.Context) ([]Site, error) {
 // SaveSite invalidates all snapshots atomically on endpoint or identity change.
 func (s *Store) SaveSite(ctx context.Context, v Site, remove bool, session ...[]byte) (Site, error) {
 	err := s.write(ctx, func(tx *sql.Tx) error {
-		if remove || len(session)>0{
- if _,err:=tx.Exec("DELETE FROM records WHERE bucket='vault' AND id=?",v.ID);err!=nil{return err}
- if !remove && len(session)>0 && len(session[0])!=0{
- if err:=putValue(tx,"vault",v.ID,session[0]);err!=nil{return err}
- }
- }
- if remove {
+		if remove || len(session) > 0 {
+			if _, err := tx.Exec("DELETE FROM records WHERE bucket='vault' AND id=?", v.ID); err != nil {
+				return err
+			}
+			if !remove && len(session) > 0 && len(session[0]) != 0 {
+				if err := putValue(tx, "vault", v.ID, session[0]); err != nil {
+					return err
+				}
+			}
+		}
+		if remove {
 			if _, err := tx.Exec("DELETE FROM records WHERE bucket LIKE ?", "data:"+v.ID+":%"); err != nil {
 				return err
 			}
@@ -71,7 +78,7 @@ func (s *Store) SaveSite(ctx context.Context, v Site, remove bool, session ...[]
 			return ErrDuplicate
 		}
 		if v.Rev == "" {
-			_, err := tx.Exec("INSERT INTO sites(id,name,base,account) VALUES(?,?,?,?)", v.ID, v.Name, v.Base,v.Account)
+			_, err := tx.Exec("INSERT INTO sites(id,name,base,account) VALUES(?,?,?,?)", v.ID, v.Name, v.Base, v.Account)
 			v.Rev = "1"
 			return err
 		}

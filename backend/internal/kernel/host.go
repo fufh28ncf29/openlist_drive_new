@@ -25,7 +25,9 @@ func (e Embedded) Start(ctx context.Context, dir string, report func(Health)) er
 	return ios.Guard(dir, e.InstallExitGuard, initCore)
 }
 
-func (e Embedded) Connection() (string,string) {
- if h,ok:=e.Host.(interface{Connection()(string,string)});ok{return h.Connection()}
- return "",""
+func (e Embedded) Connection() (string, string) {
+	if h, ok := e.Host.(interface{ Connection() (string, string) }); ok {
+		return h.Connection()
+	}
+	return "", ""
 }

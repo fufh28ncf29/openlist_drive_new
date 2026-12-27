@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
@@ -53,7 +54,7 @@ func drivePrepare(dir string) error {
 		}
 		var old string
 		dst := filepath.Join(dir, key.tail)
-		if json.Unmarshal(target[key.name], &old) != nil || !filepath.IsAbs(old) ||
+		if json.Unmarshal(target[key.name], &old) != nil || !path.IsAbs(old) ||
 			!strings.HasSuffix(old, "/Library/Application Support/OpenList/"+key.tail) || old == dst {
 			continue
 		}

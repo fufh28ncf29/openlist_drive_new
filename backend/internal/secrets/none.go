@@ -2,4 +2,4 @@
 
 package secrets
 
-func platformKey(dir,id string)[]byte{return nil}
+func platformKey(dir, id string) []byte { return nil }

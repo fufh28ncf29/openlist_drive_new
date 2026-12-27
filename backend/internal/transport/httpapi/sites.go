@@ -234,8 +234,11 @@ func (s *server) siteRequest(w response, r *http.Request, route, id string, raw 
 			return 0, nil
 		}
 	}
-	if id=="local" && r.Method!="GET"{w.fail(403,"forbidden");return 0,nil}
- status := 200
+	if id == "local" && r.Method != "GET" {
+		w.fail(403, "forbidden")
+		return 0, nil
+	}
+	status := 200
 	var responseData any
 	var login *openlist.Client
 	revoke := false
@@ -252,7 +255,9 @@ func (s *server) siteRequest(w response, r *http.Request, route, id string, raw 
 			return 0, nil
 		}
 		if in.Kind == "embedded" {
- if site,a,err:=s.lookup(ctx,"local");err==nil&&a!=nil{return 200,site}
+			if site, a, err := s.lookup(ctx, "local"); err == nil && a != nil {
+				return 200, site
+			}
 			w.fail(422, "capability_unavailable")
 			return 0, nil
 		}
@@ -357,15 +362,17 @@ func (s *server) siteRequest(w response, r *http.Request, route, id string, raw 
 	state.mu.Lock()
 	defer state.mu.Unlock()
 	var secret [][]byte
- if revoke{
- var enc []byte
- if login!=nil&&s.vault.provider!=nil{
- enc,err=s.vault.provider.Seal(scope(v),[]byte(login.Token))
- if err!=nil{enc=nil}
- }
- secret=append(secret,enc)
- }
- v,err=s.Store.SaveSite(ctx,v,remove,secret...)
+	if revoke {
+		var enc []byte
+		if login != nil && s.vault.provider != nil {
+			enc, err = s.vault.provider.Seal(scope(v), []byte(login.Token))
+			if err != nil {
+				enc = nil
+			}
+		}
+		secret = append(secret, enc)
+	}
+	v, err = s.Store.SaveSite(ctx, v, remove, secret...)
 	if err != nil {
 		remoteError(w, err)
 		return 0, nil
@@ -393,23 +400,29 @@ func (s *server) siteRequest(w response, r *http.Request, route, id string, raw 
 	return status, v
 }
 
-func (s *server) AttachLocal(ctx context.Context,base,token string)error{
- c:=openlist.Client{Base:base,Token:token}
- me,err:=c.Me(ctx)
- if err!=nil{return err}
- v,_,err:=s.lookup(ctx,"local")
- if err!=nil&&!errors.Is(err,sql.ErrNoRows){return err}
- v.ID="local"
- v.Base="embedded://local"
- v.Name="OpenList"
- v.Account=me.ID
- s.remote.mu.Lock()
- defer s.remote.mu.Unlock()
- v,err=s.Store.SaveSite(ctx,v,false)
- if err!=nil{return err}
- live,cancel:=context.WithCancel(ctx)
- s.remote.sessions["local"]=&session{c,live,cancel}
- _=s.Bus.Publish("site.changed","",map[string]string{"id":"local","rev":v.Rev,"op":"upsert"})
- s.work.engine.Wake()
- return nil
+func (s *server) AttachLocal(ctx context.Context, base, token string) error {
+	c := openlist.Client{Base: base, Token: token}
+	me, err := c.Me(ctx)
+	if err != nil {
+		return err
+	}
+	v, _, err := s.lookup(ctx, "local")
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	v.ID = "local"
+	v.Base = "embedded://local"
+	v.Name = "OpenList"
+	v.Account = me.ID
+	s.remote.mu.Lock()
+	defer s.remote.mu.Unlock()
+	v, err = s.Store.SaveSite(ctx, v, false)
+	if err != nil {
+		return err
+	}
+	live, cancel := context.WithCancel(ctx)
+	s.remote.sessions["local"] = &session{c, live, cancel}
+	_ = s.Bus.Publish("site.changed", "", map[string]string{"id": "local", "rev": v.Rev, "op": "upsert"})
+	s.work.engine.Wake()
+	return nil
 }

@@ -1,3 +1,3 @@
-- 已完成（2A–2D）｜双入口、SQLite、HTTP/WS、远程站点、索引、文件写入、持久任务、分片续传、定时与手动目录同步、冲突处理、收藏与偏好跨设备同步。
-- 核心入口｜backend/ 下的 cmd/drive-sidecar/main.go、mobile/mobile.go、internal/runtime/runtime.go、internal/transport/httpapi/{work,sync}.go、internal/jobs/engine.go、internal/sync/{run,replica}.go。
-- 遗留｜本机内核仍为 Stub，凭据仅驻内存。需授权 rootPaths，元数据需独立可信目录。媒体同步待接入，Rclone 未接入。仅模拟站点，未验真实 NAS 和四端真机。
+- 已完成（2A–2E）｜双入口、SQLite、HTTP/WS、站点与索引、文件任务与同步、可选内嵌 OpenList、加密会话和容器启动守卫。
+- 核心入口｜backend/ 下 cmd/drive-sidecar、mobile、internal/{runtime,transport/httpapi,jobs,sync,secrets}、host/link.py。
+- 遗留｜默认 Stub，实核需链接。Android 需宿主注入密钥，无密钥仅内存。未验四端真机、LiveContainer、真实 NAS，媒体工具待接入。

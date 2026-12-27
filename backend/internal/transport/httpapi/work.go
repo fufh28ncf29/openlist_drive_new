@@ -55,7 +55,13 @@ func (s *server) startWorkers() error {
 	}
 	return err
 }
-func (s *server) Close() {s.vault.stop(); <-s.vault.done; close(s.clock.stop); <-s.clock.done; s.work.engine.Close() }
+func (s *server) Close() {
+	s.vault.stop()
+	<-s.vault.done
+	close(s.clock.stop)
+	<-s.clock.done
+	s.work.engine.Close()
+}
 
 func workMethods(p string) string {
 	parts := strings.Split(strings.TrimPrefix(p, "/v1/"), "/")

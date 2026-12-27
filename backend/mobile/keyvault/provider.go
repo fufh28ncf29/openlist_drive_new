@@ -4,8 +4,9 @@ package keyvault
 
 import "github.com/fufh28ncf29/openlist_drive_new/backend/internal/secrets"
 
-type Provider interface{
- Seal(scope string,clear []byte)([]byte,error)
- Open(scope string,sealed []byte)([]byte,error)
+type Provider interface {
+	Seal(scope string, clear []byte) ([]byte, error)
+	Open(scope string, sealed []byte) ([]byte, error)
 }
-func Install(p Provider){secrets.Install(p)}
+
+func Install(p Provider) { secrets.Install(p) }
