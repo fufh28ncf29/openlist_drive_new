@@ -163,8 +163,10 @@ func (s *Store) Query(ctx context.Context, q Query) ([]File, string, error) {
 	return out, snapshot, rows.Err()
 }
 
-func(s *Store) ByPath(ctx context.Context,site,p string)(File,error){
- if err:=s.acquire(ctx);err!=nil{return File{},err}
- defer func(){<-s.gate}()
- return readFile(s.conn.QueryRowContext(ctx,columns+"WHERE site=? AND path=?",site,p))
+func (s *Store) ByPath(ctx context.Context, site, p string) (File, error) {
+	if err := s.acquire(ctx); err != nil {
+		return File{}, err
+	}
+	defer func() { <-s.gate }()
+	return readFile(s.conn.QueryRowContext(ctx, columns+"WHERE site=? AND path=?", site, p))
 }

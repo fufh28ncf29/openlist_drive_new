@@ -33,8 +33,8 @@ type Bootstrap struct {
 
 type config struct {
 	RootPaths map[string]string `json:"rootPaths"`
- Origins []string       `json:"origins"`
-	Roots   []httpapi.Root `json:"roots"`
+	Origins   []string          `json:"origins"`
+	Roots     []httpapi.Root    `json:"roots"`
 }
 
 func load(dir string) (config, error) {
@@ -67,20 +67,20 @@ func load(dir string) (config, error) {
 }
 
 type Runtime struct {
-	Info      Bootstrap
-	lock      *os.File
-	db        *store.Store
-	bus       *events.Bus
+	Info        Bootstrap
+	lock        *os.File
+	db          *store.Store
+	bus         *events.Bus
 	stopWorkers func()
- server    *http.Server
-	engine    kernel.Engine
-	health    atomic.Value
-	cancel    context.CancelFunc
-	suspended atomic.Bool
-	booted    chan struct{}
-	Done      chan struct{}
-	once      sync.Once
-	stopErr   error
+	server      *http.Server
+	engine      kernel.Engine
+	health      atomic.Value
+	cancel      context.CancelFunc
+	suspended   atomic.Bool
+	booted      chan struct{}
+	Done        chan struct{}
+	once        sync.Once
+	stopErr     error
 }
 
 func Start(dir string) (*Runtime, error) { return StartWith(dir, kernel.Default()) }
@@ -133,10 +133,15 @@ func StartWith(dir string, e kernel.Engine) (*Runtime, error) {
 	r := &Runtime{Info: info, lock: lock, db: db, bus: events.New(info.InstanceID), engine: e, cancel: cancel, booted: make(chan struct{}), Done: make(chan struct{})}
 	r.health.Store(kernel.Health{State: "starting", Stage: "bootstrap"})
 	_, stub := e.(kernel.Stub)
-	handler,err := httpapi.New(httpapi.Config{DataDir:dir,RootPaths:cfg.RootPaths,Host: host, Token: info.Token, Instance: info.InstanceID, Origins: cfg.Origins, Roots: cfg.Roots, Store: db, Bus: r.bus, Health: r.Health, LocalKernel: !stub, Suspended: r.suspended.Load})
-	if err!=nil{cancel(); listener.Close();r.bus.Close();return nil,err}
- r.stopWorkers=handler.Close
- r.server = &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
+	handler, err := httpapi.New(httpapi.Config{DataDir: dir, RootPaths: cfg.RootPaths, Host: host, Token: info.Token, Instance: info.InstanceID, Origins: cfg.Origins, Roots: cfg.Roots, Store: db, Bus: r.bus, Health: r.Health, LocalKernel: !stub, Suspended: r.suspended.Load})
+	if err != nil {
+		cancel()
+		listener.Close()
+		r.bus.Close()
+		return nil, err
+	}
+	r.stopWorkers = handler.Close
+	r.server = &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
 	ok = true
 	go func() {
 		defer close(r.booted)
@@ -170,7 +175,7 @@ func (r *Runtime) Stop() error {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		r.stopWorkers()
- r.bus.Close()
+		r.bus.Close()
 		err := r.server.Shutdown(ctx)
 		if err != nil {
 			_ = r.server.Close()

@@ -32,8 +32,8 @@ type Root struct {
 }
 
 type Config struct {
- DataDir string
- RootPaths map[string]string
+	DataDir               string
+	RootPaths             map[string]string
 	Host, Token, Instance string
 	Origins               []string
 	Roots                 []Root
@@ -46,8 +46,8 @@ type Config struct {
 
 type server struct {
 	Config
-	work workState
- remote  remoteState
+	work    workState
+	remote  remoteState
 	origins map[string]bool
 	patchMu sync.Mutex
 	idemMu  sync.Mutex
@@ -60,7 +60,7 @@ type entry struct {
 	ticket events.Ticket
 }
 
-func New(c Config) (*server,error) {
+func New(c Config) (*server, error) {
 	s := &server{Config: c, origins: make(map[string]bool), cache: make(map[string]entry)}
 	s.remote.init()
 	for _, origin := range c.Origins {
@@ -69,7 +69,7 @@ func New(c Config) (*server,error) {
 	if s.Roots == nil {
 		s.Roots = []Root{}
 	}
-	return s,s.startWorkers()
+	return s, s.startWorkers()
 }
 
 type response struct {
@@ -123,9 +123,11 @@ func (s *server) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	if route != "" {
 		methods, ok = remoteMethods[route]
 	}
-	jobMethods:=workMethods(path)
- if jobMethods!=""{methods,ok=jobMethods,true}
- if (route == "" && jobMethods=="" && r.URL.RawQuery != "") || r.URL.EscapedPath() != path || len(r.Header.Values("Cookie")) > 0 {
+	jobMethods := workMethods(path)
+	if jobMethods != "" {
+		methods, ok = jobMethods, true
+	}
+	if (route == "" && jobMethods == "" && r.URL.RawQuery != "") || r.URL.EscapedPath() != path || len(r.Header.Values("Cookie")) > 0 {
 		w.fail(400, "invalid_request")
 		return
 	}
@@ -162,8 +164,11 @@ func (s *server) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		w.fail(503, "not_ready")
 		return
 	}
-	if jobMethods!=""{s.workRequest(w,r);return}
- if route != "" {
+	if jobMethods != "" {
+		s.workRequest(w, r)
+		return
+	}
+	if route != "" {
 		s.serveRemote(w, r, route, id)
 		return
 	}

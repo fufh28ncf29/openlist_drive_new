@@ -1,3 +1,3 @@
-- 已完成（2A–2B）｜双入口、SQLite、HTTP/WS、远程 OpenList 站点与登录、目录快照、本地搜索、文件详情和单段 Range 读取。
-- 核心入口｜backend/ 下的 cmd/drive-sidecar/main.go、mobile/mobile.go、internal/runtime/runtime.go、internal/transport/httpapi/{server,sites,browse}.go、internal/index/index.go。
-- 遗留｜本机内核仍为 Stub，缺 linkedOpenList 和移动端真机验证。令牌仅存内存，重启需重登。目录按需建索引，刷新用 Cache-Control: no-cache。异步扫描、写操作和任务引擎尚未实现。
+- 已完成（2A–2C）｜双入口、SQLite、HTTP/WS、站点与索引、持久任务、递归扫描、文件写操作、Go 传输与分片续传。
+- 核心入口｜backend/ 下的 cmd/drive-sidecar/main.go、mobile/mobile.go、internal/runtime/runtime.go、internal/jobs/engine.go、internal/transport/httpapi/{work,execute}.go。
+- 遗留｜内核仍为 Stub，重启需重登。宿主用 runtime.json 的 rootPaths 授权目录。暂不支持远端回收站和 Rclone。中断写入先核对再重试。未验证真实 NAS 和移动真机。

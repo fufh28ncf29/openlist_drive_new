@@ -94,11 +94,13 @@ func (s *Store) setup(ctx context.Context) error {
 			return err
 		}
 		if v == 1 {
-			if _, err := tx.Exec(catalog); err != nil { return err }
- v = 2
- }
- if v == 2 {
- _, err := tx.Exec(records)
+			if _, err := tx.Exec(catalog); err != nil {
+				return err
+			}
+			v = 2
+		}
+		if v == 2 {
+			_, err := tx.Exec(records)
 			return err
 		}
 		return nil

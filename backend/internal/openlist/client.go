@@ -112,7 +112,9 @@ func (c Client) call(ctx context.Context, path string, body, target any) error {
 	case 404:
 		return ErrNotFound
 	case 200:
- if target==nil{return nil}
+		if target == nil {
+			return nil
+		}
 		if string(out.Data) != "null" && json.Unmarshal(out.Data, target) == nil {
 			return nil
 		}
