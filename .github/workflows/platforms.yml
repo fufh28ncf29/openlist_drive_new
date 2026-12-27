@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-15, ubuntu-latest]
+        os: [windows-latest, macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     steps:
@@ -25,7 +25,7 @@ jobs:
         working-directory: backend
         shell: bash
         run: |
-          go test ./internal/secrets ./internal/kernel/ios
+          go test ./internal/secrets ./internal/kernel/ios ./internal/media/photos ./internal/tools
           if [[ "$RUNNER_OS" == Linux ]]; then
             GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build -tags openlist_embedded ./mobile ./mobile/keyvault
           elif [[ "$RUNNER_OS" == macOS ]]; then

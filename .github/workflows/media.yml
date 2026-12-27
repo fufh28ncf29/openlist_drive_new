@@ -23,4 +23,6 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends ffmpeg rclone
           export DRIVE_FFMPEG="$(command -v ffmpeg)" DRIVE_FFPROBE="$(command -v ffprobe)" DRIVE_RCLONE="$(command -v rclone)" DRIVE_TEST_TOOLS=1
-          go test -count=1 -v -run 'TestRealTools|TestMedia|TestPhoto' ./internal/tools ./internal/runtime
+          go mod download github.com/gen2brain/heic
+          export DRIVE_HEIC_FIXTURE="$(go list -m -f '{{.Dir}}' github.com/gen2brain/heic)/testdata/test.heic"
+          go test -count=1 -v -run 'TestRealTools|TestRealHEIC|TestMedia|TestPhoto' ./internal/tools ./internal/runtime

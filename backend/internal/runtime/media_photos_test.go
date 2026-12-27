@@ -1,0 +1,72 @@
+//go:build !openlist_embedded
+
+package runtime_test
+
+import (
+ "bytes"
+ "fmt"
+ "image"
+ "image/png"
+ "os"
+ "path/filepath"
+ "strconv"
+ "testing"
+
+ "github.com/fufh28ncf29/openlist_drive_new/backend/internal/media/photos"
+)
+func TestPhotoAlbum(t *testing.T){
+ f:=fixtureAt(t,t.TempDir())
+ var b bytes.Buffer
+ png.Encode(&b,image.NewRGBA(image.Rect(0,0,96,48)))
+ mustWrite(t,f.remote,"Bther.PNG",b.String())
+ mustWrite(t,f.remote,"omit.mov","omitted")
+ for i:=0;i<197;i++{mustWrite(t,f.remote,fmt.Sprintf("A%03d.txt",i),"")}
+ // Separate the two inputs across index pages (offsets 199 and 200).
+ mustWrite(t,f.remote,"Z.HEIC","unknown metadata")
+ mustWrite(t,f.remote,"Z.mov","motion")
+ var l photos.Library
+ input:=fmt.Sprintf(`{"root":{"siteId":%q,"path":"/"},"kind":"photos","recursive":true,"exclude":["omit*"]}`,f.site)
+ f.call("POST","/libraries",input,201,&l)
+ scan:="/libraries/"+l.ID+"/scans"
+ f.run(scan,`{"mode":"full","refreshMetadata":true}`)
+ var libs []photos.Library
+ f.call("GET","/libraries?siteId="+f.site,"",200,&libs)
+ if len(libs)!=1||libs[0].Count!="2"{t.Fatal(libs)}
+ var res struct{Items []photos.Photo;Next *string}
+ base:="/photos?libraryId="+l.ID
+ f.call("GET",base+"&limit=1","",200,&res)
+ if len(res.Items)!=1||res.Next==nil{t.Fatal(res)}
+ old:=*res.Next
+ f.call("GET",base+"&limit=1&cursor="+old,"",200,&res)
+ if len(res.Items)!=1||res.Next!=nil{t.Fatal(res)}
+ f.call("GET",base+"&kind=still","",200,&res)
+ if len(res.Items)!=1||res.Items[0].Width!=96{t.Fatal(res)}
+ f.call("GET",base+"&kind=live","",200,&res)
+ if len(res.Items)!=1||res.Items[0].Motion==nil{t.Fatal(res)}
+ a:=res.Items[0]
+ endpoint:="/photos/"+a.ID
+ f.call("PATCH",endpoint,`{"favorite":true}`,428,nil)
+ patch:=func(rev string,code int){
+  q:=req(f.app.Info,"PATCH",endpoint,`{"favorite":true,"takenAt":"2024-03-10T08:00:00Z"}`)
+  q.Header.Set("If-Match",strconv.Quote(rev));check(t,q,code)
+ }
+ patch(a.Rev,200);patch(a.Rev,412)
+ f.call("GET",base+"&limit=1&cursor="+old,"",410,nil)
+ f.run("/photos/metadata",fmt.Sprintf(`{"mode":"tags","entries":{%q:["family"]}}`,a.ID))
+ f.run("/photos/metadata",fmt.Sprintf(`{"mode":"exif","photoIds":[%q]}`,a.ID))
+ f.run(scan,`{"mode":"incremental","refreshMetadata":false}`)
+ f.restart()
+ f.call("GET",base+"&favorite=true&tags=family&q=family","",200,&res)
+ if len(res.Items)!=1||res.Items[0].ID!=a.ID||res.Items[0].Taken.Year()!=2024{t.Fatal(res)}
+ var groups struct{Items []photos.Bucket}
+ f.call("GET","/photos/timeline?libraryId="+l.ID+"&group=day&timezone=America/New_York&favorite=true","",200,&groups)
+ if len(groups.Items)!=1||groups.Items[0].End.Sub(groups.Items[0].Start).Hours()!=23{t.Fatal(groups)}
+ f.call("GET",endpoint,"",200,&a)
+ q:=req(f.app.Info,"PATCH",endpoint,`{"hidden":true}`);q.Header.Set("If-Match",strconv.Quote(a.Rev));check(t,q,200)
+ f.call("GET",base+"&kind=live","",200,&res);if len(res.Items)!=0{t.Fatal(res)}
+ f.call("GET",base+"&hidden=true","",200,&res);if len(res.Items)!=1{t.Fatal(res)}
+ f.call("GET","/libraries?siteId="+f.site,"",200,&libs)
+ q=req(f.app.Info,"DELETE","/libraries/"+l.ID,"");q.Header.Set("If-Match",strconv.Quote(libs[0].Rev));check(t,q,200)
+ f.call("GET",endpoint,"",404,nil)
+ if _,err:=os.Stat(filepath.Join(f.remote,"Z.HEIC"));err!=nil{t.Fatal(err)}
+}

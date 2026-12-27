@@ -1,0 +1,10 @@
+package tools
+import("bytes";"image/jpeg";"os";"testing")
+func TestRealHEIC(t *testing.T){
+ fixture:=os.Getenv("DRIVE_HEIC_FIXTURE")
+ if fixture==""{t.Skip("requires reference HEIC")}
+ raw,err:=os.ReadFile(fixture);if err!=nil{t.Fatal(err)}
+ m,_,err:=Inspect(raw);if err!=nil||m.Width<=0||m.Height<=0{t.Fatal(m,err)}
+ thumb,err:=Thumbnail(raw,128);if err!=nil{t.Fatal(err)}
+ c,err:=jpeg.DecodeConfig(bytes.NewReader(thumb));if err!=nil||max(c.Width,c.Height)>128{t.Fatal(c,err)}
+}
