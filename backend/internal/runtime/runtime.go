@@ -32,7 +32,8 @@ type Bootstrap struct {
 }
 
 type config struct {
-	Origins []string       `json:"origins"`
+	RootPaths map[string]string `json:"rootPaths"`
+ Origins []string       `json:"origins"`
 	Roots   []httpapi.Root `json:"roots"`
 }
 
@@ -70,7 +71,8 @@ type Runtime struct {
 	lock      *os.File
 	db        *store.Store
 	bus       *events.Bus
-	server    *http.Server
+	stopWorkers func()
+ server    *http.Server
 	engine    kernel.Engine
 	health    atomic.Value
 	cancel    context.CancelFunc
@@ -131,8 +133,10 @@ func StartWith(dir string, e kernel.Engine) (*Runtime, error) {
 	r := &Runtime{Info: info, lock: lock, db: db, bus: events.New(info.InstanceID), engine: e, cancel: cancel, booted: make(chan struct{}), Done: make(chan struct{})}
 	r.health.Store(kernel.Health{State: "starting", Stage: "bootstrap"})
 	_, stub := e.(kernel.Stub)
-	handler := httpapi.New(httpapi.Config{Host: host, Token: info.Token, Instance: info.InstanceID, Origins: cfg.Origins, Roots: cfg.Roots, Store: db, Bus: r.bus, Health: r.Health, LocalKernel: !stub, Suspended: r.suspended.Load})
-	r.server = &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
+	handler,err := httpapi.New(httpapi.Config{DataDir:dir,RootPaths:cfg.RootPaths,Host: host, Token: info.Token, Instance: info.InstanceID, Origins: cfg.Origins, Roots: cfg.Roots, Store: db, Bus: r.bus, Health: r.Health, LocalKernel: !stub, Suspended: r.suspended.Load})
+	if err!=nil{cancel(); listener.Close();r.bus.Close();return nil,err}
+ r.stopWorkers=handler.Close
+ r.server = &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
 	ok = true
 	go func() {
 		defer close(r.booted)
@@ -165,7 +169,8 @@ func (r *Runtime) Stop() error {
 		r.cancel()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		r.bus.Close()
+		r.stopWorkers()
+ r.bus.Close()
 		err := r.server.Shutdown(ctx)
 		if err != nil {
 			_ = r.server.Close()
