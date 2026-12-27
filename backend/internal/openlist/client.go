@@ -1,0 +1,165 @@
+// Package openlist isolates the upstream API and its authentication headers.
+package openlist
+
+import (
+ "bytes"
+ "context"
+ "encoding/json"
+ "errors"
+ "fmt"
+ "io"
+ "net"
+ "net/http"
+ "net/url"
+ "strings"
+ "time"
+)
+
+var (
+ ErrAuth = errors.New("invalid session")
+ ErrUpstream = errors.New("invalid upstream response")
+ ErrNotFound = errors.New("remote object missing")
+ ErrRange = errors.New("unsupported range")
+)
+
+type Client struct {
+ Base string
+ Token string
+}
+
+var transport = &http.Transport{
+ DialContext: (&net.Dialer{Timeout: 8*time.Second, KeepAlive: 30*time.Second}).DialContext,
+ TLSHandshakeTimeout: 8*time.Second, ResponseHeaderTimeout: 20*time.Second,
+ IdleConnTimeout: 60*time.Second, MaxIdleConnsPerHost: 4, DisableCompression:true,
+}
+
+// Redirects are not part of our upstream JSON or forced-proxy contract.
+var upstream = &http.Client{Transport:transport,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
+
+func Base(raw string) (string,error) {
+ u,err:=url.Parse(raw)
+ if err!=nil || u.Hostname()=="" || u.User!=nil || u.RawQuery!="" || u.ForceQuery || u.Fragment!="" ||
+ strings.ContainsAny(raw,"#\\") || u.RawPath!="" || strings.Contains(u.Path,"..") ||
+ (u.Scheme!="https" && !(u.Scheme=="http" && net.ParseIP(u.Hostname()).IsLoopback())) {
+ return "",errors.New("expected HTTPS or loopback")
+ }
+ return strings.TrimRight(u.String(),"/"),nil
+}
+
+type Account struct {
+ ID string `json:"id"`
+ Username string `json:"username"`
+ Permissions []string `json:"permissions"`
+}
+type Login struct {
+ Username string `json:"username"`
+ Password string `json:"password"`
+ OTP string `json:"otp"`
+ Token string `json:"token"`
+}
+type Item struct {
+ Name string `json:"name"`
+ Size int64 `json:"size"`
+ Directory bool `json:"is_dir"`
+ Modified *time.Time `json:"modified"`
+ Sign string `json:"sign"`
+}
+
+func (c Client) call(ctx context.Context,path string,body,target any) error {
+ ctx,cancel:=context.WithTimeout(ctx,30*time.Second)
+ defer cancel()
+ method:=http.MethodGet
+ var reader io.Reader
+ if body!=nil {
+ data,err:=json.Marshal(body)
+ if err!=nil{return err}
+ method=http.MethodPost
+ reader=bytes.NewReader(data)
+ }
+ req,err:=http.NewRequestWithContext(ctx,method,c.Base+path,reader)
+ if err!=nil{return ErrUpstream}
+ if body!=nil{req.Header.Set("Content-Type","application/json")}
+ if c.Token!="" {req.Header.Set("Authorization",c.Token)}
+ res,err:=upstream.Do(req)
+ if err!=nil{return ErrUpstream}
+ defer res.Body.Close()
+ var out struct{ Code int; Data json.RawMessage }
+ if res.StatusCode==200 {
+ data,err:=io.ReadAll(io.LimitReader(res.Body,8<<20+1))
+ if err!=nil || len(data)>8<<20 || json.Unmarshal(data,&out)!=nil {return ErrUpstream}
+ }else{out.Code=res.StatusCode}
+ switch out.Code {
+ case 401,403: return ErrAuth
+ case 404: return ErrNotFound
+ case 200:
+ if string(out.Data)!="null" && json.Unmarshal(out.Data,target)==nil{return nil}
+ }
+ return ErrUpstream
+}
+
+func (c Client) Me(ctx context.Context)(Account,error){
+ var v struct{ID json.Number; Username string; Permission int}
+ if err:=c.call(ctx,"/api/me",nil,&v);err!=nil{return Account{},err}
+ if v.ID=="" || v.Username==""{return Account{},ErrUpstream}
+ return Account{v.ID.String(),v.Username,[]string{fmt.Sprintf("openlist:%d",v.Permission)}},nil
+}
+
+func (c Client) Authenticate(ctx context.Context,in Login)(Client,Account,error){
+ c.Token=in.Token
+ if c.Token=="" {
+ var out struct{Token string}
+ payload:=map[string]string{"username":in.Username,"password":in.Password}
+ if in.OTP!=""{payload["otp_code"]=in.OTP}
+ if err:=c.call(ctx,"/api/auth/login",payload,&out);err!=nil{return Client{},Account{},err}
+ if out.Token==""{return Client{},Account{},ErrAuth}
+ c.Token=out.Token
+ }
+ account,err:=c.Me(ctx)
+ return c,account,err
+}
+
+// List does not release an incomplete listing if a later page fails.
+func (c Client) List(ctx context.Context,dir string,refresh bool)([]Item,error){
+ var all []Item
+ total:=-1
+ for page:=1;;page++ {
+ var part struct { Content []Item; Total *int }
+ err:=c.call(ctx,"/api/fs/list",map[string]any{"path":dir,"page":page,"per_page":200,"refresh":refresh && page==1},&part)
+ if err!=nil{return nil,err}
+ if part.Total==nil || *part.Total<0 || *part.Total>100000 || (total!=-1 && total!=*part.Total){return nil,ErrUpstream}
+ total=*part.Total
+ all=append(all,part.Content...)
+ if len(all)==total{return all,nil}
+ if len(part.Content)==0 || len(all)>total || page>=2000{return nil,ErrUpstream}
+ }
+}
+
+// Force OpenList's same-origin proxy. Never fetch an arbitrary raw_url or
+// forward credentials to a redirect target.
+func (c Client) Stream(ctx context.Context,path,span string)(*http.Response,error){
+ var info Item
+ if err:=c.call(ctx,"/api/fs/get",map[string]string{"path":path},&info);err!=nil{return nil,err}
+ if info.Directory{return nil,ErrNotFound}
+ target,err:=url.Parse(c.Base)
+ if err!=nil{return nil,ErrUpstream}
+ target.Path+="/p"+path
+ q:=url.Values{"force":{"1"},"d":{"1"}}
+ if info.Sign!=""{q.Set("sign",info.Sign)}
+ target.RawQuery=q.Encode()
+ req,err:=http.NewRequestWithContext(ctx,"GET",target.String(),nil)
+ if err!=nil{return nil,ErrUpstream}
+ req.Header.Set("Authorization",c.Token)
+ if span!=""{req.Header.Set("Range",span)}
+ res,err:=upstream.Do(req)
+ if err!=nil{return nil,ErrUpstream}
+ switch {
+ case res.StatusCode==401 || res.StatusCode==403: err=ErrAuth
+ case res.StatusCode==404: err=ErrNotFound
+ case res.StatusCode==416 || (span!="" && res.StatusCode==200): err=ErrRange
+ case span!="" && res.StatusCode==206 && strings.HasPrefix(res.Header.Get("Content-Range"),"bytes "):return res,nil
+ case span=="" && res.StatusCode==200:return res,nil
+ default:err=ErrUpstream
+ }
+ res.Body.Close()
+ return nil,err
+}
