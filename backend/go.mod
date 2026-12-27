@@ -5,6 +5,7 @@ go 1.25.0
 require (
 	github.com/gen2brain/heic v0.7.2
 	github.com/gorilla/websocket v1.5.3
+	github.com/middelink/go-parse-torrent-name v0.0.0-20190301154245-3ff4efacd4c4
 	github.com/rwcarlsen/goexif v0.0.0-20190401172101-9e8deecbddbd
 	golang.org/x/image v0.30.0
 	golang.org/x/sys v0.44.0
