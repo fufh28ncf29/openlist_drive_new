@@ -164,7 +164,7 @@ func (s *Store) Save(ctx context.Context, v Settings) (Settings, error) {
 		if n != 1 {
 			return ErrRevision
 		}
-		return nil
+		return outbox(tx, "preferences", "settings", Preferences{v.Parallel, v.CacheBytes}, false, "")
 	})
 	if err != nil {
 		return Settings{}, err
