@@ -217,3 +217,29 @@ func TestCinemaExpired(t *testing.T) {
 	f.call("POST", url+"/apply", fmt.Sprintf(`{"rev":%q,"scrape":false,"writeback":false}`, ref.Rev), 410, nil)
 	mustRead(t, f.remote, "Movie.2020.mp4", "v")
 }
+
+func TestCinemaArtwork(t *testing.T) {
+	file := os.Getenv("DRIVE_CINEMA_VIDEO")
+	if file == "" {
+		t.Skip("requires generated clip and FFmpeg")
+	}
+	clip, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := fixtureAt(t, t.TempDir())
+	l := f.libraryOf("movies")
+	mustWrite(t, f.remote, "Sample.2025.mp4", string(clip))
+	f.scanMovie(l)
+	id := f.cinemaList(l.ID)[0].Files[0]
+	f.run("/cinema/writeback", fmt.Sprintf(`{"fileIds":[%q],"kinds":["poster","thumb","nfo"],"overwrite":false}`, id))
+	for _, suffix := range []string{"-poster.jpg", "-thumb.jpg"} {
+		b, err := os.ReadFile(filepath.Join(f.remote, "Sample.2025"+suffix))
+		if err != nil || len(b) < 3 || b[0] != 255 || b[1] != 216 {
+			t.Fatalf("bad JPEG %q %v", suffix, err)
+		}
+	}
+	if f.cinemaList(l.ID)[0].Poster == nil {
+		t.Fatal("generated poster is not indexed")
+	}
+}

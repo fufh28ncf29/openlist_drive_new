@@ -1,3 +1,3 @@
-- 已完成（2A–2G）｜Go 双入口、SQLite、HTTP/WS、站点与索引、文件任务和同步、可选实核与加密会话、媒体工具、相册扫描、HEIC 实况配对、EXIF、时间轴和编辑。
-- 核心入口｜backend/ 下 cmd/drive-sidecar、mobile、host/link.py、internal/{runtime,transport/httpapi,jobs,sync,tools,media/photos}，Android 密钥桥在 native/android。
-- 遗留｜默认 Stub，实核须链接。外部工具需配置，缩略图只输出 JPEG，媒体进度仅本地。相册查询仍在内存筛选，未验大库、四端真机及 LiveContainer。前端未开始。
+- 已完成（2A–2H）｜Go 双入口、SQLite、HTTP/WS、站点与文件索引、任务与同步、可选实核、加密会话、媒体工具、相册和视界影院。影院支持季集、已看、改名预览与补偿、豆瓣/IMDb 匹配、人工锁定及旁车写回。
+- 核心入口｜backend/ 下 cmd/drive-sidecar、mobile、host/link.py、internal/{runtime,jobs,sync,tools,media/{photos,cinema}}、internal/transport/httpapi/cinema*.go。
+- 遗留｜默认 Stub，实核须链接。在线源可能限流，云端改名只能尽力回滚。FFmpeg 须配置，视频暂存上限 2 GiB。媒体进度仅本地，未验真实 NAS、四端真机与 LiveContainer。前端未开始，Actions 待 2J。
