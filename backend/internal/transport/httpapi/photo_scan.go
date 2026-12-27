@@ -49,34 +49,14 @@ func (s *server) executePhotos(ctx context.Context, env transfer.Env, t jobs.Tas
 	}
 	site := l.Root.Site
 	c := env.Clients[site]
-	dirs := []string{l.Root.Path}
 	var items []photos.Source
-	for i := 0; i < len(dirs); i++ {
-		if len(dirs) > 100000 {
-			return os.ErrInvalid
+	err = s.walkLibrary(ctx, env, l, t.Job.ID, report, func(f store.File) {
+		if f.Kind == "photo" || f.Kind == "video" {
+			items = append(items, photos.Source{File: f})
 		}
-		dir := dirs[i]
-		if err = s.refresh(ctx, c, site, dir, t.Job.ID); err != nil {
-			return err
-		}
-		files, err := s.members(ctx, site, dir)
-		if err != nil {
-			return err
-		}
-		for _, f := range files {
-			if l.Skip(f) {
-				continue
-			}
-			if f.Kind == "folder" && l.Recursive {
-				dirs = append(dirs, f.Path)
-			}
-			if f.Kind == "photo" || f.Kind == "video" {
-				items = append(items, photos.Source{File: f})
-			}
-		}
-		if err = report("enumerate", int64(i+1), int64(len(dirs)), "items", nil); err != nil {
-			return err
-		}
+	})
+	if err != nil {
+		return err
 	}
 	// Metadata reads occur outside SQLite transactions. Reuse only the same
 	// content revision. Any upstream error leaves the last album view intact.
@@ -236,4 +216,37 @@ func mergeProbe(m *media.Metadata, prev media.Metadata) {
 	if m.Taken == "" {
 		m.Taken = prev.Taken
 	}
+}
+
+func (s *server) walkLibrary(ctx context.Context, env transfer.Env, l photos.Library, id string, report jobs.Report, visit func(store.File)) error {
+	site := l.Root.Site
+	c := env.Clients[site]
+	dirs := []string{l.Root.Path}
+
+	for i := 0; i < len(dirs); i++ {
+		if len(dirs) > 100000 {
+			return os.ErrInvalid
+		}
+		dir := dirs[i]
+		if err := s.refresh(ctx, c, site, dir, id); err != nil {
+			return err
+		}
+		files, err := s.members(ctx, site, dir)
+		if err != nil {
+			return err
+		}
+		for _, f := range files {
+			if l.Skip(f) {
+				continue
+			}
+			if f.Kind == "folder" && l.Recursive {
+				dirs = append(dirs, f.Path)
+			}
+			visit(f)
+		}
+		if err = report("enumerate", int64(i+1), int64(len(dirs)), "items", nil); err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -79,7 +79,7 @@ func (s *server) photoRequest(w response, r *http.Request, p []string, key strin
 				return
 			}
 		}
-		s.photoJob(w, r, key, raw, "photos.metadata", l, in)
+		s.libraryJob(w, r, key, raw, "photos.metadata", l, in)
 		return
 	}
 	var patch patchPhoto

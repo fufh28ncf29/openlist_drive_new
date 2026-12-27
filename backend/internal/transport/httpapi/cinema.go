@@ -1,0 +1,372 @@
+package httpapi
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"net/http"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	c "github.com/fufh28ncf29/openlist_drive_new/backend/internal/media/cinema"
+	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/media/photos"
+	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/store"
+	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/transport/wire"
+)
+
+func cinemaMethods(p []string) string {
+	if len(p) < 2 || p[0] != "cinema" {
+		return ""
+	}
+	for _, v := range p {
+		if v == "" {
+			return ""
+		}
+	}
+	switch len(p) {
+	case 2:
+		switch p[1] {
+		case "titles", "settings", "candidates":
+			return "GET"
+		case "plans", "scrape", "writeback":
+			return "POST"
+		}
+	case 3:
+		switch p[1] {
+		case "titles":
+			return "GET, PATCH"
+		case "plans":
+			return "GET"
+		case "watched", "settings":
+			return "PUT"
+		}
+	case 4:
+		if p[1] == "titles" && p[3] == "episodes" {
+			return "GET"
+		}
+		if p[1] == "plans" && p[3] == "apply" {
+			return "POST"
+		}
+	}
+	return ""
+}
+func cinemaLibrary(l photos.Library) bool {
+	return slices.Contains([]string{"movies", "series", "anime", "personal"}, l.Kind)
+}
+func cinemaBucket(site, kind string) string { return "data:" + site + ":cinema:" + kind }
+func titles(l photos.Library) string        { return cinemaBucket(l.Root.Site, l.ID) }
+func (s *server) cinemaChanged(req, site, lib string) {
+	ev := map[string]string{"siteId": site}
+	if lib != "" {
+		ev["libraryId"] = lib
+	}
+	_ = s.Bus.Publish("cinema.changed", req, ev)
+}
+func (s *server) policy(ctx context.Context, site string) (c.Settings, error) {
+	v := c.Defaults(site)
+	err := s.Store.Load(ctx, cinemaBucket(site, "settings"), "current", &v)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return v, err
+}
+func (s *server) cinemaRequest(w response, r *http.Request, p []string, key string) {
+	ctx := r.Context()
+	q := r.URL.Query()
+	var raw []byte
+	if r.Method != "GET" {
+		var ok bool
+		raw, ok = read(w, r)
+		if !ok {
+			return
+		}
+		if len(q) > 0 {
+			w.fail(400, "invalid_request")
+			return
+		}
+		if r.Method == "POST" {
+			s.cinemaSubmit(w, r, p, key, raw)
+			return
+		}
+		s.work.mu.Lock()
+		defer s.work.mu.Unlock()
+	}
+	bad := func() { workError(w, os.ErrInvalid) }
+	switch p[1] {
+	case "settings":
+		site := q.Get("siteId")
+		if len(p) == 3 {
+			site = p[2]
+		}
+		if site == "" || !queryOK(q, "siteId") {
+			bad()
+			return
+		}
+		if _, err := s.owners(ctx, []string{site}); err != nil {
+			workError(w, err)
+			return
+		}
+		cfg, err := s.policy(ctx, site)
+		if err != nil {
+			workError(w, err)
+			return
+		}
+		if r.Method == "PUT" {
+			if !precondition(w, r, cfg.Rev) {
+				return
+			}
+			var in c.Input
+			if wire.Object(raw, &in) != nil || !in.Valid() {
+				bad()
+				return
+			}
+			cfg.Input = in
+			cfg.Rev = photos.Next(cfg.Rev)
+			if err = s.Store.Batch(ctx, store.Change{Bucket: cinemaBucket(site, "settings"), ID: "current", Value: cfg}); err != nil {
+				workError(w, err)
+				return
+			}
+			s.cinemaChanged(w.id, site, "")
+		}
+		w.Header().Set("ETag", strconv.Quote(cfg.Rev))
+		w.send(200, "data", cfg)
+	case "watched":
+		var in struct {
+			Watched *bool  `json:"watched"`
+			Rev     string `json:"rev"`
+		}
+		if wire.Object(raw, &in) != nil || in.Watched == nil {
+			bad()
+			return
+		}
+		f, err := s.Store.File(ctx, p[2])
+		if err != nil {
+			workError(w, err)
+			return
+		}
+		if f.Kind != "video" {
+			bad()
+			return
+		}
+		if _, err = s.owners(ctx, []string{f.Site}); err != nil {
+			workError(w, err)
+			return
+		}
+		bucket := cinemaBucket(f.Site, "watched")
+		v := c.Watched{Rev: "0"}
+		if err = s.Store.Load(ctx, bucket, f.ID, &v); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			workError(w, err)
+			return
+		}
+		if !precondition(w, r, v.Rev) {
+			return
+		}
+		if in.Rev != "" && in.Rev != v.Rev {
+			workError(w, store.ErrRevision)
+			return
+		}
+		v.Rev = photos.Next(v.Rev)
+		v.Watched = *in.Watched
+		if err = s.Store.Batch(ctx, store.Change{Bucket: bucket, ID: f.ID, Value: v}); err != nil {
+			workError(w, err)
+			return
+		}
+		s.cinemaChanged(w.id, f.Site, "")
+		w.Header().Set("ETag", strconv.Quote(v.Rev))
+		w.send(200, "data", v)
+	case "plans":
+		if !queryOK(q, "cursor, limit") {
+			bad()
+			return
+		}
+		plan, _, err := s.loadPlan(ctx, p[2])
+		if err != nil {
+			cinemaError(w, err)
+			return
+		}
+		pageOf(w, r, plan.Rows)
+	case "candidates":
+		names := []string{"douban", "imdb"}
+		if q.Has("provider") {
+			names = []string{q.Get("provider")}
+		}
+		y, e := strconv.Atoi(q.Get("year"))
+		id := q.Get("externalId")
+		term := strings.TrimSpace(q.Get("q"))
+		if !queryOK(q, "cursor, limit, q, provider, year, externalId") || !c.Providers(names) || q.Has("year") && (e != nil || y < 1800 || y > 2200) || term == "" && id == "" || len(term) > 512 || id != "" && !slices.ContainsFunc(names, func(n string) bool { return c.ValidID(n, id) }) {
+			bad()
+			return
+		}
+		list, err := c.Search(ctx, names, term, y, id)
+		if err != nil {
+			w.fail(422, "capability_unavailable")
+			return
+		}
+		out := []c.Candidate{}
+		for _, v := range list {
+			out = append(out, v.Candidate)
+		}
+		pageOf(w, r, out)
+	case "titles":
+		s.cinemaTitles(w, r, p, raw)
+	}
+}
+func (s *server) cinemaTitles(w response, r *http.Request, p []string, raw []byte) {
+	ctx := r.Context()
+	q := r.URL.Query()
+	id := q.Get("libraryId")
+	if len(p) > 2 {
+		id, _, _ = strings.Cut(p[2], ".")
+	}
+	l, err := s.library(ctx, id)
+	if err != nil {
+		workError(w, err)
+		return
+	}
+	if !cinemaLibrary(l) {
+		workError(w, os.ErrInvalid)
+		return
+	}
+	var list []c.Record
+	if len(p) == 2 {
+		if !queryOK(q, "cursor, limit, libraryId, q, year, genre, watched, favorite") {
+			w.fail(400, "invalid_request")
+			return
+		}
+		list, err = store.All[c.Record](ctx, s.Store, titles(l))
+	} else {
+		list = make([]c.Record, 1)
+		err = s.Store.Load(ctx, titles(l), p[2], &list[0])
+	}
+	if err != nil {
+		workError(w, err)
+		return
+	}
+	for _, k := range []string{"favorite", "watched"} {
+		if q.Has(k) && q.Get(k) != "true" && q.Get(k) != "false" {
+			w.fail(400, "invalid_request")
+			return
+		}
+	}
+	for _, k := range []string{"year", "season"} {
+		if q.Has(k) {
+			n, e := strconv.Atoi(q.Get(k))
+			if e != nil || n < 0 {
+				w.fail(400, "invalid_request")
+				return
+			}
+		}
+	}
+	out := []c.Title{}
+	for _, v := range list {
+		if v.Library != l.ID {
+			workError(w, os.ErrPermission)
+			return
+		}
+		if r.Method == "PATCH" {
+			if !precondition(w, r, v.Rev) {
+				return
+			}
+			var patch c.Patch
+			if wire.Object(raw, &patch) != nil || !v.Edit(patch) {
+				workError(w, os.ErrInvalid)
+				return
+			}
+			if patch.Poster != nil {
+				f, e := s.Store.File(ctx, *patch.Poster)
+				if e != nil || f.Site != l.Root.Site || f.Kind != "photo" {
+					workError(w, os.ErrInvalid)
+					return
+				}
+			}
+			v.Rev = photos.Next(v.Rev)
+			if err = s.Store.Batch(ctx, store.Change{Bucket: titles(l), ID: v.ID, Value: v}); err != nil {
+				workError(w, err)
+				return
+			}
+			s.cinemaChanged(w.id, l.Root.Site, l.ID)
+		}
+		watched := map[string]bool{}
+		all := len(v.Files) > 0
+		favorite := false
+		for _, fid := range v.Files {
+			var flag c.Watched
+			if err = s.Store.Load(ctx, cinemaBucket(l.Root.Site, "watched"), fid, &flag); err != nil && !errors.Is(err, sql.ErrNoRows) {
+				workError(w, err)
+				return
+			}
+			watched[fid] = flag.Watched
+			all = all && flag.Watched
+			if q.Has("favorite") {
+				if f, e := s.Store.File(ctx, fid); e == nil && f.Favorite {
+					favorite = true
+				}
+			}
+		}
+		v.Watched = all
+		if len(p) == 4 {
+			if !queryOK(q, "cursor, limit, season") {
+				w.fail(400, "invalid_request")
+				return
+			}
+			eps := []c.Episode{}
+			for _, ep := range v.Episodes {
+				if !q.Has("season") || q.Get("season") == strconv.Itoa(ep.Season) {
+					ep.Watched = watched[ep.File]
+					eps = append(eps, ep)
+				}
+			}
+			pageOf(w, r, eps)
+			return
+		}
+		if len(p) == 3 {
+			w.Header().Set("ETag", strconv.Quote(v.Rev))
+			w.send(200, "data", v.Title)
+			return
+		}
+		if q.Has("year") && strconv.Itoa(v.Year) != q.Get("year") || q.Has("genre") && !slices.Contains(v.Genres, q.Get("genre")) || q.Has("watched") && strconv.FormatBool(all) != q.Get("watched") || q.Has("favorite") && strconv.FormatBool(favorite) != q.Get("favorite") {
+			continue
+		}
+		if strings.Contains(strings.ToLower(v.Name+" "+v.Original), strings.ToLower(q.Get("q"))) {
+			out = append(out, v.Title)
+		}
+	}
+	slices.SortFunc(out, func(a, b c.Title) int { return strings.Compare(a.Name, b.Name) })
+	pageOf(w, r, out)
+}
+
+var stalePlan = errors.New("stale cinema plan")
+var expiredPlan = errors.New("expired cinema plan")
+
+func cinemaError(w response, err error) {
+	switch err {
+	case stalePlan:
+		w.fail(409, "stale_plan")
+	case expiredPlan:
+		w.fail(410, "expired")
+	default:
+		workError(w, err)
+	}
+}
+func (s *server) loadPlan(ctx context.Context, id string) (c.Plan, photos.Library, error) {
+	var plan c.Plan
+	var l photos.Library
+	if err := s.Store.Load(ctx, "cinema-plans", id, &plan); err != nil {
+		return plan, l, err
+	}
+	if !time.Now().Before(plan.Expires) {
+		return plan, l, expiredPlan
+	}
+	l, err := s.library(ctx, plan.Library)
+	if err != nil {
+		return plan, l, err
+	}
+	owners, err := s.owners(ctx, []string{l.Root.Site})
+	if err != nil || owners[l.Root.Site] != plan.Owner {
+		return plan, l, os.ErrPermission
+	}
+	return plan, l, nil
+}

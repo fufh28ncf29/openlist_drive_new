@@ -108,11 +108,15 @@ func (s *server) albumRequest(w response, r *http.Request, p []string, key strin
 			workError(w, os.ErrInvalid)
 			return
 		}
+		if cinemaLibrary(l) {
+			s.libraryJob(w, r, key, raw, "cinema.scan", l, scan)
+			return
+		}
 		if l.Kind != "photos" {
 			w.fail(422, "capability_unavailable")
 			return
 		}
-		s.photoJob(w, r, key, raw, "library.scan", l, scan)
+		s.libraryJob(w, r, key, raw, "library.scan", l, scan)
 		return
 	}
 	var input photos.Input
@@ -153,7 +157,17 @@ func (s *server) albumRequest(w response, r *http.Request, p []string, key strin
 	}
 	changes := []store.Change{}
 	// Drop derived rows when detaching the scope. No calls to any remote mutator.
-	if r.Method == "DELETE" || l.Root != input.Root || l.Kind != input.Kind {
+	if r.Method == "DELETE" || l.Root != input.Root || l.Kind != input.Kind || cinemaLibrary(l) {
+		if cinemaLibrary(l) {
+			records, err := store.All[struct{ ID string }](ctx, s.Store, titles(l))
+			if err != nil {
+				workError(w, err)
+				return
+			}
+			for _, v := range records {
+				changes = append(changes, store.Change{Bucket: titles(l), ID: v.ID})
+			}
+		}
 		list, err := store.All[photos.Asset](ctx, s.Store, assets(l))
 		if err != nil {
 			workError(w, err)
@@ -187,7 +201,7 @@ func (s *server) albumRequest(w response, r *http.Request, p []string, key strin
 	w.Header().Set("ETag", strconv.Quote(l.Rev))
 	w.send(200, "data", l)
 }
-func (s *server) photoJob(w response, r *http.Request, key string, raw []byte, kind string, l photos.Library, payload any) {
+func (s *server) libraryJob(w response, r *http.Request, key string, raw []byte, kind string, l photos.Library, payload any) {
 	site := l.Root.Site
 	owners, err := s.owners(r.Context(), []string{site})
 	if err != nil {

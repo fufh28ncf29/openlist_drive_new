@@ -1,0 +1,267 @@
+package httpapi
+
+import (
+	"errors"
+	"io"
+	"os"
+	"path"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/jobs"
+	c "github.com/fufh28ncf29/openlist_drive_new/backend/internal/media/cinema"
+	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/media/photos"
+	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/store"
+)
+
+func (x cinemaRun) read(f store.File, limit int64) ([]byte, error) {
+	if f.Site != x.l.Root.Site {
+		return nil, os.ErrPermission
+	}
+	res, err := x.env.Clients[f.Site].Stream(x.ctx, f.Path, "")
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
+	if int64(len(b)) > limit {
+		return nil, os.ErrInvalid
+	}
+	return b, err
+}
+func (x cinemaRun) local(f store.File, peers []store.File) (c.NFO, *store.File, error) {
+	var n c.NFO
+	var nfo, poster, sharedArt, sharedNFO *store.File
+	count := 0
+	for _, v := range peers {
+		if v.Kind == "video" {
+			count++
+		}
+		if v.Kind == "folder" || x.l.Skip(v) {
+			continue
+		}
+		kind, _ := c.Companion(f, v)
+		switch kind {
+		case "nfo":
+			nfo = &v
+		case "poster":
+			if poster == nil || strings.HasSuffix(strings.ToLower(c.Stem(v.Name)), "-poster") {
+				poster = &v
+			}
+		}
+		switch strings.ToLower(v.Name) {
+		case "poster.jpg", "poster.png", "poster.webp":
+			sharedArt = &v
+		case "movie.nfo":
+			sharedNFO = &v
+		}
+	}
+	if count == 1 && x.l.Kind != "personal" {
+		if nfo == nil {
+			nfo = sharedNFO
+		}
+		if poster == nil {
+			poster = sharedArt
+		}
+	}
+	if nfo == nil {
+		return n, poster, nil
+	}
+	data, e := x.read(*nfo, 2<<20)
+	if e != nil {
+		return n, poster, e
+	}
+	n, e = c.Decode(data)
+	return n, poster, e
+}
+func (x cinemaRun) online(v *c.Record, req c.Scrape) error {
+	if x.l.Kind == "personal" || len(req.Providers) == 0 {
+		return nil
+	}
+	for _, name := range req.Providers {
+		query, year, external := v.Name, v.Year, v.External[name]
+		if req.Match != nil {
+			if req.Match.Provider != name {
+				continue
+			}
+			query, year, external = req.Match.Title, req.Match.Year, req.Match.External
+		}
+		candidates, e := c.Search(x.ctx, []string{name}, query, year, external)
+		if e != nil || len(candidates) == 0 || candidates[0].Score != 1 || len(candidates) > 1 && candidates[1].Score == 1 {
+			continue
+		}
+		m := candidates[0]
+		n := c.Detail(x.ctx, m, x.cfg.Language)
+		v.Merge(n, nil, req.Overwrite)
+		if m.Image != "" && (v.Image == "" || req.Overwrite) && !slices.Contains(v.Locked, "posterId") {
+			v.Image = m.Image
+		}
+		return nil
+	}
+	if req.Match != nil {
+		return c.ErrUnavailable
+	}
+	return x.ctx.Err()
+}
+func (x cinemaRun) catalog(videos []store.File, req c.Scrape, full bool) error {
+	ctx := x.ctx
+	l := x.l
+	s := x.s
+	peers, err := x.directories(videos, false)
+	if err != nil {
+		return err
+	}
+	prior, err := store.All[c.Record](ctx, s.Store, titles(l))
+	if err != nil {
+		return err
+	}
+	old := map[string]c.Record{}
+	ids := map[string]string{}
+	for _, v := range prior {
+		old[v.ID] = v
+		for _, id := range v.Files {
+			ids[id] = v.ID
+		}
+	}
+	groups := map[string]string{}
+	pending := map[string]*c.Record{}
+	for i, f := range videos {
+		if !inScope(l, f) {
+			return os.ErrPermission
+		}
+		parsed := c.Parse(f.Name)
+		n, poster, e := x.local(f, peers[path.Dir(f.Path)])
+		if e != nil {
+			if !errors.Is(e, os.ErrInvalid) && n.Title == "" && ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if e = x.report("nfo", int64(i), int64(len(videos)), "items", &jobs.Result{ID: f.ID, Label: f.Name, Outcome: "skipped", Problem: &jobs.Problem{Code: "invalid_nfo", Message: "旁车不可读，保留已有资料"}}); e != nil {
+				return e
+			}
+		}
+		if n.Number > 0 {
+			parsed.Season = n.Season
+			parsed.Number = n.Number
+		}
+		series := parsed.Number > 0 && l.Kind != "personal"
+		id := ids[f.ID]
+		if id == "" {
+			id = l.ID + "." + f.ID
+		}
+		if series && full {
+			group := strings.ToLower(parsed.Name) + "\x00" + strconv.Itoa(parsed.Year)
+			if n.Show != "" {
+				group = strings.ToLower(n.Show)
+			}
+			if groups[group] == "" {
+				groups[group] = id
+			}
+			id = groups[group]
+		}
+		v := pending[id]
+		first := v == nil
+		if first {
+			saved, ok := old[id]
+			if !ok {
+				saved.Title = c.Title{ID: id, Library: l.ID, Name: parsed.Name, Year: parsed.Year, Genres: []string{}, External: map[string]string{}, Locked: []string{}}
+				if l.Kind == "personal" {
+					saved.Name = c.Stem(f.Name)
+					saved.Year = 0
+				}
+			}
+			if full {
+				saved.Files = []string{}
+				saved.Episodes = []c.Episode{}
+			}
+			saved.Rev = photos.Next(saved.Rev)
+			v = &saved
+			pending[id] = v
+			v.Merge(n, poster, !ok || req.Overwrite || full)
+			if req.Match != nil || n.Title == "" && n.Show == "" || req.Overwrite {
+				if err = x.online(v, req); err != nil {
+					return err
+				}
+			}
+		} else if v.Poster == nil && poster != nil {
+			v.Merge(c.NFO{}, poster, false)
+		}
+		if !slices.Contains(v.Files, f.ID) {
+			v.Files = append(v.Files, f.ID)
+		}
+		if series {
+			name := n.Title
+			if name == "" {
+				name = c.Stem(f.Name)
+			}
+			ep := c.Episode{ID: f.ID, File: f.ID, Title: name, Season: parsed.Season, Number: parsed.Number}
+			j := slices.IndexFunc(v.Episodes, func(e c.Episode) bool { return e.File == f.ID })
+			if j < 0 {
+				v.Episodes = append(v.Episodes, ep)
+			} else {
+				v.Episodes[j] = ep
+			}
+		}
+		if err = x.report("catalog", int64(i+1), int64(len(videos)), "items", nil); err != nil {
+			return err
+		}
+	}
+	s.work.mu.Lock()
+	defer s.work.mu.Unlock()
+	fresh, err := s.library(ctx, l.ID)
+	if err != nil {
+		return err
+	}
+	if fresh.Rev != l.Rev {
+		return stalePlan
+	}
+	changes := []store.Change{}
+	for id, before := range old {
+		if !full && pending[id] == nil {
+			continue
+		}
+		var current c.Record
+		if err = s.Store.Load(ctx, titles(l), id, &current); err != nil || current.Rev != before.Rev {
+			return jobs.Conflict
+		}
+		if pending[id] == nil {
+			changes = append(changes, store.Change{Bucket: titles(l), ID: id})
+		}
+	}
+	count := len(old)
+	if full {
+		count = len(pending)
+	}
+	for id, v := range pending {
+		if _, ok := old[id]; !ok && !full {
+			count++
+		}
+		sort.SliceStable(v.Episodes, func(i, j int) bool {
+			a, b := v.Episodes[i], v.Episodes[j]
+			if a.Season != b.Season {
+				return a.Season < b.Season
+			}
+			return a.Number < b.Number
+		})
+		changes = append(changes, store.Change{Bucket: titles(l), ID: id, Value: v})
+	}
+	if full || strconv.Itoa(count) != l.Count {
+		if full {
+			now := time.Now().UTC()
+			l.Last = &now
+		}
+		l.Count = strconv.Itoa(count)
+		l.Rev = photos.Next(l.Rev)
+		changes = append(changes, store.Change{Bucket: libBucket(l.Root.Site), ID: l.ID, Value: l})
+	}
+	if err = s.Store.Batch(ctx, changes...); err != nil {
+		return err
+	}
+	if fresh.Rev != l.Rev {
+		s.libraryChanged(x.task.Job.ID, l, "upsert")
+	}
+	s.cinemaChanged(x.task.Job.ID, l.Root.Site, l.ID)
+	return nil
+}

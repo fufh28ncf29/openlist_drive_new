@@ -32,6 +32,9 @@ type Problem struct {
 	Retryable bool   `json:"retryable"`
 }
 type Result struct {
+	Before  string   `json:"before,omitempty"`
+	After   string   `json:"after,omitempty"`
+	File    string   `json:"fileId,omitempty"`
 	ID      string   `json:"itemId"`
 	Label   string   `json:"label"`
 	Outcome string   `json:"outcome"`
@@ -44,7 +47,12 @@ type Artifact struct {
 	Size    string    `json:"size"`
 	Expires time.Time `json:"expiresAt"`
 }
+type PlanRef struct {
+	ID  string `json:"planId"`
+	Rev string `json:"rev"`
+}
 type Job struct {
+	Plan     *PlanRef  `json:"plan,omitempty"`
 	Artifact *Artifact `json:"artifact,omitempty"`
 	ID       string    `json:"id"`
 	Rev      string    `json:"rev"`
@@ -146,6 +154,12 @@ func (e *Engine) save(t *Task, state string, extra ...store.Change) error {
 		j.Actions = []string{"retry"}
 	default:
 		j.Actions = []string{}
+	}
+	if j.Kind == "cinema.apply" || j.Kind == "cinema.writeback" {
+		j.Actions = []string{}
+		if state == "queued" || state == "waiting" || state == "running" {
+			j.Actions = []string{"cancel"}
+		}
 	}
 	for i := range extra {
 		if receipt, ok := extra[i].Value.(Receipt); ok {
@@ -329,6 +343,12 @@ func (e *Engine) execute(id string) {
 		return
 	}
 	state := "succeeded"
+	if err == nil && current.Job.Kind == "cinema.plan" {
+		var ref struct{ ID, Rev string }
+		if err = e.db.Load(ctx, "cinema-plans", id, &ref); err == nil {
+			current.Job.Plan = &PlanRef{ref.ID, ref.Rev}
+		}
+	}
 	if err == nil && current.Job.Kind == "tools.media" {
 		var artifact Artifact
 		err = e.db.Load(ctx, "artifacts", id, &artifact)
