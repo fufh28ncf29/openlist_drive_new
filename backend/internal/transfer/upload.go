@@ -1,0 +1,61 @@
+package transfer
+
+import(
+ "context"
+ "crypto/sha256"
+ "encoding/hex"
+ "io"
+ "os"
+ "path/filepath"
+ "strconv"
+ "time"
+
+ "github.com/fufh28ncf29/openlist_drive_new/backend/internal/jobs"
+ "github.com/fufh28ncf29/openlist_drive_new/backend/internal/store"
+)
+const MaxChunk=8<<20
+type UploadInput struct{
+ Destination Path `json:"destination"`
+ Size string `json:"size"`
+ Collision string `json:"collision"`
+ Checksum string `json:"checksum,omitempty"`
+}
+type Upload struct{
+ ID string `json:"id"`
+ Offset string `json:"offset"`
+ Size string `json:"size"`
+ Max int `json:"maxChunkBytes"`
+ Expiry time.Time `json:"expiresAt"`
+}
+type Session struct{
+ Upload Upload
+ Input UploadInput
+ Owner string
+ Sealed bool
+}
+func(s Session) File(dir string)string{return filepath.Join(dir,"upload-"+s.Upload.ID)}
+func(s Session) Change()store.Change{return store.Change{Bucket:"uploads",ID:s.Upload.ID,Value:s}}
+
+// Caller serializes operations per session. A crash before the offset commit
+// leaves an uncommitted suffix, overwritten at the next acknowledged offset.
+func(s *Session) Chunk(ctx context.Context,db *store.Store,dir string,offset int64,data []byte,hash string)error{
+ start,_:=strconv.ParseInt(s.Upload.Offset,10,64)
+ size,_:=strconv.ParseInt(s.Upload.Size,10,64)
+ n:=int64(len(data))
+ digest:=sha256.Sum256(data)
+ if s.Sealed||n==0||n>MaxChunk||offset<0||offset>start||n>size-offset||hex.EncodeToString(digest[:])!=hash{return jobs.Conflict}
+ f,err:=os.OpenFile(s.File(dir),os.O_CREATE|os.O_RDWR,0600)
+ if err!=nil{return err}
+ defer f.Close()
+ if offset<start{
+ h:=sha256.New()
+ if offset+n>start{return jobs.Conflict}
+ if _,err=io.CopyN(h,io.NewSectionReader(f,offset,n),n);err!=nil || hex.EncodeToString(h.Sum(nil))!=hash{return jobs.Conflict}
+ return nil
+ }
+ if err=f.Truncate(start);err!=nil{return err}
+ if _,err=f.WriteAt(data,start);err!=nil{return err}
+ if err=f.Sync();err!=nil{return err}
+ s.Upload.Offset=strconv.FormatInt(start+n,10)
+ return db.Batch(ctx,s.Change())
+}
