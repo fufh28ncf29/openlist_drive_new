@@ -1,3 +1,3 @@
-- 已完成（2A–2F）｜双入口、SQLite、HTTP/WS、站点、索引、文件任务与同步、可选实核、加密会话、Rclone 暂存、FFmpeg 抽帧、ffprobe 探测、缩略图、媒体详情和本地进度。
-- 核心入口｜backend/ 下 cmd/drive-sidecar、mobile、host/link.py、internal/{runtime,jobs,sync,media,tools,transport/httpapi}。
-- 遗留｜默认 Stub，实核需链接。Android 需注入密钥，外部工具需宿主配置，缩略图只输出 JPEG。未验 Apple 真机与 NAS，进度尚未跨设备。
+- 已完成（2A–2G）｜Go 双入口、SQLite、HTTP/WS、站点与索引、文件任务和同步、可选实核与加密会话、媒体工具、相册扫描、HEIC 实况配对、EXIF、时间轴和编辑。
+- 核心入口｜backend/ 下 cmd/drive-sidecar、mobile、host/link.py、internal/{runtime,transport/httpapi,jobs,sync,tools,media/photos}，Android 密钥桥在 native/android。
+- 遗留｜默认 Stub，实核须链接。外部工具需配置，缩略图只输出 JPEG，媒体进度仅本地。相册查询仍在内存筛选，未验大库、四端真机及 LiveContainer。前端未开始。

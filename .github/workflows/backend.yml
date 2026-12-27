@@ -9,20 +9,6 @@ concurrency:
   group: backend-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  format:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v6
-        with:
-          go-version: '1.25.x'
-          cache: false
-      - working-directory: backend
-        run: |
-          gofmt -w .
-          git diff -- "*.go" | gzip -n | base64 | sed "s/^/FMT /"
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -44,8 +30,8 @@ jobs:
           go mod tidy -diff
       - name: Check formatting
         run: |
-          gofmt -w .
-          git diff -- "*.go" | gzip -n | base64 | sed "s/^/FMT /"
+          gofmt -l . | tee "$RUNNER_TEMP/unformatted"
+          test ! -s "$RUNNER_TEMP/unformatted"
       - name: Unit and race tests
         if: hashFiles('backend/**/*.go') != ''
         run: |

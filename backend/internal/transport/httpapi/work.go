@@ -69,8 +69,10 @@ func workMethods(p string) string {
 	if !strings.HasPrefix(p, "/v1/") {
 		return ""
 	}
-	if m:=albumMethods(parts);m!=""{return m}
- if m := mediaMethods(parts); m != "" {
+	if m := albumMethods(parts); m != "" {
+		return m
+	}
+	if m := mediaMethods(parts); m != "" {
 		return m
 	}
 	if methods := syncMethods(parts); methods != "" {
@@ -168,8 +170,11 @@ func (s *server) workRequest(w response, r *http.Request) {
 		return
 	}
 	key = r.URL.Path + "\x00" + key
-	if albumMethods(parts)!=""{s.albumRequest(w,r,parts,key);return}
- if mediaMethods(parts) != "" {
+	if albumMethods(parts) != "" {
+		s.albumRequest(w, r, parts, key)
+		return
+	}
+	if mediaMethods(parts) != "" {
 		s.mediaRequest(w, r, parts, key)
 		return
 	}

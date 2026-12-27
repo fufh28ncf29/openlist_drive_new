@@ -407,7 +407,7 @@ func (s *server) schedule() {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	next := map[string]time.Time{}
- var cleanup time.Time
+	var cleanup time.Time
 	for {
 		select {
 		case <-s.clock.stop:
@@ -416,11 +416,11 @@ func (s *server) schedule() {
 			if s.Suspended != nil && s.Suspended() {
 				continue
 			}
-			if !now.Before(cleanup){
-    s.expireArtifacts(now)
-    cleanup=now.Add(time.Hour)
-   }
-   rules, err := store.All[syncer.Binding](context.Background(), s.Store, "rules")
+			if !now.Before(cleanup) {
+				s.expireArtifacts(now)
+				cleanup = now.Add(time.Hour)
+			}
+			rules, err := store.All[syncer.Binding](context.Background(), s.Store, "rules")
 			if err != nil {
 				continue
 			}
