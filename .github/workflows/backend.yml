@@ -25,18 +25,9 @@ jobs:
           cache-dependency-path: backend/go.mod
       - name: Dependencies
         run: |
-          go mod download all
+          go mod download
           go mod verify
-          if [ -d internal ]; then
-            go mod tidy
-            if ! git diff --exit-code go.mod || ! git ls-files --error-unmatch go.sum; then
-              echo BEGINMOD
-              cat go.mod
-              echo BEGINSUM
-              cat go.sum
-              echo ENDSUM
-            fi
-          fi
+          go mod tidy -diff
       - name: Check formatting
         run: |
           gofmt -w .
@@ -51,6 +42,22 @@ jobs:
         run: |
           go vet ./...
           go build -o "$RUNNER_TEMP/sidecar" ./cmd/drive-sidecar
+          python3 - "$RUNNER_TEMP/sidecar" <<'PY'
+          import json, subprocess, sys, tempfile, urllib.request
+          with tempfile.TemporaryDirectory() as profile:
+              with subprocess.Popen([sys.argv[1], "-data", profile], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as p:
+                  try:
+                      b = json.loads(p.stdout.readline())
+                      assert b["baseUrl"].startswith("http://127.0.0.1:") and b["apiVersion"]=="v1"
+                      request = urllib.request.Request(b["baseUrl"]+"/status", headers={"Authorization":"Bearer "+b["token"]})
+                      with urllib.request.urlopen(request, timeout=3) as res:
+                          assert json.load(res)["data"]["instanceId"] == b["instanceId"]
+                      p.stdin.close()
+                      assert p.wait(timeout=8) == 0
+                      print("Bootstrap, authenticated status and EOF shutdown passed")
+                  finally:
+                      if p.poll() is None: p.kill()
+          PY
           go doc ./mobile
           go build -tags drive_cgo -buildmode=c-archive -o "$RUNNER_TEMP/mobile.a" ./mobile/cbridge
           grep -E "extern .*(Start|Suspend|Resume|Stop|DriveFree)\(" "$RUNNER_TEMP/mobile.h"
@@ -58,3 +65,4 @@ jobs:
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o "$RUNNER_TEMP/drive.exe" ./cmd/drive-sidecar
           CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -o "$RUNNER_TEMP/drive" ./cmd/drive-sidecar
           go build -tags openlist_embedded ./mobile
+          go test -tags openlist_embedded ./internal/store
