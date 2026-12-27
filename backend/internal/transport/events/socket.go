@@ -1,7 +1,7 @@
 package events
 
 import (
-	"encoding/json"
+	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/transport/wire"
 	"net/http"
 	"strconv"
 	"time"
@@ -54,7 +54,7 @@ func (b *Bus) Upgrade(w http.ResponseWriter,r *http.Request) {
 	kind,raw,err:=c.ReadMessage()
 	if err!=nil { closeWith(c,4401); return }
 	var h hello
-	if kind!=websocket.TextMessage || json.Unmarshal(raw,&h)!=nil || h.Type!="hello" || h.Instance=="" {
+	if kind!=websocket.TextMessage || wire.Object(raw,&h)!=nil || h.Type!="hello" || h.Instance=="" {
 		closeWith(c,4400); return
 	}
 	if !b.consume(h.Ticket,r.Header.Get("Origin")) { closeWith(c,4401); return }

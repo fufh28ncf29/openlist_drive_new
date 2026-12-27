@@ -37,6 +37,10 @@ jobs:
               echo ENDSUM
             fi
           fi
+      - name: Check formatting
+        run: |
+          gofmt -w .
+          git diff -U1 -- '*.go'
       - name: Unit and race tests
         if: hashFiles('backend/**/*.go') != ''
         run: |
