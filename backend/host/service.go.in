@@ -1,0 +1,96 @@
+package openlistlib
+
+import (
+ "context"
+ "crypto/subtle"
+ "errors"
+ "io"
+ "net"
+ "net/http"
+ "sync"
+ "time"
+
+ "github.com/OpenListTeam/OpenList/v4/cmd/flags"
+ _ "github.com/OpenListTeam/OpenList/v4/drivers/crypt"
+ _ "github.com/OpenListTeam/OpenList/v4/drivers/local"
+ _ "github.com/OpenListTeam/OpenList/v4/drivers/webdav"
+ "github.com/OpenListTeam/OpenList/v4/internal/bootstrap"
+ "github.com/OpenListTeam/OpenList/v4/internal/conf"
+ "github.com/OpenListTeam/OpenList/v4/pkg/utils"
+ "github.com/OpenListTeam/OpenList/v4/server"
+ "github.com/gin-gonic/gin"
+ log "github.com/sirupsen/logrus"
+)
+
+var once sync.Mutex
+var attempted bool
+
+func Configure(dir string) error {
+ once.Lock()
+ defer once.Unlock()
+ if attempted {return errors.New("restart_required")}
+ attempted=true
+ flags.DataDir=dir
+ flags.LogStd=false
+ flags.Debug=false
+ flags.Dev=false
+ return nil
+}
+
+func ExitGuard(stop func(int)) func(bool) {
+ std,util:=log.StandardLogger(),utils.Log
+ a,b:=std.ExitFunc,util.ExitFunc
+ std.ExitFunc,util.ExitFunc=stop,stop
+ return func(success bool){
+ if !success {std.ExitFunc,util.ExitFunc=a,b}
+ }
+}
+
+type Instance struct{
+ Endpoint,Token string
+ http *http.Server
+ report func(string)
+}
+func(i *Instance) OnStartError(string,string){i.report("failed")}
+func(i *Instance) OnShutdown(string){i.report("stopped")}
+func(i *Instance) OnProcessExit(int){i.report("failed")}
+func(i *Instance) OnLog(int16,int64,string){}
+
+func(i *Instance) Boot(ctx context.Context,report func(string))error{
+ i.report=report
+ // Bootstrap, migration and mobile admin creation are upstream implementations.
+ log.SetOutput(io.Discard)
+ utils.Log.SetOutput(io.Discard)
+ if err:=Init(i,i);err!=nil{return err}
+ if ctx.Err()!=nil{return ctx.Err()}
+ conf.Conf.Scheme.Address="127.0.0.1"
+ conf.Conf.Scheme.HttpsPort=-1
+ conf.Conf.Scheme.ForceHttps=false
+ bootstrap.InitOfflineDownloadTools()
+ bootstrap.LoadStorages()
+ bootstrap.InitTaskManager()
+ gin.SetMode(gin.ReleaseMode)
+ routes:=gin.New()
+ routes.Use(gin.RecoveryWithWriter(io.Discard))
+ server.Init(routes)
+ token,err:=AdminToken()
+ if err!=nil||token==""{return errors.New("local account unavailable")}
+ listener,err:=net.Listen("tcp4","127.0.0.1:0")
+ if err!=nil{return err}
+ i.Token=token
+ i.Endpoint="http://"+listener.Addr().String()
+ i.http=&http.Server{ReadHeaderTimeout:5*time.Second,Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+ if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")),[]byte(token))!=1{
+ w.WriteHeader(403);return
+ }
+ routes.ServeHTTP(w,r)
+ })}
+ go func(){if err:=i.http.Serve(listener);err!=nil && !errors.Is(err,http.ErrServerClosed){i.report("failed")}}()
+ return nil
+}
+func(i *Instance) Close(ctx context.Context)error{
+ if i.http==nil{return nil}
+ err:=i.http.Shutdown(ctx)
+ if err!=nil{_ = i.http.Close()}
+ return errors.Join(err,Shutdown(1000))
+}

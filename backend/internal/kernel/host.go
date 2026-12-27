@@ -2,7 +2,6 @@ package kernel
 
 import (
 	"context"
-	"runtime"
 
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/kernel/ios"
 )
@@ -23,8 +22,10 @@ func (e Embedded) Start(ctx context.Context, dir string, report func(Health)) er
 		return err
 	}
 	initCore := func() error { return e.Init(ctx, report) }
-	if runtime.GOOS == "ios" {
-		return ios.Guard(dir, e.InstallExitGuard, initCore)
-	}
-	return initCore()
+	return ios.Guard(dir, e.InstallExitGuard, initCore)
+}
+
+func (e Embedded) Connection() (string,string) {
+ if h,ok:=e.Host.(interface{Connection()(string,string)});ok{return h.Connection()}
+ return "",""
 }

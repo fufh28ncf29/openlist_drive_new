@@ -35,7 +35,8 @@ func (s *Store) Sites(ctx context.Context) ([]Site, error) {
 		if err := rows.Scan(&v.ID, &v.Rev, &v.Name, &v.Base, &v.Account); err != nil {
 			return nil, err
 		}
-		out = append(out, v)
+		if v.ID=="local"{v.Kind="embedded";v.Base=""}
+ out = append(out, v)
 	}
 	return out, rows.Err()
 }

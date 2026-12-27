@@ -149,7 +149,13 @@ func StartWith(dir string, e kernel.Engine) (*Runtime, error) {
 			if ctx.Err() != nil {
 				return
 			}
-			r.health.Store(h)
+			if h.State=="ready"{
+ if link,ok:=e.(interface{ Connection()(string,string) });ok{
+ endpoint,token:=link.Connection()
+ if err:=handler.AttachLocal(ctx,endpoint,token);err!=nil{h=kernel.Health{State:"failed",Stage:"local_auth_failed"}}
+ }
+ }
+ r.health.Store(h)
 			_ = r.bus.Publish("kernel.changed", "", h)
 		}
 		if err := e.Start(ctx, coreDir, report); err != nil {

@@ -1,0 +1,29 @@
+//go:build openlist_real && openlist_embedded
+
+package kernel
+
+import (
+ "context"
+ "time"
+ "errors"
+ lib "github.com/OpenListTeam/OpenList/v4/openlistlib"
+ "github.com/fufh28ncf29/openlist_drive_new/backend/internal/openlist"
+)
+type host struct{instance lib.Instance}
+func linkedOpenList() Host{return &host{}}
+func(h *host)Configure(dir string)error{return lib.Configure(dir)}
+func(h *host)InstallExitGuard(exit func(int))func(bool){return lib.ExitGuard(exit)}
+func(h *host)Stop(ctx context.Context)error{return h.instance.Close(ctx)}
+func(h *host)Connection() (string,string){return h.instance.Endpoint,h.instance.Token}
+func(h *host)Init(ctx context.Context,report func(Health))error{
+ if err:=h.instance.Boot(ctx,func(state string){report(Health{State:state,Stage:"upstream"})});err!=nil{return err}
+ c:=openlist.Client{Base:h.instance.Endpoint,Token:h.instance.Token}
+ for deadline:=time.Now().Add(20*time.Second);time.Now().Before(deadline);{
+ if _,err:=c.Me(ctx);err==nil{
+ report(Health{State:"ready",Stage:"authenticated",Version:"4df9d8dbb902"})
+ return nil
+ }
+ select{case <-ctx.Done():return ctx.Err();case <-time.After(100*time.Millisecond):}
+ }
+ return errors.New("kernel not ready")
+}

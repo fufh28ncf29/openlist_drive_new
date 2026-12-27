@@ -2,6 +2,5 @@
 
 package kernel
 
-// The pinned integration must supply linkedOpenList() Host in a tagged file.
-// A real build without that adapter must fail at link/compile time, never use Stub.
+// host/link.py supplies the pinned OpenList adapter in the build workspace.
 func Default() Engine { return Embedded{Host: linkedOpenList()} }
