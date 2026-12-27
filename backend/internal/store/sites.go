@@ -42,9 +42,15 @@ func (s *Store) Sites(ctx context.Context) ([]Site, error) {
 }
 
 // SaveSite invalidates all snapshots atomically on endpoint or identity change.
-func (s *Store) SaveSite(ctx context.Context, v Site, remove bool) (Site, error) {
+func (s *Store) SaveSite(ctx context.Context, v Site, remove bool, session ...[]byte) (Site, error) {
 	err := s.write(ctx, func(tx *sql.Tx) error {
-		if remove {
+		if remove || len(session)>0{
+ if _,err:=tx.Exec("DELETE FROM records WHERE bucket='vault' AND id=?",v.ID);err!=nil{return err}
+ if !remove && len(session)>0 && len(session[0])!=0{
+ if err:=putValue(tx,"vault",v.ID,session[0]);err!=nil{return err}
+ }
+ }
+ if remove {
 			if _, err := tx.Exec("DELETE FROM records WHERE bucket LIKE ?", "data:"+v.ID+":%"); err != nil {
 				return err
 			}
@@ -65,7 +71,7 @@ func (s *Store) SaveSite(ctx context.Context, v Site, remove bool) (Site, error)
 			return ErrDuplicate
 		}
 		if v.Rev == "" {
-			_, err := tx.Exec("INSERT INTO sites(id,name,base) VALUES(?,?,?)", v.ID, v.Name, v.Base)
+			_, err := tx.Exec("INSERT INTO sites(id,name,base,account) VALUES(?,?,?,?)", v.ID, v.Name, v.Base,v.Account)
 			v.Rev = "1"
 			return err
 		}

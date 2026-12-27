@@ -356,7 +356,16 @@ func (s *server) siteRequest(w response, r *http.Request, route, id string, raw 
 	}
 	state.mu.Lock()
 	defer state.mu.Unlock()
-	v, err = s.Store.SaveSite(ctx, v, remove)
+	var secret [][]byte
+ if revoke{
+ var enc []byte
+ if login!=nil&&s.vault.provider!=nil{
+ enc,err=s.vault.provider.Seal(scope(v),[]byte(login.Token))
+ if err!=nil{enc=nil}
+ }
+ secret=append(secret,enc)
+ }
+ v,err=s.Store.SaveSite(ctx,v,remove,secret...)
 	if err != nil {
 		remoteError(w, err)
 		return 0, nil
