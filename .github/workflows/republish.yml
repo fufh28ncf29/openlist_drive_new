@@ -1,54 +1,49 @@
-name: Verify and publish saved Windows artifact
+name: Verify and publish saved macOS artifact
 on:
   push:
     branches: [main]
     paths: ['.github/workflows/republish.yml']
 jobs:
   publish:
-    if: startsWith(github.event.head_commit.message, 'device-upload')
+    if: startsWith(github.event.head_commit.message, 'device-upload: macos ')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       actions: read
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: OpenListDrive-windows-1-1
+          name: OpenListDrive-macos-2-1
           github-token: ${{ github.token }}
-          run-id: 52306061735
+          run-id: 52306492561
           path: device
-      - name: Publish only the verified installer and its checksum
+      - name: Verify the original universal DMG and append it to the device prerelease
         working-directory: device
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: v0.3.0-device.1
-          ORIGINAL_SHA: 0560f0d5687c490e70ed25c99b6dfa082374fa9d
-          PLATFORM: windows
+          TAG_SHA: 8ab7bce99bcda35e13f074b356a7106d9ca18793
+          BUILD_SHA: 640253c903f31dfed6a45f929c442716b618ead2
+          DMG: OpenListDrive-macOS-universal.dmg
         run: |
           set -euo pipefail
-          [[ "$(gh api "repos/$GH_REPO/actions/runs/52306061735" --jq .head_sha)" == "$ORIGINAL_SHA" ]]
-          [[ "$TAG" =~ ^v0\.3\.0-device\.[0-9]+$ ]]
-          sed -i 's/\r$//' SOURCE.txt SHA256SUMS.txt
-          [[ "$(cat SOURCE.txt)" == "$ORIGINAL_SHA" ]]
-          sha256sum -c SHA256SUMS.txt
-          shopt -s nullglob
-          files=(OpenListDrive-*.exe OpenListDrive-*.dmg OpenListDrive-*.apk OpenListDrive-*.ipa)
-          [[ ${#files[@]} -eq 1 && "${files[0]}" == OpenListDrive-Windows-x64-setup.exe ]]
-          mv SHA256SUMS.txt "SHA256SUMS-$PLATFORM.txt"
-          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
-          四端实机测试版。各端校验通过后独立上传，以附件列表为准。请先备份数据。
-
-          - Windows x64 使用 EXE，未做发行签名。
-          - macOS 使用 DMG，universal 包支持 Intel 和 Apple Silicon，应用为本地签名，未经公证。
-          - Android ARM64 使用 APK。文件名带 temporary 表示一次性签名，后续不能覆盖安装，卸载会清除本地数据。
-          - iPhone 和 iPad 使用未签名 IPA，需要自行签名安装。LiveContainer 仍待实机验证。
-
-          每个安装文件附对应的 SHA-256 校验值。各平台实际构建提交见 SOURCE 文件。自动化检查不代表真机验收。
-          NOTES
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --prerelease --target main --title "OpenList Drive · $TAG" --notes-file "$RUNNER_TEMP/notes.md" || gh release view "$TAG" >/dev/null
-          fi
-          [[ "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" == "$GITHUB_SHA" ]]
-          mv SOURCE.txt "SOURCE-$PLATFORM.txt"
-          gh release upload "$TAG" "${files[0]}" "SHA256SUMS-$PLATFORM.txt" "SOURCE-$PLATFORM.txt" --clobber
+          [[ "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" == "$TAG_SHA" ]]
+          [[ "$(gh release view "$TAG" --json isDraft,isPrerelease --jq '.isPrerelease and (.isDraft | not)')" == true ]]
+          [[ "$(gh api "repos/$GH_REPO/actions/artifacts/18055802975" --jq '.workflow_run.head_sha + " " + .digest')" == "$BUILD_SHA sha256:c3181bde02346b041afa3fe54aae1bb5560ee4df18cde45141e0d2227c41c8a9" ]]
+          [[ "$(cat SOURCE.txt)" == "$BUILD_SHA" ]]
+          [[ -s "$DMG" && ! -L "$DMG" ]]
+          [[ "$(sha256sum "$DMG")" == "$(cat SHA256SUMS.txt)" ]]
+          mv SHA256SUMS.txt SHA256SUMS-macos.txt
+          mv SOURCE.txt SOURCE-macos.txt
+          for file in "$DMG" SHA256SUMS-macos.txt SOURCE-macos.txt; do
+            expected="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+            query=".assets[] | select(.name == \"$file\") | .digest"
+            existing="$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq "$query")"
+            if [[ -z "$existing" ]]; then
+              gh release upload "$TAG" "$file"
+            fi
+            [[ "$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq "$query")" == "$expected" ]]
+            echo "$file $expected"
+          done
