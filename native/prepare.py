@@ -73,7 +73,7 @@ def build(args, work):
             cc = output("xcrun", "--sdk", "iphoneos", "-f", "clang")
             opts = f'-isysroot "{sdk}" -arch arm64 -miphoneos-version-min=15.0'
             env.update(CC=cc, CGO_CFLAGS=opts, CGO_LDFLAGS=opts + " -lsqlite3")
-            tags += ["sqlite_cgo_compat", "libsqlite3"]
+            tags += ["sqlite_cgo_compat", "libsqlite3", "sqlite_omit_load_extension"]
             flags.append("-buildmode=c-archive")
             dest = target / "libdrive.a"
     if not args.stub:

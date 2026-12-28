@@ -21,10 +21,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - {platform: iOS, os: macos-latest, host: ios, target: aarch64-apple-ios}
           - {platform: Windows, os: windows-latest, host: desktop}
           - {platform: macOS, os: macos-latest, host: desktop}
           - {platform: Android, os: ubuntu-latest, host: android, target: aarch64-linux-android}
-          - {platform: iOS, os: macos-latest, host: ios, target: aarch64-apple-ios}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
@@ -63,6 +63,7 @@ jobs:
           rustup default stable
           if [[ -n "${{ matrix.target }}" ]]; then rustup target add "${{ matrix.target }}"; fi
           if [[ "${{ matrix.host }}" == ios ]]; then
+            echo "IPHONEOS_DEPLOYMENT_TARGET=15.0" >> "$GITHUB_ENV"
             command -v xcodegen || brew install xcodegen
             command -v pod || brew install cocoapods
           elif [[ "${{ matrix.host }}" == android ]]; then
@@ -75,6 +76,15 @@ jobs:
           npm run icons
       - name: Compile embedded Go host
         run: python native/prepare.py ${{ matrix.host }} --sources pinned-core pinned-lib
+      - name: Check Apple SQLite imports
+        if: matrix.host == 'ios'
+        run: |
+          xcrun nm -u frontend/src-tauri/binaries/aarch64-apple-ios/libdrive.a > "$RUNNER_TEMP/imports"
+          grep -Eq '_sqlite3_open(_v2)?$' "$RUNNER_TEMP/imports"
+          if grep -E '_sqlite3_(enable_)?load_extension$' "$RUNNER_TEMP/imports"; then
+            echo 'Unsupported iOS SQLite extension symbols'
+            exit 1
+          fi
       - name: Check desktop restart and shell
         if: matrix.host == 'desktop'
         run: |
