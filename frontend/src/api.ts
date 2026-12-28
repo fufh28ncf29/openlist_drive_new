@@ -2,6 +2,7 @@ import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { QueryClient } from "@tanstack/react-query";
 
 export interface Bootstrap {
+  verifyStartup?: boolean;
   baseUrl: string;
   wsUrl: string;
   instanceId: string;
@@ -104,6 +105,19 @@ export async function initialize() {
     !boot.token
   )
     throw Error("本地服务启动信息无效");
+  if (boot.verifyStartup && isTauri()) {
+    const observer = new MutationObserver(() => {
+      const entry = document.querySelector('.entry[aria-label="本机文件"]');
+      if (!entry || !entry.getBoundingClientRect().width) return;
+      observer.disconnect();
+      requestAnimationFrame(() => void invoke("startup_verified"));
+    });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+    });
+  }
   return get<Status>("/status");
 }
 export function url(
