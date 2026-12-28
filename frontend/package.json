@@ -10,6 +10,7 @@
     "test": "playwright test",
     "tauri": "tauri",
     "demo": "node dev/demo.mjs",
+    "desktop": "npm run icons && node dev/desktop.mjs && tauri dev",
     "icons": "tauri icon logo.svg"
   },
   "dependencies": {

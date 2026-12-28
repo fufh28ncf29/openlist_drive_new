@@ -212,7 +212,10 @@ for (const [title, path] of [
         (await p.locator(".collection button").nth(4).boundingBox())!.y,
       ).toEqual((await first.boundingBox())!.y);
     }
-    await first.click();
+    if (title === "图书中心") {
+      await p.getByText("旅行笔记", { exact: true }).click();
+      await expect(p.locator(".reader")).toContainText("山谷");
+    } else await first.click();
     if (title === "时光相册")
       await expect(p.locator(".preview img")).toBeVisible();
     if (title === "图书中心")
@@ -233,3 +236,42 @@ for (const [title, path] of [
     }
   });
 }
+
+test("theme, direct diagnostics export, task history", async ({ page: p }) => {
+  await p.evaluate(() => {
+    Object.defineProperty(window, "showSaveFilePicker", { value: undefined });
+  });
+  await button(p, "偏好设置").click();
+  await button(p, "深色").click();
+  await expect(p.locator("html")).toHaveAttribute("data-theme", "dark");
+  const saved = p.waitForEvent("download", { timeout: 9000 });
+  await button(p, "导出脱敏诊断日志").click();
+  const file = await saved;
+  expect(file.suggestedFilename()).toMatch(/\.zip$/i);
+  expect(await file.failure()).toBeNull();
+  await p.keyboard.press("Escape");
+  await button(p, "传输任务").click();
+  await expect(
+    p.locator(".task").filter({ hasText: "导出诊断" }).first(),
+  ).toContainText("已完成");
+});
+test("favorite, copy into directory, open and remove favorite", async ({
+  page: p,
+}) => {
+  const name = "云上雪山.jpg";
+  await entry(p, name).click({ button: "right" });
+  await button(p, "添加收藏").click();
+  await expect(p.getByRole("dialog")).toHaveCount(0);
+  await button(p, "我的收藏").click();
+  await entry(p, name).click({ button: "right" });
+  await button(p, "取消收藏").click();
+  await expect(entry(p, name)).toHaveCount(0);
+  await button(p, "全部文件").click();
+  await entry(p, name).click({ button: "right" });
+  await button(p, "复制到…").click();
+  await entry(p, "工作项目").click();
+  await expect(p.locator("h1")).toHaveText("工作项目");
+  await p.getByText(/复制到这里/).click();
+  await entry(p, name).click();
+  await expect(p.locator(".preview img")).toBeVisible();
+});

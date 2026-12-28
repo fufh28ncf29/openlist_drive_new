@@ -459,6 +459,11 @@ select {
   gap: 3px;
   padding: 8px 0;
 }
+.photo-date {
+  flex-basis: 100%;
+  font-size: 0.95rem;
+  padding: 14px 0 8px;
+}
 .collection.photos:after {
   content: "";
   flex-grow: 4;
@@ -538,7 +543,9 @@ select {
   .list-mode .cell .dots {
     top: calc(50% - 12px);
   }
-  .select-box::before,
+  .select-box::before {
+    inset: -11px -16px -11px -6px;
+  }
   .cell .dots:before {
     inset: -11px -1px -11px -14px;
   }

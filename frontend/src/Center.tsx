@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
   BookOpen,
@@ -164,7 +164,7 @@ export function Center({
     [book, read] = useState<Item>();
   const [saved, change] = usePreference<number | null>("photoHeight", null);
   const narrow = useNarrow();
-  const height = saved ?? (narrow ? 96 : 130);
+  const height = saved ?? (narrow ? 80 : 124);
   const libs = useQuery({
     queryKey: ["libraries", site],
     queryFn: ({ signal }) =>
@@ -223,6 +223,18 @@ export function Center({
       void cache.invalidateQueries({ queryKey: ["center"] });
     }
   }
+  const days =
+    kind === "photos"
+      ? items.map((v) =>
+          v.takenAt
+            ? new Date(v.takenAt).toLocaleDateString("zh-CN", {
+                year: "numeric",
+                month: "long",
+                day: "numeric",
+              })
+            : "未标记日期",
+        )
+      : [];
   const pictures: Picture[] = items.map((v) => ({
     id: v.fileId!,
     kind: v.kind === "video" ? "video" : "photo",
@@ -233,7 +245,7 @@ export function Center({
   async function play(v: Item) {
     if (
       kind === "books" &&
-      ["epub", "md", "txt"].includes(v.format?.toLowerCase() ?? "")
+      ["epub", "md", "txt", "online"].includes(v.format?.toLowerCase() ?? "")
     ) {
       read(v);
       return;
@@ -284,7 +296,7 @@ export function Center({
           {kind === "photos" && (
             <input
               type="range"
-              min="80"
+              min="64"
               max="300"
               aria-label="相册缩略图大小"
               value={height}
@@ -318,19 +330,24 @@ export function Center({
                       ? Math.min(2, Math.max(0.55, v.width / v.height))
                       : 1;
                   return (
-                    <button
-                      key={v.id}
-                      aria-label={pictures[i].name}
-                      style={{
-                        height,
-                        flexGrow: ratio,
-                        flexBasis: height * ratio,
-                        maxWidth: "100%",
-                      }}
-                      onClick={() => open(pictures, i)}
-                    >
-                      <LibraryThumb file={pictures[i]} />
-                    </button>
+                    <Fragment key={v.id}>
+                      {days[i] !== days[i - 1] && (
+                        <h2 className="photo-date">{days[i]}</h2>
+                      )}
+                      <button
+                        aria-label={pictures[i].name}
+                        style={{
+                          aspectRatio: ratio,
+                          maxHeight: height * 1.35,
+                          flexGrow: ratio,
+                          flexBasis: height * ratio,
+                          maxWidth: "100%",
+                        }}
+                        onClick={() => open(pictures, i)}
+                      >
+                        <LibraryThumb file={pictures[i]} />
+                      </button>
+                    </Fragment>
                   );
                 }
                 const cover = v.posterId || v.coverId,

@@ -37,13 +37,26 @@ func Kind(name string) string {
 	return "other"
 }
 
+// Desktop registries and mobile MIME tables differ. The native media
+// protocol only forwards audio/* and video/*, so resolve known types here.
+var mediaTypes = map[string]string{
+	".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime",
+	".mkv": "video/x-matroska", ".webm": "video/webm", ".avi": "video/x-msvideo",
+	".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav",
+	".aac": "audio/aac", ".m4a": "audio/mp4", ".ogg": "audio/ogg",
+}
+
 func Describe(f *store.File) {
 	if f.Kind == "folder" {
 		f.Actions = []string{"list"}
 		return
 	}
 	f.Actions = []string{"inline", "download"}
-	f.Mime = mime.TypeByExtension(strings.ToLower(path.Ext(f.Name)))
+	ext := strings.ToLower(path.Ext(f.Name))
+	f.Mime = mediaTypes[ext]
+	if f.Mime == "" {
+		f.Mime = mime.TypeByExtension(ext)
+	}
 	if f.Mime == "" {
 		f.Mime = "application/octet-stream"
 	}
