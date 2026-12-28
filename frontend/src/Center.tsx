@@ -20,8 +20,15 @@ import {
   type Page,
   type Entry,
 } from "./api";
-import { Empty, IconButton, Modal, Spinner, usePreference } from "./ui";
-import { Thumb, type Picture } from "./Media";
+import {
+  Empty,
+  IconButton,
+  Modal,
+  Spinner,
+  usePreference,
+  useNarrow,
+} from "./ui";
+import { LibraryThumb, type Picture } from "./Media";
 import type { Open } from "./main";
 
 type Library = {
@@ -155,7 +162,9 @@ export function Center({
     [adding, add] = useState(false),
     [busy, setBusy] = useState(false),
     [book, read] = useState<Item>();
-  const [height, change] = usePreference("photoHeight", 150);
+  const [saved, change] = usePreference<number | null>("photoHeight", null);
+  const narrow = useNarrow();
+  const height = saved ?? (narrow ? 96 : 130);
   const libs = useQuery({
     queryKey: ["libraries", site],
     queryFn: ({ signal }) =>
@@ -239,7 +248,7 @@ export function Center({
   }
   const Cover = kind === "music" ? Music : kind === "books" ? BookOpen : Film;
   return (
-    <div className="browser">
+    <div className="browser center">
       <section className="page-title">
         <h1>{title}</h1>
         <button
@@ -320,7 +329,7 @@ export function Center({
                       }}
                       onClick={() => open(pictures, i)}
                     >
-                      <Thumb file={pictures[i]} />
+                      <LibraryThumb file={pictures[i]} />
                     </button>
                   );
                 }
@@ -330,7 +339,9 @@ export function Center({
                   <button key={v.id} onClick={() => play(v)}>
                     <span className="cover">
                       {cover ? (
-                        <Thumb file={{ id: cover, kind: "photo", name }} />
+                        <LibraryThumb
+                          file={{ id: cover, kind: "photo", name }}
+                        />
                       ) : (
                         <Cover size={32} />
                       )}

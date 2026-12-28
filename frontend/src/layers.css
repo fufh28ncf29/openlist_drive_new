@@ -532,7 +532,7 @@ select {
   .grid-mode .folder .dots {
     background: transparent;
     box-shadow: none;
-    right: -2px;
+    right: 1px;
     top: 0;
   }
   .list-mode .cell .dots {
@@ -540,7 +540,7 @@ select {
   }
   .select-box::before,
   .cell .dots:before {
-    inset: -11px -8px;
+    inset: -11px -1px -11px -14px;
   }
   .select-box:not(:focus-visible) {
     pointer-events: none;

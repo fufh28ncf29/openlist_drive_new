@@ -24,6 +24,7 @@ import {
 import { motion } from "motion/react";
 import {
   Failure,
+  get,
   blob,
   content,
   download,
@@ -102,6 +103,33 @@ async function generate(id: string, edge: number, signal: AbortSignal) {
   });
   const job = await waitJob(task, signal);
   return blob("/artifacts/" + job.artifact!.id, signal);
+}
+// Library assets point at a file ID. Resolve the original filename, size
+// and revision only near the viewport, sharing this request with Preview.
+function useEntry(file: Picture, visible: boolean) {
+  return useQuery({
+    queryKey: ["entry", file.id, file.rev],
+    enabled: visible && file.size === undefined,
+    staleTime: 60000,
+    queryFn: ({ signal }) => get<Entry>("/files/" + file.id, signal),
+  });
+}
+export function LibraryThumb({ file }: { file: Picture }) {
+  const el = useRef<HTMLSpanElement>(null);
+  const [active, show] = useState(false);
+  useEffect(() => {
+    const observer = new IntersectionObserver(([e]) => show(e.isIntersecting), {
+      rootMargin: "240px",
+    });
+    observer.observe(el.current!);
+    return () => observer.disconnect();
+  }, []);
+  const { data, error } = useEntry(file, active);
+  return (
+    <span ref={el} className="thumb">
+      {active && (data || error) ? <Thumb file={{ ...file, ...data }} /> : null}
+    </span>
+  );
 }
 export function Thumb({ file, edge = 512 }: { file: Picture; edge?: number }) {
   const { id, kind, name, rev } = file;
@@ -411,7 +439,8 @@ export function Preview({
 }) {
   const [i, set] = useState(index),
     [error, warn] = useState("");
-  const f = files[i];
+  const meta = useEntry(files[i], true);
+  const f = { ...files[i], ...meta.data };
   const next = (n: number) => {
     set((j) => Math.min(files.length - 1, Math.max(0, j + n)));
     warn("");
@@ -448,7 +477,13 @@ export function Preview({
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
       >
-        <Slide file={f} next={next} />
+        {meta.isLoading ? (
+          <Spinner />
+        ) : meta.error ? (
+          <p role="alert">{message(meta.error)}</p>
+        ) : (
+          <Slide file={f} next={next} />
+        )}
       </motion.div>
       {i > 0 && (
         <IconButton

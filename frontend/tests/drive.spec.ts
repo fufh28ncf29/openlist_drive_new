@@ -1,0 +1,235 @@
+import { test, expect, type Page } from "@playwright/test";
+const button = (p: Page, name: string) =>
+  p.getByRole("button", { name, exact: true });
+const entry = (p: Page, name: string) =>
+  p.locator(`.entry[aria-label="${name}"]`);
+const errors = new WeakMap<Page, string[]>();
+test.beforeEach(async ({ page: p }) => {
+  const list: string[] = [];
+  errors.set(p, list);
+  p.on("pageerror", (e) => list.push(e.message));
+  p.on("response", (r) => {
+    if (r.status() >= 400 && !r.url().includes("/thumbnail?"))
+      list.push(r.status() + " " + new URL(r.url()).pathname);
+  });
+  await p.goto("/");
+  await expect(entry(p, "我的照片")).toBeVisible();
+});
+test.afterEach(async ({ page: p }) => {
+  expect(errors.get(p)).toEqual([]);
+});
+async function fits(p: Page) {
+  await expect
+    .poll(() =>
+      p.evaluate(() =>
+        [
+          document.documentElement,
+          ...document.querySelectorAll(
+            "main,.tools,.top,.page-title,.scroll,.tabs,dialog[open]",
+          ),
+        ]
+          .filter((el) => el.scrollWidth > el.clientWidth + 2)
+          .map((e) => e.className || e.tagName),
+      ),
+    )
+    .toEqual([]);
+}
+test("responsive, density, context selection, keyboard, search & image preview", async ({
+  page: p,
+}) => {
+  await expect(p.locator(".thumb img").first()).toBeVisible();
+  await fits(p);
+  const f = entry(p, "我的照片");
+  await f.click({ button: "right" });
+  await expect(f).toHaveAttribute("aria-pressed", "true");
+  await expect(button(p, "打开文件夹")).toBeVisible();
+  await p.keyboard.press("Escape");
+  await entry(p, "文档资料").click({ modifiers: ["Control"] });
+  await f.press("Shift+F10");
+  await expect(p.getByRole("dialog")).toHaveAccessibleName("已选 2 项");
+  await p.keyboard.press("Escape");
+  const w = (await f.boundingBox())!.width;
+  await p.getByRole("slider", { name: "缩略图大小" }).first().press("End");
+  await expect
+    .poll(async () => (await f.boundingBox())!.width)
+    .toBeGreaterThan(w);
+  await button(p, "列表视图").click();
+  await expect(p.locator(".list-mode")).toBeVisible();
+  await button(p, "网格视图").click();
+  await p.getByRole("slider").first().press("Home");
+  await entry(p, "云上雪山.jpg").click();
+  await expect(p.locator(".preview img")).toBeVisible();
+  await button(p, "放大").click();
+  await button(p, "适应窗口").click();
+  await p.keyboard.press("ArrowRight");
+  await expect(p.locator(".preview header")).toContainText("南方的海");
+  await p.keyboard.press("Escape");
+  await p.keyboard.press("Control+k");
+  await expect(p.getByLabel("搜索文件")).toBeFocused();
+  await p.keyboard.type("jpg");
+  await p.keyboard.press("Enter");
+  await expect(p.locator("h1")).toContainText("jpg");
+  await expect(entry(p, "云上雪山.jpg")).toBeVisible();
+});
+test("254 files append and restore scroll position", async ({ page: p }) => {
+  await entry(p, "我的照片").click();
+  await expect(entry(p, "IMG_1000.jpg")).toBeVisible();
+  const el = p.locator(".scroll");
+  for (let n = 0; n < 2; n++) {
+    const height = await el.evaluate((e) => e.scrollHeight);
+    await el.evaluate((e) => (e.scrollTop = e.scrollHeight));
+    await expect
+      .poll(() => el.evaluate((e) => e.scrollHeight))
+      .toBeGreaterThan(height);
+  }
+  await el.evaluate((e) => (e.scrollTop = e.scrollHeight));
+  await expect(entry(p, "IMG_1253.jpg")).toBeVisible();
+  const names = await p
+    .locator(".entry")
+    .evaluateAll((els) => els.map((e) => e.ariaLabel));
+  expect(names).toEqual([...names].sort());
+  const y = await el.evaluate((e) => e.scrollTop);
+  await button(p, "后退").click();
+  await expect(entry(p, "我的照片")).toBeVisible();
+  await button(p, "前进").click();
+  await expect.poll(() => el.evaluate((e) => e.scrollTop)).toBeCloseTo(y, 0);
+  await expect(entry(p, "IMG_1253.jpg")).toBeVisible();
+});
+test("create, rename, upload and confirm deletion through Go", async ({
+  page: p,
+}) => {
+  await button(p, "新建文件夹").click();
+  const dialog = p.getByRole("dialog");
+  await dialog.getByLabel("名称").fill("测试目录");
+  await dialog.getByRole("button", { name: "新建文件夹" }).click();
+  await entry(p, "测试目录").press("F2");
+  await dialog.getByLabel("名称").fill("验收目录");
+  await dialog.getByRole("button", { name: "重命名" }).click();
+  await entry(p, "验收目录").click();
+  await p.locator("input[type=file]").setInputFiles({
+    name: "测试.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("OpenList Drive"),
+  });
+  await entry(p, "测试.txt").click();
+  await expect(p.locator(".reader")).toContainText("OpenList Drive");
+  await p.keyboard.press("Escape");
+  await button(p, "后退").click();
+  await entry(p, "验收目录").click({ button: "right" });
+  await button(p, "永久删除…").click();
+  await expect(dialog).toContainText("无法撤销");
+  await button(p, "永久删除").click();
+  await expect(dialog).toHaveCount(0);
+  await expect(entry(p, "验收目录")).toHaveCount(0);
+});
+test("PDF renders both pages inline", async ({ page: p }) => {
+  await entry(p, "文档资料").click();
+  await entry(p, "行程.pdf").click();
+  await expect(p.locator(".pdf canvas")).toBeVisible();
+  await button(p, "下一页").click();
+  await expect(p.locator(".pdf")).toContainText("2 / 2");
+});
+test.describe("touch", () => {
+  test.use({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 390, height: 844 },
+  });
+  test("long press, swipe, fold, landscape and tablet layout", async ({
+    page: p,
+  }) => {
+    const c = await p.context().newCDPSession(p);
+    const touch = (
+      type: "touchStart" | "touchEnd" | "touchMove",
+      x = 0,
+      y = 0,
+    ) =>
+      c.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: type === "touchEnd" ? [] : [{ x, y }],
+      });
+    const b = (await entry(p, "我的照片").boundingBox())!;
+    await touch("touchStart", b.x + b.width / 2, b.y + b.height / 2);
+    await expect(button(p, "打开文件夹")).toBeVisible();
+    await touch("touchEnd");
+    await p.keyboard.press("Escape");
+    await entry(p, "云上雪山.jpg").tap();
+    await expect(p.locator(".preview img")).toBeVisible();
+    await touch("touchStart", 300, 390);
+    await touch("touchMove", 90, 390);
+    await touch("touchEnd");
+    await expect(p.locator(".preview header")).toContainText("南方的海");
+    await button(p, "关闭预览").tap();
+    for (const [width, height] of [
+      [320, 720],
+      [390, 844],
+      [844, 390],
+      [820, 1180],
+      [1920, 1080],
+    ]) {
+      await p.setViewportSize({ width, height });
+      await fits(p);
+      await expect(entry(p, "我的照片")).toBeVisible();
+    }
+  });
+  test("audio player and tabs never overlap", async ({ page: p }) => {
+    await entry(p, "音乐收藏").tap();
+    await entry(p, "静音测试.wav").tap();
+    const audio = p.locator(".audio-bar");
+    await expect(audio).toBeVisible();
+    await expect
+      .poll(() =>
+        p
+          .locator("audio")
+          .evaluate((el) => (el as HTMLAudioElement).readyState),
+      )
+      .toBeGreaterThan(1);
+    await fits(p);
+    const a = (await audio.boundingBox())!,
+      tabs = (await p.locator(".tabs").boundingBox())!;
+    expect(a.y + a.height).toBeLessThanOrEqual(tabs.y + 1);
+  });
+});
+for (const [title, path] of [
+  ["时光相册", "/我的照片"],
+  ["视界影院", "/旅行影像"],
+  ["图书中心", "/文档资料"],
+  ["音乐中心", "/音乐收藏"],
+]) {
+  test("scan and open " + title, async ({ page: p }) => {
+    await button(p, title).click();
+    await button(p, "添加目录").click();
+    await p.getByPlaceholder("/我的照片").fill(path);
+    await button(p, "添加并扫描").click();
+    const first = p.locator(".collection button").first();
+    await expect(first).toBeVisible({ timeout: 16000 });
+    if (title === "时光相册") {
+      await expect(first.locator("img")).toBeVisible();
+      await expect(p.locator(".collection button")).toHaveCount(100);
+      await button(p, "加载更多").click();
+      await expect(p.locator(".collection button")).toHaveCount(200);
+      expect(
+        (await p.locator(".collection button").nth(4).boundingBox())!.y,
+      ).toEqual((await first.boundingBox())!.y);
+    }
+    await first.click();
+    if (title === "时光相册")
+      await expect(p.locator(".preview img")).toBeVisible();
+    if (title === "图书中心")
+      await expect(p.locator(".reader,.pdf canvas").first()).toBeVisible();
+    if (title === "音乐中心")
+      await expect(p.locator(".audio-bar")).toBeVisible();
+    if (title === "视界影院") {
+      const video = p.locator("video");
+      await expect
+        .poll(() => video.evaluate((v) => (v as HTMLVideoElement).readyState))
+        .toBeGreaterThan(1);
+      await video.evaluate((v) => {
+        (v as HTMLVideoElement).currentTime = 4;
+      });
+      await expect
+        .poll(() => video.evaluate((v) => (v as HTMLVideoElement).currentTime))
+        .toBeGreaterThanOrEqual(4);
+    }
+  });
+}

@@ -108,7 +108,7 @@ export function FileBrowser({
     plain = !search && !starred;
   const [sort, setSort] = usePreference<Sort>("drive.sort", "name"),
     [asc, direction] = usePreference("drive.asc", true);
-  const [size, resize] = usePreference("drive.size", 148),
+  const [preferred, resize] = usePreference<number | null>("drive.size", null),
     [grid, setGrid] = usePreference("drive.grid", true);
   const [ids, select] = useState<string[]>([]),
     [choosing, multi] = useState(false);
@@ -176,6 +176,7 @@ export function FileBrowser({
   const selected = new Set(ids),
     chosen = files.filter((f) => selected.has(f.id));
   const folders = files.filter((f) => f.kind === "folder").length;
+  const size = preferred ?? (width < 540 ? 106 : 142);
   const gap = width < 540 ? 12 : 20,
     cols = grid ? Math.max(1, Math.floor((width + gap) / (size + gap))) : 1;
   const tile = (width - (cols - 1) * gap) / cols;
@@ -480,7 +481,7 @@ export function FileBrowser({
     );
   }
   const title = search
-    ? "搜索结果"
+    ? "搜索结果 · " + search
     : starred
       ? "我的收藏"
       : path === "/"
