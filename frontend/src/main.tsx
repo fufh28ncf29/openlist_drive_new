@@ -224,7 +224,7 @@ function Drive({
             {!narrow && (
               <IconButton
                 icon={PanelLeft}
-                className="collapse"
+                className="rail-toggle"
                 label="切换侧栏"
                 onClick={() => collapse(!compact)}
               />
