@@ -7,8 +7,16 @@ on:
         description: Platform
         options: [all, ios, android, windows, macos]
         default: all
+      export:
+        type: boolean
+        description: Generate test installers in Actions artifacts
+        default: false
+      temporary_android_key:
+        type: boolean
+        description: Allow one-time Android signing if no persistent key exists (no upgrade support)
+        default: false
   push:
-    paths: ['packaging/**', '.github/workflows/device.yml']
+    paths: ['packaging/mobile_check.py']
 permissions:
   contents: read
 jobs:
@@ -77,6 +85,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Test export validation
+        run: python -m unittest discover -s packaging
       - name: Prepare native toolchains
         run: |
           rustup default stable
@@ -110,3 +120,32 @@ jobs:
           cd frontend
           npm run tauri -- build --no-bundle --ci
           python ../native/check_desktop.py
+
+      - name: Export device build
+        if: github.event_name == 'workflow_dispatch' && inputs.export
+        run: python packaging/export.py ${{ matrix.name }}
+      - name: Sign and verify Android APK
+        if: github.event_name == 'workflow_dispatch' && inputs.export && matrix.name == 'android'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          TEMPORARY_KEY: ${{ inputs.temporary_android_key }}
+        run: python packaging/sign_android.py
+      - name: Record source commit and checksum
+        if: github.event_name == 'workflow_dispatch' && inputs.export
+        run: python packaging/export.py checksums
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.export
+        with:
+          name: OpenListDrive-${{ matrix.name }}-${{ github.run_number }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+          path: |
+            device-output/*.exe
+            device-output/*.dmg
+            device-output/*.apk
+            device-output/*.ipa
+            device-output/*.txt
