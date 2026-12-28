@@ -10,6 +10,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/files"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/openlist"
@@ -20,9 +21,10 @@ import (
 var ErrCursor = errors.New("cursor expired")
 
 type Catalog struct {
-	DB  *store.Store
-	Key []byte
-	Bus *events.Bus
+	FreshSince time.Time
+	DB         *store.Store
+	Key        []byte
+	Bus        *events.Bus
 }
 
 type Page struct {
@@ -35,6 +37,13 @@ func (c Catalog) Refresh(ctx context.Context, site store.Site, client openlist.C
 	old, err := c.DB.Directory(ctx, site.ID, dir)
 	if err != nil {
 		return err
+	}
+	if old.Complete && !force && !c.FreshSince.IsZero() {
+		var updated time.Time
+		if old.Updated != nil {
+			updated, _ = time.Parse(time.RFC3339Nano, *old.Updated)
+		}
+		force = updated.Before(c.FreshSince)
 	}
 	if old.Complete && !force {
 		return nil

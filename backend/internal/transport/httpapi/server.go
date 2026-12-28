@@ -46,8 +46,9 @@ type Config struct {
 }
 
 type server struct {
-	vault credentials
-	clock scheduler
+	started time.Time
+	vault   credentials
+	clock   scheduler
 	Config
 	work    workState
 	remote  remoteState
@@ -64,7 +65,7 @@ type entry struct {
 }
 
 func New(c Config) (*server, error) {
-	s := &server{Config: c, origins: make(map[string]bool), cache: make(map[string]entry)}
+	s := &server{started: time.Now(), Config: c, origins: make(map[string]bool), cache: make(map[string]entry)}
 	s.remote.init()
 	for _, origin := range c.Origins {
 		s.origins[origin] = true

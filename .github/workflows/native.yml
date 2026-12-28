@@ -1,0 +1,87 @@
+name: Native host checks
+on:
+  push:
+    paths:
+      - 'native/**'
+      - 'frontend/src-tauri/**'
+      - 'frontend/dev/desktop.mjs'
+      - 'backend/host/**'
+      - 'backend/mobile/**'
+      - '.github/workflows/native.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  shell:
+    name: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {platform: Windows, os: windows-latest, host: desktop}
+          - {platform: macOS, os: macos-latest, host: desktop}
+          - {platform: Android, os: ubuntu-latest, host: android, target: aarch64-linux-android}
+          - {platform: iOS, os: macos-latest, host: ios, target: aarch64-apple-ios}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: OpenListTeam/OpenList
+          ref: 4df9d8dbb9023b534bb9a8763a6da35a6e0e03a9
+          path: pinned-core
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: OpenListTeam/OpenList-Mobile
+          ref: 74d1977d2bdcf6d5c6abc03c661486c0bcff1a52
+          path: pinned-lib
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.x'
+          cache-dependency-path: pinned-core/go.sum
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Prepare native toolchains
+        run: |
+          rustup default stable
+          if [[ -n "${{ matrix.target }}" ]]; then rustup target add "${{ matrix.target }}"; fi
+          if [[ "${{ matrix.host }}" == ios ]]; then
+            command -v xcodegen || brew install xcodegen
+            command -v pod || brew install cocoapods
+          elif [[ "${{ matrix.host }}" == android ]]; then
+            echo "NDK_HOME=$ANDROID_NDK_HOME" >> "$GITHUB_ENV"
+            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang" >> "$GITHUB_ENV"
+          fi
+          cd frontend
+          npm ci
+          npm run typecheck
+          npm run icons
+      - name: Compile embedded Go host
+        run: python native/prepare.py ${{ matrix.host }} --sources pinned-core pinned-lib
+      - name: Check desktop restart and shell
+        if: matrix.host == 'desktop'
+        run: |
+          python native/smoke.py
+          cargo test --lib --locked --manifest-path frontend/src-tauri/Cargo.toml
+      - name: Generate mobile project and link Rust library
+        if: matrix.host != 'desktop'
+        run: |
+          python native/mobile.py ${{ matrix.host }}
+          cargo build --lib --locked --target ${{ matrix.target }} --manifest-path frontend/src-tauri/Cargo.toml

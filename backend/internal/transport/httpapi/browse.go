@@ -106,6 +106,10 @@ func (s *server) browse(w response, r *http.Request, params url.Values, route, i
 	}
 	cursor := params.Get("cursor")
 	catalog := index.Catalog{DB: s.Store, Key: []byte(s.Token), Bus: s.Bus}
+	// Reconcile persisted local snapshots once after the host is restarted.
+	if siteID == "local" {
+		catalog.FreshSince = s.started
+	}
 	if q.Search {
 		if !queryOK(params, "siteId, path, q, scope, kind, cursor, limit, tags") || !params.Has("q") {
 			w.fail(400, "invalid_request")

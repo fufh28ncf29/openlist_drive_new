@@ -1,0 +1,55 @@
+"""Generate the locked Tauri project once and refresh its native dependencies."""
+from pathlib import Path
+import argparse
+import os
+import shutil
+import subprocess
+import xml.etree.ElementTree as ET
+
+from prepare import BIN, ROOT, TARGETS, TAURI
+
+ANDROID = "http://schemas.android.com/apk/res/android"
+ET.register_namespace("android", ANDROID)
+ET.register_namespace("tools", "http://schemas.android.com/tools")
+
+
+def wire_android(project):
+    main = project / "app/src/main"
+    manifest = main / "AndroidManifest.xml"
+    doc = ET.parse(manifest)
+    root = doc.getroot()
+    application = root.find("application")
+    if application is None:
+        raise ValueError("missing Android application")
+    key = "{" + ANDROID + "}"
+    if not any(v.get(key+"name") == "android.permission.INTERNET" for v in root.findall("uses-permission")):
+        root.insert(0, ET.Element("uses-permission", {key+"name": "android.permission.INTERNET"}))
+    application.set(key+"networkSecurityConfig", "@xml/drive_network_security")
+    application.attrib.pop(key+"usesCleartextTraffic", None)
+    policy = main / "res/xml/drive_network_security.xml"
+    policy.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(ROOT / "native/android/network_security_config.xml", policy)
+    ET.indent(doc)
+    doc.write(manifest, encoding="utf-8", xml_declaration=True)
+    libs = main / "jniLibs/arm64-v8a"
+    libs.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(BIN / TARGETS["android"] / "libdrive.so", libs / "libdrive.so")
+
+
+def generate(target):
+    out = TAURI / "gen" / ("android" if target == "android" else "apple")
+    if not out.exists():
+        cli = ROOT / "frontend/node_modules/.bin" / ("tauri.cmd" if os.name == "nt" else "tauri")
+        subprocess.run([cli, target, "init", "--ci", "--skip-targets-install"],
+                       cwd=ROOT / "frontend", check=True)
+    if target == "android":
+        wire_android(out)
+    elif not list(out.glob("*.xcodeproj/project.pbxproj")):
+        raise SystemExit("missing Xcode project")
+    print(out)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("target", choices=TARGETS)
+    generate(parser.parse_args().target)
