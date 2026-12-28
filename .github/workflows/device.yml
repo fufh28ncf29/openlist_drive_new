@@ -7,6 +7,11 @@ on:
         description: Platform
         options: [all, ios, android, windows, macos]
         default: all
+      apple_runner:
+        type: choice
+        description: Apple build image
+        options: [macos-15, macos-latest]
+        default: macos-15
       export:
         type: boolean
         description: Generate test installers in Actions artifacts
@@ -16,7 +21,7 @@ on:
         description: Allow one-time Android signing if no persistent key exists (no upgrade support)
         default: false
   push:
-    paths: ['packaging/mobile_check.py']
+    paths: ['packaging/mobile_check.py', '.github/workflows/device.yml']
 permissions:
   contents: read
 jobs:
@@ -27,17 +32,22 @@ jobs:
     steps:
       - id: matrix
         env:
-          PLATFORM: ${{ inputs.platform || 'mobile' }}
+          APPLE_RUNNER: ${{ inputs.apple_runner || 'macos-15' }}
+          PLATFORM: ${{ inputs.platform || 'all' }}
         run: |
           python - <<'PY'
           import os,json
+          apple = os.environ["APPLE_RUNNER"]
+          if apple not in ("macos-15","macos-latest"):
+            raise SystemExit("unsupported Apple build image")
           targets = [
-            dict(name="ios",os="macos-latest",host="ios",target="aarch64-apple-ios"),
+            dict(name="ios",os=apple,host="ios",target="aarch64-apple-ios"),
             dict(name="android",os="ubuntu-latest",host="android",target="aarch64-linux-android"),
             dict(name="windows",os="windows-latest",host="desktop"),
-            dict(name="macos",os="macos-latest",host="desktop")]
+            dict(name="macos",os=apple,host="desktop")]
           selected=os.environ["PLATFORM"]
-          rows=[r for r in targets if selected in ("all",r["name"]) or selected=="mobile" and r["host"]!="desktop"]
+          rows=[r for r in targets if selected in ("all",r["name"])]
+          if not rows: raise SystemExit("invalid platform")
           with open(os.environ["GITHUB_OUTPUT"],"a") as out:
             print("targets="+json.dumps({"include":rows}),file=out)
           PY
@@ -114,6 +124,8 @@ jobs:
           CARGO_PROFILE_RELEASE_OPT_LEVEL: '1'
         run: python packaging/mobile_check.py ${{ matrix.host }}
       - name: Verify desktop release entry point
+        env:
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: '1'
         if: matrix.host == 'desktop'
         run: |
           python native/smoke.py
