@@ -25,4 +25,4 @@ jobs:
           go run golang.org/x/mobile/cmd/gobind -lang=java -outdir="$RUNNER_TEMP/bind" ./mobile/keyvault
           jar="$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)"
           find "$RUNNER_TEMP/bind" -name '*.java' > "$RUNNER_TEMP/sources.list"
-          javac -classpath "$jar" -d "$RUNNER_TEMP/classes" @"$RUNNER_TEMP/sources.list" "$GITHUB_WORKSPACE/native/android/DriveKeyVault.java"
+          javac -classpath "$jar" -d "$RUNNER_TEMP/classes" @"$RUNNER_TEMP/sources.list" "$GITHUB_WORKSPACE/native/android/"*.java

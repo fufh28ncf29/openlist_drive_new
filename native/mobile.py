@@ -31,6 +31,24 @@ def wire_android(project):
     shutil.copyfile(ROOT / "native/android/network_security_config.xml", policy)
     ET.indent(doc)
     doc.write(manifest, encoding="utf-8", xml_declaration=True)
+    # Tauri starts the Rust runtime during super.onCreate. Install the
+    # provider first. Recreating an Activity does not create another Go VM.
+    vault = main / "java/drive/host/AndroidVault.java"
+    vault.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(ROOT / "native/android/AndroidVault.java", vault)
+    activity, = (main / "java").rglob("MainActivity.kt")
+    code = activity.read_text(encoding="utf-8")
+    hook = "drive.host.AndroidVault.install(BuildConfig.DEBUG)"
+    if hook not in code:
+        if code.count("super.onCreate(savedInstanceState)") != 1:
+            raise ValueError("unexpected Tauri Activity")
+        activity.write_text(code.replace("super.onCreate(savedInstanceState)",
+                            hook + "\n    super.onCreate(savedInstanceState)"), encoding="utf-8")
+    rules = project / "app/proguard-rules.pro"
+    keep = "-keep class drive.host.AndroidVault { *; }"
+    if keep not in rules.read_text(encoding="utf-8"):
+        with rules.open("a", encoding="utf-8") as handle:
+            handle.write("\n" + keep + "\n")
     libs = main / "jniLibs/arm64-v8a"
     libs.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(BIN / TARGETS["android"] / "libdrive.so", libs / "libdrive.so")

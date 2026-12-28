@@ -25,6 +25,11 @@ fn main() {
         if os == "ios" {
             println!("cargo:rustc-link-lib=static=drive");
             println!("cargo:rustc-link-lib=sqlite3");
+            // A c-archive does not propagate the Go host's CGO linker flags.
+            println!("cargo:rustc-link-lib=framework=Security");
+            println!("cargo:rustc-link-lib=framework=CoreFoundation");
+            println!("cargo:rustc-link-lib=framework=SystemConfiguration");
+            println!("cargo:rustc-link-lib=resolv");
         } else {
             println!("cargo:rustc-link-lib=dylib=drive");
         }

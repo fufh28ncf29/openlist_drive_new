@@ -12,7 +12,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: native-${{ github.sha }}
+  group: native-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   shell:
@@ -85,3 +85,12 @@ jobs:
         run: |
           python native/mobile.py ${{ matrix.host }}
           cargo build --lib --locked --target ${{ matrix.target }} --manifest-path frontend/src-tauri/Cargo.toml
+
+      - name: Verify Android native dependencies
+        if: matrix.host == 'android'
+        run: |
+          cd frontend/src-tauri
+          readelf -d target/aarch64-linux-android/debug/libdrive_shell.so | grep 'Shared library: \[libdrive.so\]'
+          nm -D gen/android/app/src/main/jniLibs/arm64-v8a/libdrive.so | grep ' T Java_drive_host_AndroidVault_bind$'
+          jar="$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)"
+          javac -classpath "$jar" -d "$RUNNER_TEMP/vault" gen/android/app/src/main/java/drive/host/AndroidVault.java
