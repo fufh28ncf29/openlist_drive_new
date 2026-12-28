@@ -66,6 +66,11 @@ func TestCinemaFlow(t *testing.T) {
 	patch(200)
 	patch(412)
 	f.call("PUT", "/cinema/watched/"+fid, `{"watched":true}`, 200, nil)
+	var seen c.Watched
+	f.call("GET", "/cinema/watched/"+fid, "", 200, &seen)
+	if !seen.Watched || seen.Rev != "1" {
+		t.Fatal(seen)
+	}
 	p := f.planFor(l.ID)
 	planURL := "/cinema/plans/" + p.ID
 	var rows struct{ Items []c.Rename }

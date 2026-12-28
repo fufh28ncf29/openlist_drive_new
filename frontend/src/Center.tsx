@@ -1,3 +1,13 @@
+import { CalendarDays, Settings2, Ellipsis, CheckSquare } from "lucide-react";
+import {
+  Filters,
+  PhotoMark,
+  Timeline,
+  PhotoActions,
+  type Period,
+  periodName,
+} from "./LibraryTools";
+import { FilmDetails, Organize } from "./Cinema";
 import { Fragment, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
@@ -43,8 +53,13 @@ const feeds = {
   music: "/music/tracks",
   books: "/books",
 };
-type Kind = keyof typeof feeds;
-type Item = {
+export type Kind = keyof typeof feeds;
+export type Item = {
+  favorite?: boolean;
+  hidden?: boolean;
+  summary?: string;
+  genres?: string[];
+  watched?: boolean;
   id: string;
   rev: string;
   fileId?: string;
@@ -175,14 +190,43 @@ export function Center({
       kind === "movies" ? v.kind in cinema : v.kind === kind,
     ) ?? [];
   const id = options.find((v) => v.id === chosen)?.id ?? options[0]?.id;
+  const [filter, filterBy] = useState(""),
+    [query, search] = useState(""),
+    [period, choose] = useState<Period>(),
+    [panel, show] = useState(""),
+    [film, detail] = useState<Item>(),
+    [selection, mark] = useState<string[]>([]),
+    [picking, pick] = useState(false);
+  const filters = {
+    q: query || undefined,
+    kind: ["still", "live", "video"].includes(filter) ? filter : undefined,
+    favorite: filter === "favorite" ? "true" : undefined,
+    hidden: filter === "hidden" ? "true" : undefined,
+    watched:
+      filter === "seen" ? "true" : filter === "new" ? "false" : undefined,
+  };
+  const personal = options.find((v) => v.id === id)?.kind === "personal";
+  const clear = () => {
+    mark([]);
+    pick(false);
+  };
+  const toggle = (id: string) => {
+    pick(true);
+    mark((prev) =>
+      prev.includes(id) ? prev.filter((k) => k !== id) : [...prev, id],
+    );
+  };
   const feed = useInfiniteQuery({
-    queryKey: ["center", kind, site, id],
+    queryKey: ["center", kind, site, id, filters, period?.start],
     enabled: !!id,
     initialPageParam: "",
     queryFn: ({ pageParam, signal }) =>
       get<Page<Item>>(
         url(feeds[kind], {
           libraryId: id,
+          ...filters,
+          from: period?.start,
+          to: period?.end,
           limit: 100,
           cursor: pageParam || undefined,
         }),
@@ -277,7 +321,13 @@ export function Center({
           <select
             value={id}
             aria-label="媒体目录"
-            onChange={(e) => select(e.target.value)}
+            onChange={(e) => {
+              select(e.target.value);
+              clear();
+              choose(undefined);
+              filterBy("");
+              search("");
+            }}
           >
             {options.map((v) => (
               <option value={v.id} key={v.id}>
@@ -305,7 +355,86 @@ export function Center({
           )}
         </div>
       )}
-      <div className="scroll" key={id}>
+      {id && (
+        <div className="filters">
+          {picking && selection.length ? (
+            <PhotoActions
+              items={items.filter((v) => selection.includes(v.id))}
+              clear={clear}
+            />
+          ) : (
+            <>
+              <Filters
+                kind={kind}
+                key={id}
+                filter={filter}
+                change={(f) => {
+                  filterBy(f);
+                  choose(undefined);
+                  clear();
+                }}
+                query={query}
+                search={(v) => {
+                  search(v);
+                  choose(undefined);
+                  clear();
+                }}
+              />
+              {kind === "photos" && (
+                <>
+                  <IconButton
+                    label="按月查看"
+                    icon={CalendarDays}
+                    onClick={() => show("month")}
+                  />
+                  <IconButton
+                    className={picking ? "accent" : ""}
+                    label="选择照片"
+                    aria-pressed={picking}
+                    icon={CheckSquare}
+                    onClick={() => pick(!picking)}
+                  />
+                  {period && (
+                    <button className="btn" onClick={() => choose(undefined)}>
+                      {periodName(period)} ×
+                    </button>
+                  )}
+                </>
+              )}
+              {kind === "movies" && !personal && (
+                <button className="btn" onClick={() => show("organize")}>
+                  <Settings2 size={16} />
+                  命名与刮削
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      )}
+      {film && (
+        <FilmDetails
+          item={film}
+          site={site}
+          personal={personal}
+          open={open}
+          close={() => detail(undefined)}
+        />
+      )}
+      {panel === "organize" && (
+        <Organize site={site} library={id} close={() => show("")} />
+      )}
+      {panel === "month" && (
+        <Timeline
+          library={id}
+          filters={filters}
+          close={() => show("")}
+          choose={(v) => {
+            choose(v);
+            show("");
+          }}
+        />
+      )}
+      <div className="scroll" key={id + filter + query + (period?.start || "")}>
         {libs.error || feed.error ? (
           <Empty
             error={libs.error || feed.error}
@@ -343,9 +472,17 @@ export function Center({
                           flexBasis: height * ratio,
                           maxWidth: "100%",
                         }}
-                        onClick={() => open(pictures, i)}
+                        aria-pressed={selection.includes(v.id)}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          if (!selection.includes(v.id)) toggle(v.id);
+                        }}
+                        onClick={() =>
+                          picking ? toggle(v.id) : open(pictures, i)
+                        }
                       >
                         <LibraryThumb file={pictures[i]} />
+                        <PhotoMark v={v} active={selection.includes(v.id)} />
                       </button>
                     </Fragment>
                   );
@@ -353,23 +490,40 @@ export function Center({
                 const cover = v.posterId || v.coverId,
                   name = v.name || v.title || "未命名";
                 return (
-                  <button key={v.id} onClick={() => play(v)}>
-                    <span className="cover">
-                      {cover ? (
-                        <LibraryThumb
-                          file={{ id: cover, kind: "photo", name }}
-                        />
-                      ) : (
-                        <Cover size={32} />
-                      )}
-                    </span>
-                    <span className="block min-w-0 py-2">
-                      <strong className="block truncate">{name}</strong>
-                      <small className="block truncate">
-                        {v.author || v.artist || v.year || v.format}
-                      </small>
-                    </span>
-                  </button>
+                  <div key={v.id} className="library-card">
+                    <button
+                      className="w-full"
+                      onClick={() =>
+                        kind === "movies" && (v.fileIds?.length ?? 0) > 1
+                          ? detail(v)
+                          : play(v)
+                      }
+                    >
+                      <span className="cover">
+                        {cover ? (
+                          <LibraryThumb
+                            file={{ id: cover, kind: "photo", name }}
+                          />
+                        ) : (
+                          <Cover size={32} />
+                        )}
+                      </span>
+                      <span className="block min-w-0 py-2">
+                        <strong className="block truncate">{name}</strong>
+                        <small className="block truncate">
+                          {v.watched ? "已看 · " : ""}
+                          {v.author || v.artist || v.year || v.format}
+                        </small>
+                      </span>
+                    </button>
+                    {kind === "movies" && (
+                      <IconButton
+                        icon={Ellipsis}
+                        label={"影片详情 " + v.name}
+                        onClick={() => detail(v)}
+                      />
+                    )}
+                  </div>
                 );
               })}
             </div>

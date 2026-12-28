@@ -200,6 +200,8 @@ for (const [title, path] of [
     await button(p, title).click();
     await button(p, "添加目录").click();
     await p.getByPlaceholder("/我的照片").fill(path);
+    if (title === "视界影院")
+      await p.locator("select[name=kind]").selectOption("movies");
     await button(p, "添加并扫描").click();
     const first = p.locator(".collection button").first();
     await expect(first).toBeVisible({ timeout: 16000 });
@@ -211,6 +213,26 @@ for (const [title, path] of [
       expect(
         (await p.locator(".collection button").nth(4).boundingBox())!.y,
       ).toEqual((await first.boundingBox())!.y);
+    }
+    if (title === "时光相册") {
+      await button(p, "按月查看").click();
+      await p.locator("dialog .action").nth(1).click();
+      await button(p, "选择照片").click();
+      await first.click();
+      await button(p, "收藏").click();
+      await expect(button(p, "选择照片")).toBeVisible();
+      await p.getByLabel("内容筛选").selectOption("favorite");
+      await expect(p.locator(".collection.photos button")).toHaveCount(1);
+    }
+    if (title === "视界影院") {
+      await button(p, "命名与刮削").click();
+      await button(p, "按已保存策略预览本目录").click();
+      await expect(button(p, "返回策略")).toBeVisible();
+      await p.keyboard.press("Escape");
+      await p.locator(".library-card>.icon").first().click();
+      await button(p, "标记已看").click();
+      await expect(button(p, "取消已看")).toBeVisible();
+      await p.keyboard.press("Escape");
     }
     if (title === "图书中心") {
       await p.getByText("旅行笔记", { exact: true }).click();

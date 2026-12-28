@@ -32,6 +32,7 @@ export type Entry = {
 };
 export type Page<T> = { items: T[]; next: string | null; snapshot: string };
 export type Job = {
+  plan?: { planId: string; rev: string };
   id: string;
   rev: string;
   kind: string;

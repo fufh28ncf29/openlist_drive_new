@@ -244,6 +244,7 @@ MetadataRequest = {photoIds:ID[],mode:"exif"} or {mode:"tags",entries:Map<str[]>
 |GET /cinema/titles/{id}|-|Title|详情|
 |GET /cinema/titles/{id}/episodes|EpisodeQ|Page<Episode>|季集|
 |PATCH /cinema/titles/{id}|TitlePatch|Title|纠错并锁定人工字段|
+|GET /cinema/watched/{fileId}|-|Watched|读取单文件已看状态与独立版本|
 |PUT /cinema/watched/{fileId}|Watched|Watched|已看标记|
 |GET /cinema/settings|SiteQ|CinemaSettings|站点命名与刮削策略|
 |PUT /cinema/settings/{siteId}|CinemaInput|CinemaSettings|策略保存|

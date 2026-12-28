@@ -41,6 +41,7 @@ import { Center } from "./Center";
 import logo from "../logo.svg";
 import "./styles.css";
 import "./layers.css";
+import "./workspace.css";
 const navs = [
   ["files", "全部文件", Files],
   ["favorites", "我的收藏", Star],

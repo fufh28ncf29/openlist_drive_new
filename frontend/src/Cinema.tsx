@@ -1,0 +1,342 @@
+import { useState } from "react";
+import { type Entry, get, write } from "./api";
+import { Modal } from "./ui";
+import {
+  usePages,
+  useResource,
+  useWork,
+  refresh,
+  field,
+  submit,
+  WorkForm,
+} from "./workspace";
+import type { Open } from "./main";
+import type { Item } from "./Center";
+
+type Policy = {
+  rev: string;
+  moviePattern: string;
+  episodePattern: string;
+  language: string;
+  providers: string[];
+  autoOrganize: boolean;
+  writeback: boolean;
+};
+type Episode = {
+  id: string;
+  title: string;
+  season: number;
+  number: number;
+  fileId: string;
+  watched: boolean;
+};
+type Plan = { planId: string; rev: string };
+type Change = {
+  source: { id: string };
+  from: { path: string };
+  to: { path: string };
+  conflict?: string;
+};
+export function Organize({
+  site,
+  library,
+  close,
+}: {
+  site: string;
+  library: string;
+  close: () => void;
+}) {
+  const policy = useResource<Policy>("/cinema/settings?siteId=" + site);
+  const config = policy.data;
+  const [plan, set] = useState<Plan>();
+  const rows = usePages<Change>(plan ? "/cinema/plans/" + plan.planId : "");
+  const { run, busy, status } = useWork();
+  return (
+    <Modal label="命名与刮削" className="wide" close={close}>
+      {config && !plan && (
+        <>
+          <p>此策略对当前站点的影视库生效。个人视频不参与自动整理。</p>
+          <WorkForm
+            label="保存策略"
+            busy={busy}
+            save={(d) =>
+              run(async () => {
+                await write(
+                  "/cinema/settings/" + site,
+                  {
+                    providers: d.getAll("provider"),
+                    moviePattern: field(d, "movie"),
+                    episodePattern: field(d, "episode"),
+                    language: config.language,
+                    autoOrganize: d.has("auto"),
+                    writeback: d.has("write"),
+                  },
+                  "PUT",
+                  config.rev,
+                );
+                await policy.refetch();
+              }, "策略已保存")
+            }
+          >
+            <label>
+              电影命名
+              <input name="movie" required defaultValue={config.moviePattern} />
+            </label>
+            <label>
+              剧集命名
+              <input
+                name="episode"
+                required
+                defaultValue={config.episodePattern}
+              />
+            </label>
+            <small>
+              优先同目录 NFO 和海报。仅在勾选后向以下来源发送影片查询。
+            </small>
+            <div className="work-actions">
+              {["douban", "imdb"].map((v) => (
+                <label className="check" key={v}>
+                  <input
+                    name="provider"
+                    value={v}
+                    type="checkbox"
+                    defaultChecked={config.providers.includes(v)}
+                  />
+                  {v === "douban" ? "豆瓣" : "IMDb"}
+                </label>
+              ))}
+            </div>
+            <label className="check">
+              <input
+                type="checkbox"
+                name="auto"
+                defaultChecked={config.autoOrganize}
+              />
+              扫描时自动改名再刮削，冲突时停止自动整理
+            </label>
+            <label className="check">
+              <input
+                type="checkbox"
+                name="write"
+                defaultChecked={config.writeback}
+              />
+              自动整理时写回同目录元数据
+            </label>
+          </WorkForm>
+          <hr />
+          <button
+            className="btn"
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                const job = await submit("/cinema/plans", {
+                  libraryId: library,
+                });
+                if (!job.plan) throw Error("无法读取整理计划");
+                set(job.plan);
+              })
+            }
+          >
+            按已保存策略预览本目录
+          </button>
+        </>
+      )}
+      {policy.error && <p role="alert">无法读取站点策略</p>}
+      {plan && (
+        <div className="work-stack">
+          {rows.items.map((v) => (
+            <div className="work-block" key={v.source.id}>
+              <small>{v.from.path}</small>
+              <strong>→ {v.to.path}</strong>
+              {v.conflict && <p role="alert">{v.conflict}</p>}
+            </div>
+          ))}
+          {rows.footer}
+          {rows.ready && !rows.items.length && <p>没有需要整理的文件</p>}
+          {rows.ready &&
+            !rows.more &&
+            rows.items.length > 0 &&
+            !rows.items.some((v) => v.conflict) && (
+              <WorkForm
+                label="确认改名并刮削"
+                busy={busy}
+                save={(d) =>
+                  run(async () => {
+                    await submit("/cinema/plans/" + plan.planId + "/apply", {
+                      rev: plan.rev,
+                      scrape: true,
+                      writeback: d.has("write"),
+                    });
+                    refresh("center", "files", "libraries");
+                    close();
+                  })
+                }
+              >
+                <label className="check">
+                  <input type="checkbox" name="write" />
+                  本次同时写回元数据
+                </label>
+              </WorkForm>
+            )}
+          <button className="btn" onClick={() => set(undefined)}>
+            返回策略
+          </button>
+        </div>
+      )}
+      {status}
+    </Modal>
+  );
+}
+export function FilmDetails({
+  item,
+  open,
+  close,
+  personal,
+  site,
+}: {
+  item: Item;
+  open: Open;
+  close: () => void;
+  personal: boolean;
+  site: string;
+}) {
+  const path = "/cinema/titles/" + item.id;
+  const episodes = usePages<Episode>(path + "/episodes");
+  const [id, pick] = useState(item.fileIds?.[0] ?? "");
+  const [edit, editing] = useState(false);
+  const info = useResource<Entry>(id ? "/files/" + id : "");
+  const watched = useResource<{ watched: boolean; rev: string }>(
+    id ? "/cinema/watched/" + id : "",
+  );
+  const { run, busy, status } = useWork();
+  const seen = watched.data;
+  const list = episodes.items.length
+    ? episodes.items.map((v) => ({
+        id: v.fileId,
+        label: `第 ${v.season} 季 · 第 ${v.number} 集  ${v.title}`,
+      }))
+    : item.fileIds?.map((id, i) => ({ id, label: "视频 " + (i + 1) }));
+  return (
+    <Modal label={item.name || "影片详情"} className="wide" close={close}>
+      <div className="work-stack">
+        <p>{[item.year, ...(item.genres ?? [])].filter(Boolean).join(" · ")}</p>
+        {item.summary && <p>{item.summary}</p>}
+        {!!list && list.length > 1 && (
+          <select
+            aria-label="选集"
+            value={id}
+            onChange={(e) => pick(e.target.value)}
+          >
+            {list.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.label}
+              </option>
+            ))}
+          </select>
+        )}
+        {episodes.footer}
+        {info.data?.name}
+        <div className="work-actions">
+          <button
+            className="btn primary"
+            disabled={!info.data}
+            onClick={() => {
+              close();
+              open([info.data!], 0);
+            }}
+          >
+            立即播放
+          </button>
+          {seen && (
+            <button
+              className="btn"
+              disabled={busy}
+              onClick={() =>
+                run(async () => {
+                  await write(
+                    "/cinema/watched/" + id,
+                    { watched: !seen.watched },
+                    "PUT",
+                    seen.rev,
+                  );
+                  await watched.refetch();
+                  refresh("center");
+                })
+              }
+            >
+              {seen.watched ? "取消已看" : "标记已看"}
+            </button>
+          )}
+          <button className="btn" onClick={() => editing(!edit)}>
+            编辑资料
+          </button>
+          <button
+            className="btn"
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                const providers = personal
+                  ? []
+                  : (await get<Policy>("/cinema/settings?siteId=" + site))
+                      .providers;
+                await submit("/cinema/scrape", {
+                  fileIds: [id],
+                  providers,
+                  overwrite: false,
+                });
+                refresh("center");
+                close();
+              })
+            }
+          >
+            {personal ? "重读本地资料" : "按策略重新刮削"}
+          </button>
+        </div>
+        {edit && (
+          <WorkForm
+            label="保存并锁定修改"
+            busy={busy}
+            save={(d) =>
+              run(async () => {
+                const name = field(d, "name"),
+                  summary = field(d, "summary"),
+                  year = Number(field(d, "year"));
+                const patch = {
+                  name: name !== item.name ? name : undefined,
+                  summary:
+                    summary !== (item.summary || "") ? summary : undefined,
+                  year: year && year !== item.year ? year : undefined,
+                };
+                if (!Object.values(patch).some((v) => v !== undefined))
+                  throw Error("还没有修改");
+                await write(path, patch, "PATCH", item.rev);
+                refresh("center");
+                close();
+              })
+            }
+          >
+            <label>
+              片名
+              <input name="name" defaultValue={item.name} required />
+            </label>
+            <label>
+              年份
+              <input
+                type="number"
+                min={1800}
+                max={2200}
+                name="year"
+                defaultValue={item.year}
+              />
+            </label>
+            <label>
+              简介
+              <textarea name="summary" defaultValue={item.summary} />
+            </label>
+          </WorkForm>
+        )}
+        {status}
+      </div>
+    </Modal>
+  );
+}

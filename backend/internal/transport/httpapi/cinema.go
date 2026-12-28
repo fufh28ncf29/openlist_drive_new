@@ -40,7 +40,9 @@ func cinemaMethods(p []string) string {
 			return "GET, PATCH"
 		case "plans":
 			return "GET"
-		case "watched", "settings":
+		case "watched":
+			return "GET, PUT"
+		case "settings":
 			return "PUT"
 		}
 	case 4:
@@ -138,7 +140,7 @@ func (s *server) cinemaRequest(w response, r *http.Request, p []string, key stri
 			Watched *bool  `json:"watched"`
 			Rev     string `json:"rev"`
 		}
-		if wire.Object(raw, &in) != nil || in.Watched == nil {
+		if len(q) > 0 || r.Method == "PUT" && (wire.Object(raw, &in) != nil || in.Watched == nil) {
 			bad()
 			return
 		}
@@ -159,6 +161,11 @@ func (s *server) cinemaRequest(w response, r *http.Request, p []string, key stri
 		v := c.Watched{Rev: "0"}
 		if err = s.Store.Load(ctx, bucket, f.ID, &v); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			workError(w, err)
+			return
+		}
+		if r.Method == "GET" {
+			w.Header().Set("ETag", strconv.Quote(v.Rev))
+			w.send(200, "data", v)
 			return
 		}
 		if !precondition(w, r, v.Rev) {
