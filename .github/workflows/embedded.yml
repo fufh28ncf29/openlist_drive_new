@@ -1,7 +1,7 @@
 name: Linked OpenList
 on:
   push:
-    paths: ['backend/host/**','backend/internal/kernel/**','backend/internal/runtime/**','backend/internal/store/**','.github/workflows/embedded.yml']
+    paths: ['frontend/src/**','frontend/tests/**','frontend/dev/**','frontend/playwright.config.ts','backend/host/**','backend/internal/kernel/**','backend/internal/runtime/**','backend/internal/store/**','.github/workflows/embedded.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -38,3 +38,19 @@ jobs:
           cd "$RUNNER_TEMP/linked/backend"
           go test -mod=mod -tags openlist_real,openlist_embedded -timeout 120s -run '^TestLinkedCore$' -v ./internal/runtime
           go build -mod=mod -tags openlist_real,openlist_embedded -o "$RUNNER_TEMP/drive-sidecar" ./cmd/drive-sidecar
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Browser flows against linked host and isolated media fixtures
+        working-directory: frontend
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          npm ci
+          npm run typecheck
+          export CHROMIUM_PATH="$(command -v google-chrome)"
+          export DRIVE_FFMPEG="$(command -v ffmpeg)" DRIVE_FFPROBE="$(command -v ffprobe)"
+          DRIVE_REAL_HOST=1 DRIVE_SIDECAR="$RUNNER_TEMP/drive-sidecar" npm test
+          npm test

@@ -178,12 +178,17 @@ export function Login({
           <button
             className="action"
             key={s.id}
+            disabled={s.kind === "embedded" && !s.authenticated}
             onClick={() => (s.authenticated ? select(s.id) : pick(s))}
           >
             <HardDrive size={19} />
             <span className="truncate">{s.name}</span>
             <small className="ml-auto">
-              {s.authenticated ? "在线" : "登录"}
+              {s.authenticated
+                ? "在线"
+                : s.kind === "embedded"
+                  ? "未就绪"
+                  : "登录"}
             </small>
           </button>
         ))}
