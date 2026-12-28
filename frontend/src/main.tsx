@@ -1,3 +1,4 @@
+import { usePlayer, QueueBar } from "./Music";
 import { createRoot } from "react-dom/client";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, QueryClientProvider } from "@tanstack/react-query";
@@ -97,7 +98,13 @@ function Drive({
     queryKey: ["sites"],
     queryFn: () => get<Site[]>("/sites"),
   });
+  const player = usePlayer(notify, () => play(undefined));
   const open: Open = (files, index) => {
+    if (
+      ["audio", "video"].includes(files[index]?.kind) ||
+      files[index]?.motionFileId
+    )
+      player.stop();
     if (files[index]?.kind === "audio") play(files[index]);
     else {
       if (files[index]?.kind === "video" || files[index]?.motionFileId)
@@ -322,6 +329,7 @@ function Drive({
           <Tasks notify={notify} />
         ) : selected ? (
           <Center
+            player={player}
             key={selected[0]}
             site={site.id}
             kind={selected[0]}
@@ -352,6 +360,7 @@ function Drive({
               )}
             </div>
           )}
+          <QueueBar player={player} />
           {audio && (
             <AudioBar
               key={audio.id}

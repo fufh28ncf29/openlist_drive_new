@@ -18,8 +18,9 @@ import (
 )
 
 type sourceImport struct {
-	Source  transfer.Local `json:"source"`
-	Replace bool           `json:"replace"`
+	Content json.RawMessage `json:"content,omitempty"`
+	Source  transfer.Local  `json:"source"`
+	Replace bool            `json:"replace"`
 }
 type subscribe struct {
 	Key     string `json:"key"`
@@ -48,13 +49,24 @@ func (s *server) sourceRequest(w response, r *http.Request, p []string, key stri
 		if !ok {
 			return
 		}
-		if !transfer.ValidLocal(in.Source) || in.Source.Relative == "." {
-			workError(w, os.ErrInvalid)
-			return
-		}
-		if _, ok := s.work.roots[in.Source.Root]; !ok {
-			workError(w, os.ErrPermission)
-			return
+		if len(in.Content) > 0 {
+			if in.Source != (transfer.Local{}) {
+				workError(w, os.ErrInvalid)
+				return
+			}
+			if _, err := b.Import(in.Content); err != nil {
+				workError(w, os.ErrInvalid)
+				return
+			}
+		} else {
+			if !transfer.ValidLocal(in.Source) || in.Source.Relative == "." {
+				workError(w, os.ErrInvalid)
+				return
+			}
+			if _, ok := s.work.roots[in.Source.Root]; !ok {
+				workError(w, os.ErrPermission)
+				return
+			}
 		}
 		j, e := s.work.engine.Apply(key, raw, func() (jobs.Task, string, error) { return jobs.Create("source.import", "", in, nil) })
 		if e != nil {
@@ -169,17 +181,20 @@ func (s *server) executeSource(ctx context.Context, env transfer.Env, t jobs.Tas
 		if json.Unmarshal(t.Input, &in) != nil {
 			return os.ErrInvalid
 		}
-		file, size, e := env.Read(ctx, transfer.Target{Local: &in.Source})
-		if e != nil {
-			return e
-		}
-		defer file.Close()
-		if size > 4<<20 {
-			return os.ErrInvalid
-		}
-		raw, e := io.ReadAll(io.LimitReader(file, 4<<20))
-		if e != nil {
-			return e
+		raw := []byte(in.Content)
+		if len(raw) == 0 {
+			file, size, e := env.Read(ctx, transfer.Target{Local: &in.Source})
+			if e != nil {
+				return e
+			}
+			defer file.Close()
+			if size > 4<<20 {
+				return os.ErrInvalid
+			}
+			raw, e = io.ReadAll(io.LimitReader(file, 4<<20))
+			if e != nil {
+				return e
+			}
 		}
 		sources, e := b.Import(raw)
 		if e != nil {

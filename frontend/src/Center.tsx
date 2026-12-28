@@ -1,3 +1,6 @@
+import { Reader, Sources } from "./Books";
+import { Playlists, type Player } from "./Music";
+import { ListMusic, ListPlus } from "lucide-react";
 import { CalendarDays, Settings2, Ellipsis, CheckSquare } from "lucide-react";
 import {
   Filters,
@@ -10,15 +13,7 @@ import {
 import { FilmDetails, Organize } from "./Cinema";
 import { Fragment, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import {
-  BookOpen,
-  ChevronLeft,
-  ChevronRight,
-  Film,
-  Music,
-  Plus,
-  RefreshCw,
-} from "lucide-react";
+import { BookOpen, Film, Music, Plus, RefreshCw } from "lucide-react";
 import {
   cache,
   get,
@@ -84,95 +79,22 @@ const cinema = {
   series: "剧集",
   anime: "动漫",
 };
-function Reader({ book, close }: { book: Item; close: () => void }) {
-  const [i, select] = useState(0);
-  const path = "/books/" + book.id + "/chapters";
-  const chapters = useInfiniteQuery({
-    queryKey: ["chapters", book.id],
-    initialPageParam: "",
-    queryFn: ({ pageParam, signal }) =>
-      get<Page<{ id: string; title: string }>>(
-        url(path, { limit: 100, cursor: pageParam || undefined }),
-        signal,
-      ),
-    getNextPageParam: (p) => p.next || undefined,
-  });
-  const all = chapters.data?.pages.flatMap((p) => p.items) ?? [],
-    chapter = all[i];
-  const text = useQuery({
-    queryKey: ["chapter", book.id, chapter?.id],
-    enabled: !!chapter,
-    queryFn: ({ signal }) =>
-      get<{ text: string }>(path + "/" + chapter.id, signal),
-  });
-  return (
-    <Modal className="book-modal" label={book.title || "阅读"} close={close}>
-      {chapters.error || text.error ? (
-        <Empty error={chapters.error || text.error} />
-      ) : !chapter ? (
-        chapters.isLoading ? (
-          <Spinner />
-        ) : (
-          <Empty>暂无可读章节</Empty>
-        )
-      ) : (
-        <>
-          <div className="chapters">
-            <IconButton
-              label="上一章"
-              icon={ChevronLeft}
-              disabled={!i}
-              onClick={() => select(i - 1)}
-            />
-            <select
-              aria-label="章节"
-              value={i}
-              onChange={(e) => select(Number(e.target.value))}
-            >
-              {all.map((v, n) => (
-                <option key={v.id} value={n}>
-                  {v.title}
-                </option>
-              ))}
-            </select>
-            <IconButton
-              label="下一章"
-              icon={ChevronRight}
-              disabled={
-                chapters.isFetching || (!all[i + 1] && !chapters.hasNextPage)
-              }
-              onClick={async () => {
-                if (
-                  !all[i + 1] &&
-                  !(await chapters.fetchNextPage()).data?.pages.at(-1)?.items
-                    .length
-                )
-                  return;
-                select(i + 1);
-              }}
-            />
-          </div>
-          <article key={chapter.id} className="reader">
-            {text.data?.text ?? <Spinner />}
-          </article>
-        </>
-      )}
-    </Modal>
-  );
-}
 export function Center({
+  player,
   site,
   kind,
   title,
   open,
   notify,
 }: {
+  player: Player;
   site: string;
   kind: Kind;
   title: string;
   open: Open;
   notify: (s: string) => void;
 }) {
+  const [track, setTrack] = useState<string>();
   const [chosen, select] = useState(""),
     [adding, add] = useState(false),
     [busy, setBusy] = useState(false),
@@ -287,6 +209,10 @@ export function Center({
     motionFileId: v.motionFileId,
   }));
   async function play(v: Item) {
+    if (kind === "music") {
+      player.play(items.slice(items.indexOf(v)).map((t) => t.id));
+      return;
+    }
     if (
       kind === "books" &&
       ["epub", "md", "txt", "online"].includes(v.format?.toLowerCase() ?? "")
@@ -401,6 +327,32 @@ export function Center({
                   )}
                 </>
               )}
+              {kind === "books" && (
+                <button className="btn" onClick={() => show("sources")}>
+                  书源管理
+                </button>
+              )}
+              {kind === "music" && (
+                <>
+                  <IconButton
+                    icon={ListMusic}
+                    label="播放队列"
+                    onClick={async () => {
+                      await player.send("open");
+                      player.view("queue");
+                    }}
+                  />
+                  <button
+                    className="btn"
+                    onClick={() => {
+                      setTrack(undefined);
+                      show("lists");
+                    }}
+                  >
+                    歌单
+                  </button>
+                </>
+              )}
               {kind === "movies" && !personal && (
                 <button className="btn" onClick={() => show("organize")}>
                   <Settings2 size={16} />
@@ -410,6 +362,15 @@ export function Center({
             </>
           )}
         </div>
+      )}
+      {panel === "sources" && <Sources library={id} close={() => show("")} />}
+      {panel === "lists" && (
+        <Playlists
+          site={site}
+          player={player}
+          track={track}
+          close={() => show("")}
+        />
       )}
       {film && (
         <FilmDetails
@@ -516,6 +477,16 @@ export function Center({
                         </small>
                       </span>
                     </button>
+                    {kind === "music" && (
+                      <IconButton
+                        label={"添加到歌单 " + name}
+                        icon={ListPlus}
+                        onClick={() => {
+                          setTrack(v.id);
+                          show("lists");
+                        }}
+                      />
+                    )}
                     {kind === "movies" && (
                       <IconButton
                         icon={Ellipsis}

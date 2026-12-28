@@ -36,6 +36,8 @@ export function usePages<T>(path: string) {
   return {
     items: q.data?.pages.flatMap((p) => p.items) ?? [],
     refresh: q.refetch,
+    refreshNext: q.fetchNextPage,
+    error: q.error,
     ready: q.isSuccess,
     more: q.hasNextPage,
     footer: q.error ? (

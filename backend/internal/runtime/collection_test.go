@@ -93,3 +93,14 @@ func TestBooksAndSources(t *testing.T) {
 		t.Fatal(sources)
 	}
 }
+
+func TestWebSourceImport(t *testing.T) {
+	f := fixtureAt(t, t.TempDir())
+	f.call("POST", "/book-sources/import", `{"content":[],"replace":false}`, 422, nil)
+	f.run("/book-sources/import", `{"content":[{"name":"unsupported","baseUrl":"https://example.org","enabled":true,"rules":{}}],"replace":false}`)
+	var page struct{ Items []b.Source }
+	f.call("GET", "/book-sources", "", 200, &page)
+	if len(page.Items) != 1 || page.Items[0].Enabled || len(page.Items[0].Unsupported) == 0 {
+		t.Fatal(page)
+	}
+}

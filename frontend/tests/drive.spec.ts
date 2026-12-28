@@ -237,13 +237,56 @@ for (const [title, path] of [
     if (title === "图书中心") {
       await p.getByText("旅行笔记", { exact: true }).click();
       await expect(p.locator(".reader")).toContainText("山谷");
+      await button(p, "保存进度").click();
+      await expect(p.getByText("已保存进度")).toBeVisible();
+      await button(p, "书签").click();
+      await p.getByPlaceholder("备注（可选）").fill("沿途记录");
+      await button(p, "添加书签").click();
+      await expect(button(p, "沿途记录")).toBeVisible();
+      await p.keyboard.press("Escape");
+      await button(p, "书源管理").click();
+      await p
+        .locator("dialog input[type=file]")
+        .setInputFiles({
+          name: "demo.json",
+          mimeType: "application/json",
+          buffer: Buffer.from(
+            JSON.stringify([
+              {
+                name: "不完整示例",
+                baseUrl: "https://example.org",
+                enabled: true,
+                rules: {},
+              },
+            ]),
+          ),
+        });
+      await button(p, "导入书源").click();
+      await expect(p.getByText(/不支持的规则 ·/)).toBeVisible();
+      await p.keyboard.press("Escape");
+      await p.getByText("旅行笔记", { exact: true }).click();
     } else await first.click();
     if (title === "时光相册")
       await expect(p.locator(".preview img")).toBeVisible();
     if (title === "图书中心")
       await expect(p.locator(".reader,.pdf canvas").first()).toBeVisible();
-    if (title === "音乐中心")
+    if (title === "音乐中心") {
       await expect(p.locator(".audio-bar")).toBeVisible();
+      await button(p, "当前播放队列").click();
+      await button(p, "顺序播放").click();
+      await expect(button(p, "列表循环")).toBeVisible();
+      await p.keyboard.press("Escape");
+      await button(p, "歌词").click();
+      await expect(p.getByText("暂无歌词")).toBeVisible();
+      await p.keyboard.press("Escape");
+      await p.locator(".library-card>.icon").first().click();
+      await p.getByPlaceholder("歌单名称").fill("旅行");
+      await button(p, "新建歌单").click();
+      await expect(p.getByText("旅行 · 1")).toBeVisible();
+      await p.keyboard.press("Escape");
+      await p.setViewportSize({ width: 390, height: 844 });
+      await fits(p);
+    }
     if (title === "视界影院") {
       const video = p.locator("video");
       await expect
