@@ -1,0 +1,58 @@
+name: Device prerelease
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release.yml', 'packaging/release.txt']
+  workflow_dispatch:
+    inputs:
+      platform:
+        type: choice
+        options: [all, windows, macos, android, ios]
+        default: all
+      temporary_android_key:
+        type: boolean
+        default: false
+        description: Allow one-time signature if no Android key is configured
+permissions:
+  contents: read
+jobs:
+  plan:
+    if: >-
+        github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'device-release: '))
+    runs-on: ubuntu-latest
+    outputs:
+      platforms: ${{ steps.plan.outputs.platforms }}
+    steps:
+      - id: plan
+        env:
+          PLATFORM: ${{ inputs.platform || 'all' }}
+        run: |
+          python - <<'PY'
+          import os, json
+          targets = ["windows","android","ios","macos"]
+          p = os.environ["PLATFORM"]
+          assert p == "all" or p in targets
+          with open(os.environ["GITHUB_OUTPUT"],"a") as f:
+            print("platforms="+json.dumps(targets if p=="all" else [p]),file=f)
+          PY
+  package:
+    needs: plan
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(needs.plan.outputs.platforms) }}
+    uses: ./.github/workflows/device.yml
+    with:
+      platform: ${{ matrix.platform }}
+      apple_runner: ${{ matrix.platform == 'ios' && 'macos-26-intel' || 'macos-latest' }}
+      release_tag: v0.3.0-device.${{ github.run_number }}
+      export: true
+      temporary_android_key: >-
+        ${{ inputs.temporary_android_key || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'device-release: first four-platform test build')) }}
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}

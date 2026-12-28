@@ -1,5 +1,31 @@
 name: Device builds
 on:
+  workflow_call:
+    inputs:
+      platform:
+        required: true
+        type: string
+      apple_runner:
+        required: true
+        type: string
+      release_tag:
+        required: true
+        type: string
+      export:
+        required: true
+        type: boolean
+      temporary_android_key:
+        required: true
+        type: boolean
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        required: false
+      ANDROID_KEY_ALIAS:
+        required: false
+      ANDROID_KEY_PASSWORD:
+        required: false
   workflow_dispatch:
     inputs:
       platform:
@@ -21,7 +47,7 @@ on:
         description: Allow one-time Android signing if no persistent key exists (no upgrade support)
         default: false
   push:
-    paths: ['packaging/mobile_check.py', '.github/workflows/device.yml']
+    paths: ['packaging/mobile_check.py']
 permissions:
   contents: read
 jobs:
@@ -38,7 +64,7 @@ jobs:
           python - <<'PY'
           import os,json
           apple = os.environ["APPLE_RUNNER"]
-          if apple not in ("macos-15","macos-latest"):
+          if apple not in ("macos-15","macos-latest","macos-26-intel","macos-15-intel"):
             raise SystemExit("unsupported Apple build image")
           targets = [
             dict(name="ios",os=apple,host="ios",target="aarch64-apple-ios"),
@@ -134,10 +160,10 @@ jobs:
           python ../native/check_desktop.py
 
       - name: Export device build
-        if: github.event_name == 'workflow_dispatch' && inputs.export
+        if: inputs.export
         run: python packaging/export.py ${{ matrix.name }}
       - name: Sign and verify Android APK
-        if: github.event_name == 'workflow_dispatch' && inputs.export && matrix.name == 'android'
+        if: inputs.export && matrix.name == 'android'
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -146,10 +172,10 @@ jobs:
           TEMPORARY_KEY: ${{ inputs.temporary_android_key }}
         run: python packaging/sign_android.py
       - name: Record source commit and checksum
-        if: github.event_name == 'workflow_dispatch' && inputs.export
+        if: inputs.export
         run: python packaging/export.py checksums
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch' && inputs.export
+        if: inputs.export
         with:
           name: OpenListDrive-${{ matrix.name }}-${{ github.run_number }}-${{ github.run_attempt }}
           if-no-files-found: error
@@ -161,3 +187,46 @@ jobs:
             device-output/*.apk
             device-output/*.ipa
             device-output/*.txt
+
+  publish:
+    needs: build
+    if: inputs.export && inputs.release_tag != '' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: OpenListDrive-${{ inputs.platform }}-${{ github.run_number }}-${{ github.run_attempt }}
+          path: device
+      - name: Publish only the verified installer and its checksum
+        working-directory: device
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.release_tag }}
+          PLATFORM: ${{ inputs.platform }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v0\.3\.0-device\.[0-9]+$ ]]
+          [[ "$(cat SOURCE.txt)" == "$GITHUB_SHA" ]]
+          sha256sum -c SHA256SUMS.txt
+          shopt -s nullglob
+          files=(OpenListDrive-*.exe OpenListDrive-*.dmg OpenListDrive-*.apk OpenListDrive-*.ipa)
+          [[ ${#files[@]} -eq 1 ]]
+          mv SHA256SUMS.txt "SHA256SUMS-$PLATFORM.txt"
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          四端实机测试版。各端校验通过后独立上传，以附件列表为准。请先备份数据。
+
+          - Windows x64 使用 EXE，未做发行签名。
+          - macOS Apple Silicon 使用 DMG，应用为本地签名，未经公证。
+          - Android ARM64 使用 APK。文件名带 temporary 表示一次性签名，后续不能覆盖安装，卸载会清除本地数据。
+          - iPhone 和 iPad 使用未签名 IPA，需要自行签名安装。LiveContainer 仍待实机验证。
+
+          每个安装文件附对应的 SHA-256 校验值。自动化检查不代表真机验收。
+          NOTES
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --prerelease --target "$GITHUB_SHA" --title "OpenList Drive · $TAG" --notes-file "$RUNNER_TEMP/notes.md" || gh release view "$TAG" >/dev/null
+          fi
+          [[ "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" == "$GITHUB_SHA" ]]
+          gh release upload "$TAG" "${files[0]}" "SHA256SUMS-$PLATFORM.txt" --clobber
