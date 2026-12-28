@@ -1,3 +1,4 @@
+import { Mounts } from "./Mounts";
 import { Activity } from "lucide-react";
 
 import { CloudDownload, HardDrive } from "lucide-react";
@@ -194,6 +195,7 @@ function Drive({
       <span>{label}</span>
     </button>
   );
+  const hasKernel = sites.data?.some((s) => s.id === "local" && s.authenticated) || site.id === "local";
   const manage = management.find((v) => v[0] === place.view);
   const selected = centers.find((v) => v[0] === place.view);
   const parts = place.path.split("/").filter(Boolean);
@@ -231,6 +233,12 @@ function Drive({
           <p className="label">媒体中心</p>
           {centers.map(nav)}
           <p className="label">管理</p>
+          {hasKernel && (
+            <button className="nav-item" title="OpenList 后台管理" aria-label="OpenList 后台管理" onClick={() => layer("openlist")}>
+              <Server size={19} />
+              <span>OpenList 后台管理</span>
+            </button>
+          )}
           {management.map(nav)}
         </nav>
         <div className="side-bottom">
@@ -451,8 +459,10 @@ function Drive({
           close={close}
         />
       )}
+      {dialog === "openlist" && <Mounts close={close} />}
       {dialog === "manage" && (
         <Modal label="管理" close={close}>
+          {hasKernel && <Action icon={Server} onClick={() => layer("openlist")}>OpenList 后台管理</Action>}
           {management.map(([id, title, Icon]) => (
             <Action key={id} icon={Icon} onClick={() => navigate({ view: id })}>
               {title}

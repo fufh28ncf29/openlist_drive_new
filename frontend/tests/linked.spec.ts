@@ -1,3 +1,4 @@
+import CryptoJS from "crypto-js";
 import { test, expect } from "@playwright/test";
 
 test("embedded OpenList, private folder and WebDAV management", async ({
@@ -33,4 +34,57 @@ test("embedded OpenList, private folder and WebDAV management", async ({
   await expect(p.getByText("已移除挂载")).toBeVisible();
   await expect(p.getByText("/临时测试", { exact: true })).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+test("OpenList official JSON preview, encrypted files, restore and conflict handling", async ({ page }) => {
+  const button = (name: string) => page.getByRole("button", {name, exact: true});
+  const writes: string[] = [];
+  page.on("request", r => {
+    if (r.url().endsWith("/sites/local/restore") && r.method() === "POST")
+      writes.push(r.postData() || "");
+  });
+  const row = {
+    id: 83, driver: "WebDav", mount_path: "/备份测试", disabled: false,
+    addition: JSON.stringify({address:"https://127.0.0.1:1", username:"example", password:"fixture-only", root_folder_path:"/Photos"}),
+  };
+  const choose = (json: unknown) => page.getByLabel("备份文件").setInputFiles({
+    name:"openlist_backup.json", mimeType:"application/json", buffer: Buffer.from(JSON.stringify(json)),
+  });
+  await page.goto("/");
+  await button("OpenList 后台管理").click();
+  await button("导入备份").click();
+  await choose({ encrypted:"", settings:[{value:"server-token"}], storages:[
+    row, {...row, driver:"Local", mount_path:"/本机文件"}, {...row, driver:"unavailable", mount_path:"/不支持"},
+    {...row, mount_path:"/另一挂载"}, row,
+  ] });
+  await button("预览备份").click();
+  await expect(page.getByText(/路径重复/)).toBeVisible();
+  await expect(page.getByText(/不支持此驱动/)).toBeVisible();
+  await expect(page.locator("dialog")).not.toContainText("fixture-only");
+  await page.getByLabel("选择 /另一挂载").uncheck();
+  expect(writes).toHaveLength(0);
+  await button("确认导入 1 项").click();
+  await expect(page.getByRole("status").filter({hasText:"已加载 1"})).toBeVisible();
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).not.toContain("server-token");
+  expect(JSON.parse(JSON.parse(writes[0]).addition).root_folder_path).toBe("/Photos");
+  await button("返回存储列表").click();
+  await expect(page.getByText("/备份测试", {exact:true})).toBeVisible();
+  await button("停用").click();
+  await button("启用").click();
+  await button("停用").waitFor();
+  await button("导入备份").click();
+  const encrypt = (v: unknown) => Buffer.from(CryptoJS.AES.encrypt(JSON.stringify(v), "demo-key").toString()).toString("base64");
+  await choose({encrypted:encrypt("encrypted"), storages:[Object.fromEntries(Object.entries(row).map(([k,v]) => [k,encrypt(v)]))]});
+  await page.getByLabel(/备份密码/).fill("wrong");
+  await button("预览备份").click();
+  await expect(page.getByRole("alert")).toContainText("密码错误");
+  await page.getByLabel(/备份密码/).fill("demo-key");
+  await button("预览备份").click();
+  await expect(page.getByText(/路径重复/)).toBeVisible();
+  await expect(button("确认导入 0 项")).toBeDisabled();
+  await button("返回存储列表").click();
+  await button("移除挂载").click();
+  await button("确认移除").click();
+  await expect(page.getByText("/备份测试", {exact:true})).toHaveCount(0);
 });

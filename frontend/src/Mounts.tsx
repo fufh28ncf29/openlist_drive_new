@@ -1,3 +1,4 @@
+import { Restore } from "./Restore";
 import { useState } from "react";
 import { write } from "./api";
 import { Empty, Modal } from "./ui";
@@ -16,6 +17,8 @@ type Mount = {
   driver: string;
   mountPath: string;
   managed: boolean;
+  imported: boolean;
+  enabled: boolean;
   options: { username?: string; address?: string };
   status: string;
 };
@@ -26,7 +29,8 @@ export function Mounts({ close }: { close: () => void }) {
   const drivers = useResource<{ name: string; writable: boolean }[]>(
     "/sites/local/drivers",
   );
-  const [mode, set] = useState<"browse" | "save" | "remove">("browse");
+  const [mode, set] = useState<"browse" | "save" | "remove" | "restore">("browse");
+  const [importing, setImporting] = useState(false);
   const [selected, select] = useState<Mount>();
   const w = useWork();
   function done() {
@@ -58,10 +62,16 @@ export function Mounts({ close }: { close: () => void }) {
     );
   }
   return (
-    <Modal label="本机存储" close={close}>
-      {mode === "browse" ? (
+    <Modal label="OpenList 后台管理" close={() => { if (!w.busy && !importing) close(); }}>
+      {mode === "restore" ? (
+        <Restore back={done} busy={importing} setBusy={setImporting} />
+      ) : mode === "browse" ? (
         <>
-          <p className="muted">
+          <div className="work-row">
+            <strong>本机存储</strong>
+            <button className="btn primary" disabled={w.busy} onClick={() => set("restore")}>导入备份</button>
+          </div>
+          <p className="muted break-all">
             已加载驱动 ·{" "}
             {drivers.data?.map((d) => d.name).join("、") || "读取中"}
           </p>
@@ -82,19 +92,28 @@ export function Mounts({ close }: { close: () => void }) {
                 </div>
                 {m.managed && (
                   <>
-                    <small className="break-all">{m.options.address}</small>
+                    {m.options.address && <small className="break-all">{m.options.address}</small>}
                     <div className="work-actions">
-                      <button
+                      <button className="btn" disabled={w.busy} onClick={() => w.run(async () => {
+                        try {
+                          await write(root + "/" + m.id, {enabled: !m.enabled}, "PUT", m.rev);
+                        } finally { done(); }
+                      }, m.enabled ? "挂载已停用" : "挂载已启用")}>
+                        {m.enabled ? "停用" : "启用"}
+                      </button>
+                      {!m.imported && m.enabled && <button
                         className="btn"
+                        disabled={w.busy}
                         onClick={() => {
                           select(m);
                           set("save");
                         }}
                       >
                         更新密码
-                      </button>
+                      </button>}
                       <button
                         className="btn danger"
+                        disabled={w.busy}
                         onClick={() => {
                           select(m);
                           set("remove");
@@ -203,7 +222,7 @@ export function Mounts({ close }: { close: () => void }) {
           )}
         </>
       )}
-      {w.status}
+      {mode !== "restore" && w.status}
     </Modal>
   );
 }
