@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+/device-output/
+/pinned-core/
+/pinned-lib/
+*.keystore
+*.jks
+*.p12
+*.mobileprovision

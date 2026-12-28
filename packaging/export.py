@@ -8,6 +8,7 @@ import plistlib
 import shutil
 import subprocess
 import sys
+import tempfile
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -63,6 +64,16 @@ def build_number():
     return n
 
 
+def validate_android_lib(library):
+    # Check each ELF LOAD segment, independently of ZIP entry alignment.
+    header = subprocess.check_output(["readelf","-h","-lW",library],
+        env=dict(os.environ,LC_ALL="C"),text=True)
+    pages = [int(line.split()[-1],16) for line in header.splitlines()
+             if line.lstrip().startswith("LOAD ")]
+    if "AArch64" not in header or not pages or min(pages)<16384:
+        raise ValueError(f"invalid ARM64 or 16 KiB alignment: {library.name}")
+
+
 def android():
     project = TAURI / "gen/android"
     # Use the exact libraries compiled and checked in mobile_check.py.
@@ -74,7 +85,8 @@ def android():
     unsigned = single(project / "app/build/outputs/apk", "**/*release-unsigned.apk")
     with ZipFile(unsigned) as archive:
         for lib in ("libdrive.so","libdrive_shell.so"):
-            archive.getinfo("lib/arm64-v8a/"+lib)
+            with tempfile.TemporaryDirectory() as tmp:
+                validate_android_lib(Path(archive.extract("lib/arm64-v8a/"+lib,tmp)))
         if archive.testzip() is not None:
             raise ValueError("invalid APK")
     shutil.copyfile(unsigned, Path(os.environ["RUNNER_TEMP"]) / "drive-unsigned.apk")
@@ -86,6 +98,7 @@ def desktop(target):
     if mac:
         app = single(RELEASE / "bundle/macos","*.app")
         side = app / "Contents/MacOS/drive-sidecar"
+        run("lipo","-verify_arch","arm64",side)
         run("codesign","--force","--sign","-",side)
         run("codesign","--force","--sign","-",app)
         run("codesign","--verify","--deep","--strict",app)
@@ -100,10 +113,11 @@ def desktop(target):
         run("hdiutil","verify",dmg)
     else:
         exe = single(RELEASE / "bundle/nsis","*.exe")
-        inventory = subprocess.check_output(["7z","l",exe],text=True,errors="replace").lower()
-        for name in ("drive-sidecar.exe","openlist-drive.exe"):
-            if name not in inventory:
-                raise ValueError("missing installer component: "+name)
+        with tempfile.TemporaryDirectory() as temp:
+            # Run the exact payload extracted from the installer in isolation.
+            run("7z","x","-y","-o"+temp,exe)
+            app = single(Path(temp), "**/openlist-drive.exe")
+            run(sys.executable,ROOT/"native/check_desktop.py",app)
         shutil.copy2(exe,OUT/"OpenListDrive-Windows-x64-setup.exe")
 
 

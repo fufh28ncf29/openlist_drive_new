@@ -50,6 +50,15 @@ class Validation(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     export.build_number()
 
+    def test_android_page_compatibility(self):
+        with patch.object(export.subprocess,"check_output") as probe:
+            probe.return_value = "Machine: AArch64\n  LOAD x R 0x4000\n  LOAD x RW 0x10000"
+            export.validate_android_lib(Path("library.so"))
+            for broken in ("Machine: ARM\n LOAD x R 0x4000","AArch64","AArch64\n LOAD x R 0x4000\n LOAD x RW 0x1000"):
+                probe.return_value = broken
+                with self.assertRaises(ValueError):
+                    export.validate_android_lib(Path("library.so"))
+
     def test_checksums_and_duplicate_rejection(self):
         with TemporaryDirectory() as tmp, patch.object(export,"OUT",Path(tmp)), patch.dict(os.environ,GITHUB_SHA="abc"):
             with self.assertRaises(ValueError):

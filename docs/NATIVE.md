@@ -1,4 +1,4 @@
-# 阶段 4 原生工程
+# 原生工程与实机测试
 
 Windows、macOS、iOS 和 Android 共用 frontend 的 React 页面与 backend 的 Go 接口。桌面由父进程持有 Sidecar 输入管道，移动端在进程内调用同一服务。原生工程只做启动、生命周期、密钥和媒体桥接。
 
@@ -20,6 +20,24 @@ Windows、macOS、iOS 和 Android 共用 frontend 的 React 页面与 backend �
 - 内嵌内核目前注册 Local、WebDav、Crypt。首次启动空库时创建“本机文件”，仅指向本应用的 OpenList/Files。用于同步的 workspace 与此目录分离。服务与诊断中的“本机存储”可添加 HTTPS WebDAV、替换密码或移除本应用创建的 WebDAV 挂载。
 - 浏览器测试在 frontend 运行 `npm test`。设置 DRIVE_REAL_HOST=1、DRIVE_SIDECAR 为已链接的桌面进程绝对路径后，会切换到真实内核测试，使用临时配置与本机占位地址。媒体测试可另指定 DRIVE_FFMPEG、DRIVE_FFPROBE。
 
+## 实机测试包
+
+在 [Device builds](https://github.com/fufh28ncf29/openlist_drive_new/actions/workflows/device.yml) 选择 Run workflow，选择 main 和目标平台。默认 all。只有勾选 `export` 才会生成安装包。普通推送只运行相应的验证任务。每个平台的 Actions 附件保留 14 天，包含安装文件、`SOURCE.txt` 和 `SHA256SUMS.txt`，不发 Release。
+
+| 平台 | 测试产物 | 安装前提 |
+| --- | --- | --- |
+| Windows x64 | NSIS 安装程序 EXE | 无发行签名，程序依赖 WebView2 |
+| macOS Apple Silicon | DMG | 应用与 Sidecar 使用本地临时签名，未经公证，系统可能阻止首次打开 |
+| Android ARM64 | 已签名 APK | 需要配置下述密钥或明确允许一次性签名 |
+| iOS / iPadOS ARM64 | 未签名 IPA | 需通过兼容的侧载或容器工具完成签名与安装，未验证 LiveContainer 运行 |
+
+Android 持续覆盖安装须保持应用 ID 和签名一致。仓库 Actions Secrets 使用 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`，私钥密码不同时另配 `ANDROID_KEY_PASSWORD`。版本号取 1000000 加工作流运行编号，更新时重新发起运行。Gradle 不接收签名密码。签名步骤临时还原密钥，附件仅上传安装文件及校验信息。
+
+没有长期签名时默认拒绝输出 APK。仅在所有签名配置均为空且明确勾选 `temporary_android_key` 时生成一次性密钥，文件名带 temporary。该密钥不保留，后续版本不能覆盖安装，卸载可能丢失本地数据。部分配置缺失会直接报错。
+
 ## 验证边界
 
-.github/workflows/native.yml 在目标系统编译 Go，检查桌面重启与 Rust 测试，生成移动工程并链接 Rust 库。不会签名、制作安装包或发布。还需真机验证系统权限、后台恢复、长时拖动、硬件解码、Keychain 和 Keystore 的跨重启读取，以及 LiveContainer 容器迁移。
+- `native.yml` 检查真实内核、桌面进程重启与 Rust 测试，并用 `native/check_desktop.py` 在临时配置启动正式版 WebView。仅当“本机文件”实际渲染并回传标记后通过。移动端检查 Go、Rust 和对应系统依赖。
+- `device.yml` 在移动端用生产前端资源编译。Android 检查 Kotlin、Java 和 ARM64 原生库合并。iOS 检查 Xcode 工程并链接应用入口。本地生成工程后，在已设置相同环境变量的情况下运行 `python packaging/mobile_check.py android` 或 `python packaging/mobile_check.py ios`。iOS 重新生成工程后需要重新执行该步骤以补齐链接参数。
+- 导出时额外检查 Windows 安装程序解压后的应用启动、macOS 已签名应用启动、磁盘映像完整性、Android 签名、16 KiB 内存页和 ZIP 对齐、iOS 包标识与回环访问配置。执行 `python -m unittest discover -s packaging` 可独立检查导出约束。
+- 真机验收先检查冷启动能否看到“本机文件”，再验证前后台切换、结束后重启、凭据读取、真实 WebDAV、长视频连续拖动、硬件解码和 LiveContainer 容器迁移。不要将编译通过视为真机已通过。
