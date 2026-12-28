@@ -32,9 +32,10 @@ type Bootstrap struct {
 }
 
 type config struct {
-	RootPaths map[string]string `json:"rootPaths"`
-	Origins   []string          `json:"origins"`
-	Roots     []httpapi.Root    `json:"roots"`
+	PrivateWorkspace bool              `json:"privateWorkspace"`
+	RootPaths        map[string]string `json:"rootPaths"`
+	Origins          []string          `json:"origins"`
+	Roots            []httpapi.Root    `json:"roots"`
 }
 
 func load(dir string) (config, error) {
@@ -55,6 +56,26 @@ func load(dir string) (config, error) {
 			!slices.Contains([]string{"http", "https", "tauri", "app"}, u.Scheme) {
 			return c, errors.New("invalid origin")
 		}
+	}
+	// Resolve relative to the current app sandbox on every launch. Never
+	// expose the profile, SQLite files or adjacent host directories.
+	if c.PrivateWorkspace {
+		const id = "app-workspace"
+		folder := filepath.Join(dir, "workspace")
+		if e := os.Mkdir(folder, 0700); e != nil && !os.IsExist(e) {
+			return c, e
+		}
+		if fi, e := os.Lstat(folder); e != nil || !fi.IsDir() || fi.Mode()&os.ModeSymlink != 0 {
+			return c, errors.New("invalid workspace directory")
+		}
+		if c.RootPaths == nil {
+			c.RootPaths = make(map[string]string)
+		}
+		if _, ok := c.RootPaths[id]; ok {
+			return c, errors.New("reserved workspace id")
+		}
+		c.RootPaths[id] = folder
+		c.Roots = append(c.Roots, httpapi.Root{ID: id, Label: "应用文件夹", Writable: true})
 	}
 	seen := map[string]bool{}
 	for _, v := range c.Roots {

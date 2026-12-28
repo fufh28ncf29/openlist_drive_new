@@ -245,22 +245,20 @@ for (const [title, path] of [
       await expect(button(p, "沿途记录")).toBeVisible();
       await p.keyboard.press("Escape");
       await button(p, "书源管理").click();
-      await p
-        .locator("dialog input[type=file]")
-        .setInputFiles({
-          name: "demo.json",
-          mimeType: "application/json",
-          buffer: Buffer.from(
-            JSON.stringify([
-              {
-                name: "不完整示例",
-                baseUrl: "https://example.org",
-                enabled: true,
-                rules: {},
-              },
-            ]),
-          ),
-        });
+      await p.locator("dialog input[type=file]").setInputFiles({
+        name: "demo.json",
+        mimeType: "application/json",
+        buffer: Buffer.from(
+          JSON.stringify([
+            {
+              name: "不完整示例",
+              baseUrl: "https://example.org",
+              enabled: true,
+              rules: {},
+            },
+          ]),
+        ),
+      });
       await button(p, "导入书源").click();
       await expect(p.getByText(/不支持的规则 ·/)).toBeVisible();
       await p.keyboard.press("Escape");
@@ -339,4 +337,31 @@ test("favorite, copy into directory, open and remove favorite", async ({
   await p.getByText(/复制到这里/).click();
   await entry(p, name).click();
   await expect(p.locator(".preview img")).toBeVisible();
+});
+
+test("manual sync dry run, conflict list and metadata settings", async ({
+  page: p,
+}) => {
+  await button(p, "同步中心").click();
+  await button(p, "新建同步").click();
+  await p.getByLabel("规则名称").fill("验收");
+  await p.getByLabel("站点目录").fill("/文档资料");
+  await button(p, "保存规则").click();
+  await button(p, "预演").click();
+  await expect(p.getByRole("dialog")).toContainText("行程.pdf");
+  await p.keyboard.press("Escape");
+  await button(p, "冲突").click();
+  await expect(p.getByText("暂无冲突")).toBeVisible();
+  await p.keyboard.press("Escape");
+  await button(p, "跨设备数据").click();
+  await expect(p.getByLabel("设备编号")).toBeVisible();
+  await p.keyboard.press("Escape");
+  await button(p, "新建传输").click();
+  await p.getByLabel("本地文件相对路径").fill("local.txt");
+  await p.getByLabel("站点文件完整路径").fill("/文档资料/旅行笔记.txt");
+  await button(p, "提交传输").click();
+  await button(p, "传输任务").click();
+  await expect(
+    p.locator(".task").filter({ hasText: "传输文件" }).first(),
+  ).toContainText("已完成");
 });

@@ -160,6 +160,15 @@ export async function upstream() {
     if (req.headers.authorization !== token) return res.writeHead(401).end();
     const p = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
     const send = (data) => res.end(JSON.stringify({ code: 200, data }));
+    if (p === "/api/fs/add_offline_download")
+      return send({ tasks: [{ id: "demo-task" }] });
+    if (p === "/api/task/offline_download/info")
+      return send({
+        id: "demo-task",
+        state: 2,
+        progress: 100,
+        total_bytes: 120,
+      });
     if (p === "/api/me") return send({ id: 1, username: "demo" });
     if (p.startsWith("/p/")) {
       const b = files.get(p.slice(2));

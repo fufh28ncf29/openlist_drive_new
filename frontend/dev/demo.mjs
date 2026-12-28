@@ -12,7 +12,7 @@ const origin = "http://127.0.0.1:1430",
   profile = await mkdtemp(join(tmpdir(), "drive-ui-"));
 await writeFile(
   join(profile, "runtime.json"),
-  JSON.stringify({ origins: [origin] }),
+  JSON.stringify({ origins: [origin], privateWorkspace: true }),
 );
 const bin =
   process.env.DRIVE_SIDECAR ||

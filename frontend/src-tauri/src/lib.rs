@@ -35,7 +35,7 @@ pub fn run() {
                 };
                 std::fs::write(
                     path,
-                    serde_json::to_vec(&serde_json::json!({"origins":origins}))?,
+                    serde_json::to_vec(&serde_json::json!({"origins":origins,"privateWorkspace":true}))?,
                 )?;
             }
             let (info, handle) = host::start(&dir)?;

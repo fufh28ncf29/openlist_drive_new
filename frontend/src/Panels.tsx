@@ -1,3 +1,4 @@
+import { Results } from "./Sync";
 import { useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import {
@@ -341,6 +342,14 @@ export function Preferences({
   );
 }
 const kinds: Record<string, string> = {
+  "sync.folder": "文件夹同步",
+  "sync.metadata": "跨设备同步",
+  "source.import": "导入书源",
+  "cinema.apply": "影片整理",
+  "cinema.plan": "重命名预览",
+  "download.submit": "离线下载",
+  "download.action": "下载控制",
+  "nas.container": "容器操作",
   "files.rename": "重命名",
   "files.move": "移动文件",
   "files.copy": "复制文件",
@@ -371,6 +380,7 @@ const labels: Record<string, string> = {
   retry: "重试",
 };
 export function Tasks({ notify }: { notify: (s: string) => void }) {
+  const [results, detail] = useState("");
   const q = useInfiniteQuery({
     queryKey: ["jobs"],
     initialPageParam: "",
@@ -383,6 +393,7 @@ export function Tasks({ notify }: { notify: (s: string) => void }) {
     <div className="browser">
       <div className="page-title">
         <h1>传输任务</h1>
+        {results && <Results id={results} close={() => detail("")} />}
         <button className="btn" onClick={() => q.refetch()}>
           <RefreshCw size={16} />
           刷新
@@ -427,7 +438,10 @@ export function Tasks({ notify }: { notify: (s: string) => void }) {
                   {labels[action] ?? action}
                 </button>
               ))}
-              {j.artifact && j.kind === "diagnostics.export" && (
+              <button className="btn" onClick={() => detail(j.id)}>
+                明细
+              </button>
+              {j.artifact && (
                 <button
                   className="btn"
                   onClick={() =>

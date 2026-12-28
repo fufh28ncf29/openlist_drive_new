@@ -1,3 +1,5 @@
+import { Sync } from "./Sync";
+import { FolderSync } from "lucide-react";
 import { usePlayer, QueueBar } from "./Music";
 import { createRoot } from "react-dom/client";
 import { useEffect, useRef, useState } from "react";
@@ -43,6 +45,7 @@ import logo from "../logo.svg";
 import "./styles.css";
 import "./layers.css";
 import "./workspace.css";
+const management = [["sync", "同步中心", FolderSync]] as const;
 const navs = [
   ["files", "全部文件", Files],
   ["favorites", "我的收藏", Star],
@@ -158,7 +161,9 @@ function Drive({
   });
   const close = () => layer("");
   const nav = ([id, label, Icon]:
-    (typeof navs)[number] | (typeof centers)[number]) => (
+    | (typeof navs)[number]
+    | (typeof centers)[number]
+    | (typeof management)[number]) => (
     <button
       key={id}
       className={"nav-item " + id}
@@ -171,6 +176,7 @@ function Drive({
       <span>{label}</span>
     </button>
   );
+  const manage = management.find((v) => v[0] === place.view);
   const selected = centers.find((v) => v[0] === place.view);
   const parts = place.path.split("/").filter(Boolean);
   return (
@@ -206,6 +212,8 @@ function Drive({
           {navs.map(nav)}
           <p className="label">媒体中心</p>
           {centers.map(nav)}
+          <p className="label">管理</p>
+          {management.map(nav)}
         </nav>
         <div className="side-bottom">
           <button
@@ -277,7 +285,8 @@ function Drive({
                     ? "搜索"
                     : place.view === "files"
                       ? "根目录"
-                      : (selected?.[1] ??
+                      : (manage?.[1] ??
+                        selected?.[1] ??
                         (place.view === "tasks" ? "传输任务" : "我的收藏"))}
                 </strong>
               </>
@@ -325,7 +334,9 @@ function Drive({
             onClick={() => layer("settings")}
           />
         </header>
-        {place.view === "tasks" ? (
+        {place.view === "sync" ? (
+          <Sync site={site.id} notify={notify} />
+        ) : place.view === "tasks" ? (
           <Tasks notify={notify} />
         ) : selected ? (
           <Center
@@ -380,9 +391,9 @@ function Drive({
               媒体
             </button>
             {nav(navs[2])}
-            <button className="nav-item" onClick={() => layer("settings")}>
+            <button className="nav-item" onClick={() => layer("manage")}>
               <Settings size={19} />
-              设置
+              管理
             </button>
           </nav>
         </div>
@@ -403,6 +414,18 @@ function Drive({
           }}
           close={close}
         />
+      )}
+      {dialog === "manage" && (
+        <Modal label="管理" close={close}>
+          {management.map(([id, title, Icon]) => (
+            <Action key={id} icon={Icon} onClick={() => navigate({ view: id })}>
+              {title}
+            </Action>
+          ))}
+          <Action icon={Settings} onClick={() => layer("settings")}>
+            设置
+          </Action>
+        </Modal>
       )}
       {dialog === "centers" && (
         <Modal label="媒体中心" close={close}>
