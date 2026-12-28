@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createCanvas, PDFDocument } from "@napi-rs/canvas";
 import { createServer } from "node:http";
 import { spawnSync } from "node:child_process";
@@ -137,12 +140,18 @@ function seed() {
     ["音乐收藏/静音测试.wav", ["anullsrc", "-f", "wav"]],
   ]) {
     const [input, ...args] = params;
-    const out = spawnSync(
-      "ffmpeg",
-      ["-v", "error", "-f", "lavfi", "-i", input, "-t", "9", ...args, "pipe:1"],
-      { maxBuffer: 10 << 20 },
-    );
-    if (out.status === 0) files.set("/" + key, out.stdout);
+    const dir = mkdtempSync(join(tmpdir(), "drive-sample-"));
+    const file = join(dir, "sample");
+    try {
+      const out = spawnSync(
+        "ffmpeg",
+        ["-v", "error", "-f", "lavfi", "-i", input, "-t", "9", ...args, file],
+        { maxBuffer: 10 << 20 },
+      );
+      if (out.status === 0) files.set("/" + key, readFileSync(file));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   }
   return files;
 }

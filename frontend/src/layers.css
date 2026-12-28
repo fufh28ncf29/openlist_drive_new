@@ -759,3 +759,71 @@ select {
     scroll-behavior: auto !important;
   }
 }
+.movie-player {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  color: #fff;
+  background: #06070a;
+}
+.movie-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.movie-tools {
+  display: flex;
+  gap: clamp(2px, 1vw, 12px);
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  padding: 6px 2px;
+  background: #10131b;
+}
+.movie-tools button,
+.movie-tools select,
+.movie-hint button {
+  background: #272c38;
+  border-radius: 14px;
+  min-height: 44px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: #fff;
+  font-size: 14px;
+}
+.movie-tools select {
+  border: 0;
+  color-scheme: dark;
+}
+.movie-tools .icon {
+  width: 44px;
+  height: 44px;
+}
+.movie-hint {
+  position: relative;
+  max-width: min(400px, calc(100% - 80px));
+  max-height: calc(100% - 48px);
+  overflow: auto;
+  margin: auto;
+  top: 45%;
+  transform: translateY(-50%);
+  font-size: 14px;
+  text-align: center;
+  line-height: 1.6;
+  padding: 14px;
+  border: 1px solid #ffffff24;
+  border-radius: 18px;
+  background: #161c29f5;
+}
+.movie-hint button {
+  margin: 6px 3px 0;
+  background: #394457;
+}
+.movie-hint button:hover,
+.movie-tools button:hover {
+  background: #46546c;
+}

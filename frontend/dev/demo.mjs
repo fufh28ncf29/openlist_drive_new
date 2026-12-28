@@ -74,13 +74,18 @@ const vite = await createServer({
             req.headers["x-drive-demo"] === "1"
           )
             return res.end(JSON.stringify(boot));
-          const match = /^\/__drive\/media\/([a-f0-9]{64})$/.exec(req.url);
+          const match = /^\/__drive\/media\/(compat-)?([a-f0-9]{64})$/.exec(
+            req.url,
+          );
           if (!match || req.method !== "GET") return res.writeHead(404).end();
           try {
             const headers = { authorization };
             if (req.headers.range) headers.range = req.headers.range;
             const r = await fetch(
-              boot.baseUrl + "/files/" + match[1] + "/content",
+              boot.baseUrl +
+                (match[1]
+                  ? "/artifacts/" + match[2]
+                  : "/files/" + match[2] + "/content"),
               { headers },
             );
             for (const k of [

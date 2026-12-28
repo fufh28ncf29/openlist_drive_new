@@ -413,3 +413,57 @@ test("system health, resource CAS, logs, sites and audit", async ({
     await p.keyboard.press("Escape");
   }
 });
+
+test("seek, resume after reopen, and stream an optional compatibility copy", async ({
+  page: p,
+}) => {
+  await p.setViewportSize({ width: 390, height: 844 });
+  await entry(p, "旅行影像").click();
+  const movie = entry(p, "沿途.webm");
+  await movie.click();
+  const video = p.locator("video");
+  await expect
+    .poll(() => video.evaluate((v) => (v as HTMLVideoElement).readyState))
+    .toBeGreaterThan(1);
+  await p.getByLabel("播放速度").selectOption("1.5");
+  await expect(video).toHaveJSProperty("playbackRate", 1.5);
+  const saved = p.waitForResponse(
+    (r) =>
+      r.request().method() === "PUT" &&
+      r.url().endsWith("/progress") &&
+      r.status() === 200 &&
+      JSON.parse(r.request().postData()!).positionMs === 4000,
+  );
+  await video.evaluate((v) => {
+    const m = v as HTMLVideoElement;
+    m.pause();
+    m.currentTime = 4;
+  });
+  await saved;
+  await fits(p);
+  await button(p, "关闭预览").click();
+  await movie.click();
+  await expect
+    .poll(() => video.evaluate((v) => (v as HTMLVideoElement).currentTime))
+    .toBeGreaterThanOrEqual(3.9);
+  if (process.env.DRIVE_FFMPEG) {
+    await button(p, "兼容播放").click();
+    const copy = p.waitForResponse((r) =>
+      r.url().includes("/__drive/media/compat-"),
+    );
+    await button(p, "生成兼容副本").click();
+    const result = await copy;
+    expect(result.headers()["content-type"]).toBe("video/mp4");
+    expect([200, 206]).toContain(result.status());
+    if (
+      await video.evaluate((v) =>
+        (v as HTMLVideoElement).canPlayType('video/mp4; codecs="avc1.42E01E"'),
+      )
+    )
+      await expect
+        .poll(() => video.evaluate((v) => (v as HTMLVideoElement).readyState))
+        .toBeGreaterThan(1);
+    await button(p, "切回原片").click();
+    await expect(video).toHaveAttribute("src", /\/media\/[a-f0-9]{64}$/);
+  }
+});

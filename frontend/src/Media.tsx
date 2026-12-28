@@ -1,3 +1,4 @@
+import { Video } from "./Video";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -320,13 +321,11 @@ function Slide({ file, next }: { file: Picture; next: (n: number) => void }) {
     return <p role="alert">{error || message(data.error)}</p>;
   if (kind === "video" || live)
     return (
-      <video
-        controls
-        autoPlay
-        playsInline
-        src={mediaURL(live ? file.motionFileId! : id)}
-        onEnded={() => setLive(false)}
-        onError={() => setError("当前引擎不支持此格式，或站点不支持分段读取。")}
+      <Video
+        id={live ? file.motionFileId! : id}
+        size={file.size}
+        live={live}
+        stop={() => setLive(false)}
       />
     );
   if (!readable)
@@ -447,7 +446,12 @@ export function Preview({
   };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLVideoElement) return;
+      if (
+        e.target instanceof HTMLVideoElement ||
+        e.target instanceof HTMLSelectElement ||
+        document.querySelector(".movie-player")
+      )
+        return;
       if (e.key === "ArrowLeft") next(-1);
       if (e.key === "ArrowRight") next(1);
     };

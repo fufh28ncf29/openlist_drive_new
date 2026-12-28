@@ -1,5 +1,6 @@
 mod host;
 mod media;
+mod span;
 use serde_json::Value;
 use std::sync::Mutex;
 use tauri::{Manager, RunEvent, State};
