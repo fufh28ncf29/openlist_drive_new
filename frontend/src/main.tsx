@@ -505,10 +505,23 @@ function App() {
     queryFn: initialize,
     staleTime: Infinity,
   });
+  // Re-read readiness after subscribing. A fast local login can happen
+  // between the bootstrap snapshot and the first WebSocket message.
+  const kernel = useQuery({
+    queryKey: ["startup-kernel"],
+    enabled: !!boot.data?.capabilities.localKernel,
+    queryFn: () => get<{ state: string }>("/kernel"),
+    refetchInterval: (q) => (q.state.data?.state === "starting" ? 600 : false),
+  });
+  const [skipLocal, skip] = useState(false);
+  const waiting =
+    !!boot.data?.capabilities.localKernel &&
+    !kernel.error &&
+    (!kernel.data || kernel.data.state === "starting");
   const sites = useQuery({
     queryKey: ["sites"],
     queryFn: () => get<Site[]>("/sites"),
-    enabled: boot.isSuccess,
+    enabled: boot.isSuccess && (!waiting || skipLocal),
   });
   useEffect(() => {
     if (boot.isSuccess) return subscribe(connect);
@@ -516,11 +529,24 @@ function App() {
   const problem = boot.error ?? sites.error;
   function switchSite(id: string) {
     cache.removeQueries({
-      predicate: (q) => !["bootstrap", "sites"].includes(String(q.queryKey[0])),
+      predicate: (q) =>
+        !["bootstrap", "sites", "startup-kernel"].includes(
+          String(q.queryKey[0]),
+        ),
     });
     choose(id);
     void sites.refetch();
   }
+  if (waiting && !skipLocal)
+    return (
+      <div className="empty" role="status">
+        <Spinner />
+        <h2>正在启动本机 OpenList</h2>
+        <Action icon={Cloud} onClick={() => skip(true)}>
+          先连接远程站点
+        </Action>
+      </div>
+    );
   if (problem) return <Empty error={problem} retry={() => location.reload()} />;
   if (!sites.data)
     return (
@@ -532,7 +558,17 @@ function App() {
   const site =
     sites.data.find((s) => s.id === active && s.authenticated) ??
     sites.data.find((s) => s.authenticated);
-  if (!site) return <Login sites={sites.data} select={switchSite} />;
+  if (!site)
+    return (
+      <>
+        {(kernel.data?.state === "failed" || kernel.error) && (
+          <p role="alert" className="toast">
+            本机内核启动失败，请重启应用或连接远程站点
+          </p>
+        )}
+        <Login sites={sites.data} select={switchSite} />
+      </>
+    );
   return (
     <Drive key={site.id} {...{ site, switchSite, theme, setTheme, online }} />
   );

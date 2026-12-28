@@ -323,18 +323,20 @@ export function Preferences({
         >
           清理缓存
         </Action>
-        <Action
-          icon={LogOut}
-          danger
-          onClick={() =>
-            run(async () => {
-              await write("/sites/" + site.id + "/logout");
-              logout();
-            })
-          }
-        >
-          退出登录
-        </Action>
+        {site.id !== "local" && (
+          <Action
+            icon={LogOut}
+            danger
+            onClick={() =>
+              run(async () => {
+                await write("/sites/" + site.id + "/logout");
+                logout();
+              })
+            }
+          >
+            退出登录
+          </Action>
+        )}
       </fieldset>
       {busy && <Spinner />}
       {err && <p role="alert">{err}</p>}

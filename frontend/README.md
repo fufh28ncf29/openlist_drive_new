@@ -25,7 +25,7 @@ npm test
 
 准备 Tauri v2 对应的系统依赖、宿主 Rust 工具链和 Go，然后运行 `npm run desktop`。该命令生成本地图标，编译带 Rust 目标后缀的 Sidecar 并启动开发窗口。开发服务器固定使用 127.0.0.1:1420。Go 仅监听回环地址，父管道传递启动信息并控制退出。开发配置使用 profile-dev，正式配置使用 profile。
 
-默认启动可连接远端站点的 Go 服务，内嵌 OpenList 为 Stub。真实内核按 [后端说明](../backend/host/README.md) 生成源码树，把 `DRIVE_LINKED_BACKEND` 指向生成目录中的 backend。FFmpeg、FFprobe 和 Rclone 的绝对路径由宿主配置，见[工具说明](../backend/internal/tools/README.md)。
+桌面默认链接固定版本的 OpenList，需 Python 3.12+ 和 Go 1.27.4。只调试远程站点时可显式设置 `DRIVE_STUB=1`。真实内核初始化空库时创建独立的“本机文件”目录。FFmpeg、FFprobe 和 Rclone 的绝对路径由宿主配置，见[工具说明](../backend/internal/tools/README.md)。
 
 ## iOS、LiveContainer 与 Android
 

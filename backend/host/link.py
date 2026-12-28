@@ -1,12 +1,30 @@
 """Prepare a disposable Go workspace. No upstream code is fetched by the app."""
 from pathlib import Path
-import json, shutil, subprocess, sys
+import hashlib, json, shutil, subprocess, sys, tarfile
 
 core, mobile, work = [Path(p).resolve() for p in sys.argv[1:]]
 pins = ["4df9d8dbb9023b534bb9a8763a6da35a6e0e03a9", "74d1977d2bdcf6d5c6abc03c661486c0bcff1a52"]
-for folder, pin in zip([core,mobile],pins):
-    if subprocess.check_output(["git","-C",folder,"rev-parse","HEAD"],text=True).strip()!=pin:
+def source(path, idx):
+    if path.is_file():
+        digest = [
+            "bb2e96bfd79defe4fc598d7ec18a46141280247c5b2f0b82ee65e37c75715a42",
+            "0ae323a660079ed3e187572abe2da4b7dcbedd4876f23c41ca4cb700947303af"
+        ][idx]
+        if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+            raise SystemExit("unexpected upstream archive")
+        target = work / ("source-" + str(idx))
+        target.mkdir(parents=True)
+        with tarfile.open(path) as archive:
+            archive.extractall(target, filter="data")
+        root, = target.iterdir()
+        return root
+    if subprocess.check_output(["git", "-C", path, "rev-parse", "HEAD"], text=True).strip() != pins[idx]:
         raise SystemExit("unexpected source revision")
+    if subprocess.check_output(["git", "-C", path, "status", "--porcelain"]):
+        raise SystemExit("expected a clean source checkout")
+    return path
+
+core, mobile = source(core, 0), source(mobile, 1)
 base = Path(__file__).resolve().parent
 drive = work / "backend"
 shutil.copytree(base.parent,drive)
@@ -22,11 +40,11 @@ shutil.copy2(base/"service.go.in",lib/"drive.go")
 shutil.copy2(base/"adapter.go.in",drive/"internal/kernel/adapter.go")
 # Only API routes are used. Do not load an upstream web distribution.
 router=up/"server/router.go"
-code=router.read_text()
+code=router.read_text(encoding="utf-8")
 static="static.Static(g, func(handlers ...gin.HandlerFunc) {\n\t\te.NoRoute(handlers...)\n\t})"
 if static not in code:
     raise SystemExit("unexpected upstream router")
-router.write_text(code.replace(static,""))
+router.write_text(code.replace(static,""),encoding="utf-8")
 def mod(*args):
     subprocess.run(["go","mod","edit",*args],cwd=drive,check=True)
 manifest=json.loads(subprocess.check_output(["go","mod","edit","-json"],cwd=up))
