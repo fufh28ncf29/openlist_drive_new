@@ -1,3 +1,3 @@
-- 已完成（2A–2J）｜Go 双入口、SQLite、HTTP/WS、站点与文件索引、同步与传输、可选实核、相册/影院/音乐/阅读、DSM 与容器、Tailscale、双通道 OpenList/aria2、qBittorrent、缓存和诊断 ZIP。
-- 核心入口｜backend/ 下 cmd/drive-sidecar、mobile、host/link.py、internal/{runtime,jobs,sync,media,nas,diagnostics}、internal/transport/httpapi/{collections,nas,downloads,diagnostics}.go。
-- 遗留｜默认 Stub，实核须链接，FFmpeg 须配置。书源仅 CSS 子集，PDF/MOBI/AZW3 仅索引。NAS 重启需重新登录，OpenList 不支持暂停、恢复与校验。进度仅本地，前端未开始，真实 NAS、四端真机及 LiveContainer 待验。
+- 已完成｜2A–2J Go 双入口、SQLite、HTTP/WS、站点、索引、同步传输、媒体、NAS 与诊断。阶段 3 首批统一前端、响应式文件管理、媒体预览和四个中心基础浏览。
+- 核心入口｜backend/{cmd/drive-sidecar,mobile,host/link.py,internal/transport/httpapi}，frontend/{src/main.tsx,src/api.ts,src/FileBrowser.tsx,src/Media.tsx,src/Center.tsx,src-tauri/src/lib.rs}。
+- 遗留｜默认 Stub，实核须链接，FFmpeg 须配置。四端真机、移动工程、LiveContainer 和真实 NAS 待验。视频依赖系统解码，书源与格式有限，中心高级操作、同步和 NAS 管理界面待接。
