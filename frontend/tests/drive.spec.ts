@@ -365,3 +365,31 @@ test("manual sync dry run, conflict list and metadata settings", async ({
     p.locator(".task").filter({ hasText: "传输文件" }).first(),
   ).toContainText("已完成");
 });
+
+test("register and unlink a NAS without contacting it, submit local offline task", async ({
+  page: p,
+}) => {
+  await button(p, "NAS 管理").click();
+  await button(p, "连接 NAS").click();
+  await p.getByLabel("设备名称").fill("测试设备");
+  await p.getByLabel("服务地址").fill("https://test.invalid");
+  await button(p, "保存设备").click();
+  await expect(p.getByText("测试设备")).toBeVisible();
+  await button(p, "管理服务").click();
+  await expect(p.getByLabel("动态验证码")).toBeVisible();
+  await p.keyboard.press("Escape");
+  p.once("dialog", (d) => d.accept());
+  await button(p, "解绑").click();
+  await expect(p.getByText("测试设备")).toHaveCount(0);
+  await p.setViewportSize({ width: 390, height: 844 });
+  await button(p, "管理").click();
+  await button(p, "离线下载").click();
+  await button(p, "新建下载").click();
+  await p.getByLabel("下载链接，每行一条").fill("https://example.invalid/demo");
+  await p.getByLabel("目标站点目录").fill("/test");
+  await button(p, "提交下载").click();
+  await expect(
+    p.locator(".work-block").filter({ hasText: "/test" }),
+  ).toContainText("OpenList / aria2");
+  await fits(p);
+});

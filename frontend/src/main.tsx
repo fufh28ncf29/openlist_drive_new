@@ -1,3 +1,5 @@
+import { Nas, Downloads } from "./Nas";
+import { CloudDownload, HardDrive } from "lucide-react";
 import { Sync } from "./Sync";
 import { FolderSync } from "lucide-react";
 import { usePlayer, QueueBar } from "./Music";
@@ -45,7 +47,11 @@ import logo from "../logo.svg";
 import "./styles.css";
 import "./layers.css";
 import "./workspace.css";
-const management = [["sync", "同步中心", FolderSync]] as const;
+const management = [
+  ["sync", "同步中心", FolderSync],
+  ["nas", "NAS 管理", HardDrive],
+  ["downloads", "离线下载", CloudDownload],
+] as const;
 const navs = [
   ["files", "全部文件", Files],
   ["favorites", "我的收藏", Star],
@@ -334,7 +340,11 @@ function Drive({
             onClick={() => layer("settings")}
           />
         </header>
-        {place.view === "sync" ? (
+        {place.view === "nas" ? (
+          <Nas site={site.id} />
+        ) : place.view === "downloads" ? (
+          <Downloads site={site.id} />
+        ) : place.view === "sync" ? (
           <Sync site={site.id} notify={notify} />
         ) : place.view === "tasks" ? (
           <Tasks notify={notify} />
