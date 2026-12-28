@@ -34,10 +34,10 @@ jobs:
           p = os.environ["PLATFORM"]
           if os.environ["MESSAGE"].startswith("device-retry: "):
             p = os.environ["MESSAGE"].split()[1]
-            assert p in targets
-          assert p == "all" or p in targets
+            assert p in targets or p == "mobile"
+          assert p in ("all","mobile") or p in targets
           with open(os.environ["GITHUB_OUTPUT"],"a") as f:
-            print("platforms="+json.dumps(targets if p=="all" else [p]),file=f)
+            print("platforms="+json.dumps(targets if p=="all" else ["ios","android"] if p=="mobile" else [p]),file=f)
           PY
   package:
     needs: plan
@@ -50,8 +50,8 @@ jobs:
     uses: ./.github/workflows/device.yml
     with:
       platform: ${{ matrix.platform }}
-      apple_runner: ${{ (matrix.platform == 'ios' || matrix.platform == 'macos') && 'macos-26-intel' || 'macos-latest' }}
-      source_ref: ${{ github.event_name == 'push' && '0560f0d5687c490e70ed25c99b6dfa082374fa9d' || '' }}
+      apple_runner: ${{ matrix.platform == 'ios' && 'macos-15-intel' || 'macos-26-intel' }}
+      source_ref: ${{ github.event_name == 'push' && '8ab7bce99bcda35e13f074b356a7106d9ca18793' || '' }}
       release_tag: v0.3.0-device.${{ github.event_name == 'push' && '1' || github.run_number }}
       export: true
       temporary_android_key: >-

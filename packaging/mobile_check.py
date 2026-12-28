@@ -54,7 +54,9 @@ def android_check(release):
     modules = ANDROID / "app/src/main/jniLibs/arm64-v8a"
     shutil.copyfile(release / "libdrive_shell.so", modules / "libdrive_shell.so")
     for name in ["libdrive_shell.so", "libdrive.so"]:
-        run("readelf", "-h", modules/name)
+        run("readelf", "-h", "-lW", modules/name)
+        from export import validate_android_lib
+        validate_android_lib(modules/name)
     run("bash", "gradlew", "--no-daemon", "--no-configuration-cache", "--max-workers=2",
         ":app:compileArm64ReleaseKotlin", ":app:compileArm64ReleaseJavaWithJavac",
         ":app:mergeArm64ReleaseNativeLibs", ":app:lintVitalArm64Release", "-x", ":app:rustBuildArm64Release", cwd=ANDROID)
@@ -66,12 +68,14 @@ def android_check(release):
 
 def ios_check(release):
     sdk = subprocess.check_output(["xcrun","--sdk","iphoneos","--show-sdk-path"], text=True).strip()
+    clang = subprocess.check_output(["xcrun","--sdk","iphoneos","--find","clang"], text=True).strip()
+    swift = Path(clang).parents[1] / "lib/swift/iphoneos"
     main, = APPLE.glob("Sources/*/main.mm")
     frameworks = ["CoreFoundation","SystemConfiguration","CoreGraphics","Metal","MetalKit",
                   "QuartzCore","Security","UIKit","WebKit","Foundation"]
     binary = release / "drive-ios-probe"
     run("xcrun","--sdk","iphoneos","clang++","-target","arm64-apple-ios15.0",
-        "-isysroot",sdk,"-L"+sdk+"/usr/lib/swift",main,release/"libdrive_shell.a",
+        "-isysroot",sdk,"-L"+sdk+"/usr/lib/swift","-L"+str(swift),main,release/"libdrive_shell.a",
         "-lsqlite3","-lresolv","-lz","-liconv","-Wl,-dead_strip",
         *(opt for framework in frameworks for opt in ("-framework",framework)), "-o",binary)
     run("xcrun","otool","-L",binary)

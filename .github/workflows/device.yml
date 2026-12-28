@@ -49,8 +49,6 @@ on:
         type: boolean
         description: Allow one-time Android signing if no persistent key exists (no upgrade support)
         default: false
-  push:
-    paths: ['packaging/mobile_check.py']
 permissions:
   contents: read
 jobs:
@@ -106,9 +104,6 @@ jobs:
       - name: Verify app source matches original release
         if: inputs.source_ref != ''
         run: |
-          # Android lint requires the default domain policy to be explicit.
-          sed -i.bak 's/<domain>/<domain includeSubdomains="false">/g' original-source/native/android/network_security_config.xml
-          rm original-source/native/android/network_security_config.xml.bak
           for dir in backend frontend native; do diff -qr "original-source/$dir" "$dir"; done
       - uses: actions/checkout@v5
         with:
@@ -147,9 +142,14 @@ jobs:
           if [[ -n "${{ matrix.target }}" ]]; then rustup target add "${{ matrix.target }}"; fi
           if [[ "${{ matrix.host }}" == ios ]]; then
             echo "IPHONEOS_DEPLOYMENT_TARGET=15.0" >> "$GITHUB_ENV"
-            command -v xcodegen || brew install xcodegen
+            curl -fLsS --retry 4 --retry-all-errors -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+            echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+            unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+            "$RUNNER_TEMP/xcodegen/bin/xcodegen" --version
+            echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
             command -v pod || brew install cocoapods
           elif [[ "${{ matrix.host }}" == android ]]; then
+            echo 'CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS=-C link-arg=-Wl,-z,max-page-size=16384' >> "$GITHUB_ENV"
             echo "NDK_HOME=$ANDROID_NDK_HOME" >> "$GITHUB_ENV"
             echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang" >> "$GITHUB_ENV"
           fi
@@ -158,7 +158,14 @@ jobs:
           npm run build
           npm run icons
       - name: Compile embedded Go host
-        run: python native/prepare.py ${{ matrix.host }} --sources pinned-core pinned-lib
+        env:
+          GOPROXY: https://proxy.golang.org|direct
+        run: |
+          for attempt in 1 2 3; do
+            if python native/prepare.py ${{ matrix.host }} --sources pinned-core pinned-lib; then exit 0; fi
+            sleep $((attempt*8))
+          done
+          exit 1
       - name: Prepare mobile project
         if: matrix.host != 'desktop'
         run: python native/mobile.py ${{ matrix.host }}
