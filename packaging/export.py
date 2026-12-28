@@ -94,21 +94,26 @@ def android():
 
 def desktop(target):
     mac = target == "macos"
-    tauri("bundle","--ci","--config",'{"bundle":{"active":true}}',"--bundles","app" if mac else "nsis")
+    universal = mac and os.getenv("UNIVERSAL_MAC")=="true"
+    target = ["--target","universal-apple-darwin"] if universal else []
+    tauri("bundle",*target,"--ci","--config",'{"bundle":{"active":true}}',"--bundles","app" if mac else "nsis")
     if mac:
-        app = single(RELEASE / "bundle/macos","*.app")
+        release = TAURI/"target/universal-apple-darwin/release" if universal else RELEASE
+        app = single(release / "bundle/macos","*.app")
         side = app / "Contents/MacOS/drive-sidecar"
-        run("lipo","-verify_arch","arm64",side)
+        archs = ["arm64","x86_64"] if universal else ["arm64"]
+        run("lipo",side,"-verify_arch",*archs)
         run("codesign","--force","--sign","-",side)
         run("codesign","--force","--sign","-",app)
         run("codesign","--verify","--deep","--strict",app)
         info = plistlib.loads((app/"Contents/Info.plist").read_bytes())
+        run("lipo",side.parent/info["CFBundleExecutable"],"-verify_arch",*archs)
         run(sys.executable,ROOT/"native/check_desktop.py",side.parent/info["CFBundleExecutable"])
         stage = Path(os.environ["RUNNER_TEMP"]) / "disk"
         stage.mkdir()
         run("ditto",app,stage/app.name)
         (stage/"Applications").symlink_to("/Applications")
-        dmg = OUT / "OpenListDrive-macOS-arm64.dmg"
+        dmg = OUT / ("OpenListDrive-macOS-universal.dmg" if universal else "OpenListDrive-macOS-arm64.dmg")
         run("hdiutil","create","-volname",PRODUCT,"-fs","HFS+","-format","UDZO","-srcfolder",stage,dmg)
         run("hdiutil","verify",dmg)
     else:

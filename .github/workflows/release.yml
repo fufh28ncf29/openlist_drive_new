@@ -18,7 +18,7 @@ permissions:
 jobs:
   plan:
     if: >-
-        github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'device-release: '))
+        github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'device-retry: '))
     runs-on: ubuntu-latest
     outputs:
       platforms: ${{ steps.plan.outputs.platforms }}
@@ -26,11 +26,15 @@ jobs:
       - id: plan
         env:
           PLATFORM: ${{ inputs.platform || 'all' }}
+          MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           python - <<'PY'
           import os, json
           targets = ["windows","android","ios","macos"]
           p = os.environ["PLATFORM"]
+          if os.environ["MESSAGE"].startswith("device-retry: "):
+            p = os.environ["MESSAGE"].split()[1]
+            assert p in targets
           assert p == "all" or p in targets
           with open(os.environ["GITHUB_OUTPUT"],"a") as f:
             print("platforms="+json.dumps(targets if p=="all" else [p]),file=f)
@@ -46,11 +50,12 @@ jobs:
     uses: ./.github/workflows/device.yml
     with:
       platform: ${{ matrix.platform }}
-      apple_runner: ${{ matrix.platform == 'ios' && 'macos-26-intel' || 'macos-latest' }}
-      release_tag: v0.3.0-device.${{ github.run_number }}
+      apple_runner: ${{ (matrix.platform == 'ios' || matrix.platform == 'macos') && 'macos-26-intel' || 'macos-latest' }}
+      source_ref: ${{ github.event_name == 'push' && '0560f0d5687c490e70ed25c99b6dfa082374fa9d' || '' }}
+      release_tag: v0.3.0-device.${{ github.event_name == 'push' && '1' || github.run_number }}
       export: true
       temporary_android_key: >-
-        ${{ inputs.temporary_android_key || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'device-release: first four-platform test build')) }}
+        ${{ inputs.temporary_android_key || (github.event_name == 'push' && matrix.platform == 'android') }}
     secrets:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
