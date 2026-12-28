@@ -256,3 +256,25 @@ func Frame(ctx context.Context, file string, at int64, edge int) ([]byte, error)
 	}
 	return b, err
 }
+
+// Compatible writes a seekable MP4 directly to a private file. Leave headroom
+// for the MP4 index and reject an output that may have hit FFmpeg's soft cap.
+func Compatible(ctx context.Context, file, dest string) error {
+	const maxBytes = 2 << 30
+	args := append(input(file), "-nostdin", "-y", "-map", "0:v:0", "-map", "0:a:0?",
+		"-map_metadata", "-1", "-map_chapters", "-1", "-sn", "-dn",
+		"-vf", "scale=w='min(iw,1920)':h='min(ih,1080)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+		"-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-threads", "2",
+		"-c:a", "aac", "-ac", "2", "-b:a", "160k", "-fs", strconv.FormatInt(maxBytes-(1<<20), 10), "-movflags", "+faststart", "-f", "mp4", dest)
+	if _, err := run(ctx, "ffmpeg", 45*time.Minute, 4096, nil, args...); err != nil {
+		return err
+	}
+	st, err := os.Stat(dest)
+	if err != nil {
+		return err
+	}
+	if st.Size() <= 0 || st.Size() >= maxBytes-(2<<20) {
+		return os.ErrInvalid
+	}
+	return nil
+}

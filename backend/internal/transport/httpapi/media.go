@@ -106,7 +106,7 @@ func (s *server) mediaRequest(w response, r *http.Request, p []string, key strin
 			workError(w, os.ErrInvalid)
 			return
 		}
-		if in.Edge == 0 && in.Action != "probe" {
+		if in.Edge == 0 && in.Action != "probe" && in.Action != "compatible" {
 			in.Edge = 512
 		}
 		f, err := s.Store.File(ctx, in.File)
@@ -114,7 +114,7 @@ func (s *server) mediaRequest(w response, r *http.Request, p []string, key strin
 			workError(w, err)
 			return
 		}
-		if f.Kind != "photo" && f.Kind != "audio" && f.Kind != "video" || f.Kind == "audio" && in.Action != "probe" {
+		if in.Action == "compatible" && f.Kind != "video" || f.Kind != "photo" && f.Kind != "audio" && f.Kind != "video" || f.Kind == "audio" && in.Action != "probe" {
 			w.fail(415, "unsupported_media")
 			return
 		}
@@ -262,18 +262,33 @@ func (s *server) executeMedia(ctx context.Context, env transfer.Env, t jobs.Task
 	if f.Rev != in.Rev || f.Site != t.Job.Site {
 		return jobs.Conflict
 	}
-	m, data, err := media.Process(ctx, env.Clients[f.Site], env.Temp, f, req)
-	if err != nil {
-		return err
-	}
-	a := jobs.Artifact{ID: t.Job.ID, Name: req.Action + ".jpg", Mime: "image/jpeg", Size: strconv.Itoa(len(data)), Expires: time.Now().UTC().Add(24 * time.Hour)}
-	if req.Action == "probe" {
-		a.Mime = "application/json"
-		a.Name = "probe.json"
-	}
-	name := filepath.Join(env.Temp, "artifact-"+a.ID)
-	if err = os.WriteFile(name, data, 0600); err != nil {
-		return err
+	name := filepath.Join(env.Temp, "artifact-"+t.Job.ID)
+	a := jobs.Artifact{ID: t.Job.ID, Name: req.Action + ".jpg", Mime: "image/jpeg", Expires: time.Now().UTC().Add(24 * time.Hour)}
+	var m media.Metadata
+	if req.Action == "compatible" {
+		if err := media.Compatible(ctx, env.Clients[f.Site], env.Temp, f, name); err != nil {
+			return err
+		}
+		st, err := os.Stat(name)
+		if err != nil {
+			os.Remove(name)
+			return err
+		}
+		a.Name, a.Mime, a.Size = "compatible.mp4", "video/mp4", strconv.FormatInt(st.Size(), 10)
+	} else {
+		var data []byte
+		m, data, err = media.Process(ctx, env.Clients[f.Site], env.Temp, f, req)
+		if err != nil {
+			return err
+		}
+		a.Size = strconv.Itoa(len(data))
+		if req.Action == "probe" {
+			a.Mime, a.Name = "application/json", "probe.json"
+		}
+		if err = os.WriteFile(name, data, 0600); err != nil {
+			os.Remove(name)
+			return err
+		}
 	}
 	changes := []store.Change{{Bucket: "artifacts", ID: a.ID, Value: a}}
 	if m.Tracks != nil {

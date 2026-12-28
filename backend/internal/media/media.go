@@ -25,7 +25,7 @@ func (r Request) Valid() bool {
 	if r.File == "" || r.At < 0 || r.At > 864000000 || r.At != 0 && r.Action != "frame" {
 		return false
 	}
-	if r.Action == "probe" {
+	if r.Action == "probe" || r.Action == "compatible" {
 		return r.Edge == 0
 	}
 	return (r.Action == "thumbnail" || r.Action == "frame") && (r.Edge == 0 || r.Edge >= 64 && r.Edge <= 2048)
@@ -140,29 +140,14 @@ func Process(ctx context.Context, c openlist.Client, dir string, f store.File, r
 			return m, jpg, e
 		}
 	} else {
-		const maxInput = 2 << 30
-		if resp.ContentLength > maxInput {
-			return m, nil, os.ErrInvalid
-		}
-		tmp, e := os.CreateTemp(dir, "media-*")
+		name, e := stage(dir, resp.Body, resp.ContentLength)
 		if e != nil {
 			return m, nil, e
 		}
-		defer os.Remove(tmp.Name())
-		n, e := io.Copy(tmp, io.LimitReader(resp.Body, maxInput+1))
-		closeErr := tmp.Close()
-		if e != nil {
-			return m, nil, e
-		}
-		if closeErr != nil {
-			return m, nil, closeErr
-		}
-		if n > maxInput {
-			return m, nil, os.ErrInvalid
-		}
-		m.Info, e = tools.Probe(ctx, tmp.Name())
+		defer os.Remove(name)
+		m.Info, e = tools.Probe(ctx, name)
 		if r.Action != "probe" {
-			jpg, e := tools.Frame(ctx, tmp.Name(), r.At, r.Edge)
+			jpg, e := tools.Frame(ctx, name, r.At, r.Edge)
 			return m, jpg, e
 		}
 		if e != nil {
@@ -171,4 +156,67 @@ func Process(ctx context.Context, c openlist.Client, dir string, f store.File, r
 	}
 	b, e := json.Marshal(m)
 	return m, b, e
+}
+
+func stage(dir string, src io.Reader, length int64) (name string, err error) {
+	const maxInput = 2 << 30
+	if length > maxInput {
+		return "", os.ErrInvalid
+	}
+	tmp, e := os.CreateTemp(dir, "media-*")
+	if e != nil {
+		return "", e
+	}
+	defer func() {
+		if err != nil {
+			os.Remove(tmp.Name())
+		}
+	}()
+	n, e := io.Copy(tmp, io.LimitReader(src, maxInput+1))
+	closeErr := tmp.Close()
+	if e != nil {
+		return "", e
+	}
+	if closeErr != nil {
+		return "", closeErr
+	}
+	if n > maxInput {
+		return "", os.ErrInvalid
+	}
+
+	if length >= 0 && n != length {
+		return "", io.ErrUnexpectedEOF
+	}
+	return tmp.Name(), nil
+}
+
+func Compatible(ctx context.Context, c openlist.Client, dir string, f store.File, dest string) error {
+	if f.Kind != "video" {
+		return os.ErrInvalid
+	}
+	resp, err := c.Stream(ctx, f.Path, "")
+	if err != nil {
+		return err
+	}
+	src, err := stage(dir, resp.Body, resp.ContentLength)
+	resp.Body.Close()
+	if err != nil {
+		return err
+	}
+	defer os.Remove(src)
+	tmp, err := os.CreateTemp(dir, "media-convert-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if err = tmp.Close(); err != nil {
+		return err
+	}
+	if err = tools.Compatible(ctx, src, tmp.Name()); err != nil {
+		return err
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return os.Rename(tmp.Name(), dest)
 }

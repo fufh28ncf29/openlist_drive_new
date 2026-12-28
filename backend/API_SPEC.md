@@ -360,7 +360,7 @@ replace/append 传 trackIds，appendFolder 传 folderId，select/remove 传 entr
 |POST /downloads/{id}/actions|DownloadAction|202 Job|控制远程任务|
 |GET /tools|-|Tool[]|版本与能力|
 |POST /tools/rclone/plan|Tune|Tuning|传输调优，不开放挂载|
-|POST /tools/media|ToolRequest|202 Job|探测、抽帧或生成缩略图|
+|POST /tools/media|ToolRequest|202 Job|探测、抽帧、生成缩略图或兼容播放副本|
 |GET /cache|-|Cache|各类缓存占用|
 |POST /cache/clear|Clear|202 Job|仅清理可再生数据|
 |GET /diagnostics/logs|LogQ|Page<Log>|已脱敏运行记录|
@@ -388,7 +388,7 @@ DownloadAction = {rev:Rev,action:"pause/resume/remove/recheck",deleteData?:bool,
 Tool = {name:"ffmpeg/ffprobe/rclone",available:bool,version?:str,reason?:str}
 Tune = {memoryBytes:U,cpuCount:int,bandwidthBytesPerSec?:U}
 Tuning = {transfers:int,checkers:int,bufferBytes:U}
-ToolRequest = {fileId:ID,action:"probe/frame/thumbnail",atMs?:int,edge?:int}
+ToolRequest = {fileId:ID,action:"probe/frame/thumbnail/compatible",atMs?:int,edge?:int}
 Cache = {thumbnailBytes:U,metadataBytes:U,temporaryBytes:U}
 Clear = {kinds:str[]}
 LogQ = PageQ & {level?:str,since?:Time,jobId?:ID}
