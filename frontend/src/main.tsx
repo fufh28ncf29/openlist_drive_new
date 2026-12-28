@@ -1,0 +1,477 @@
+import { createRoot } from "react-dom/client";
+import { useEffect, useRef, useState } from "react";
+import { useQuery, QueryClientProvider } from "@tanstack/react-query";
+import { motion, MotionConfig } from "motion/react";
+import {
+  Files,
+  Star,
+  ArrowDownUp,
+  Settings,
+  Clapperboard,
+  Images,
+  Music2,
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  Cloud,
+  Search,
+  Plus,
+  PanelLeft,
+  ChevronsUpDown,
+  X,
+  Grid2x2,
+  Settings2,
+  Server,
+  House,
+} from "lucide-react";
+import { cache, get, initialize, subscribe, type Site } from "./api";
+import {
+  Action,
+  Empty,
+  IconButton,
+  Spinner,
+  Modal,
+  useNarrow,
+  usePreference,
+} from "./ui";
+import { FileBrowser, type Place, type Clipboard } from "./FileBrowser";
+import { Login, Preferences, Tasks } from "./Panels";
+import { AudioBar, Preview, type Picture } from "./Media";
+import { Center } from "./Center";
+import logo from "../logo.svg";
+import "./styles.css";
+import "./layers.css";
+const navs = [
+  ["files", "全部文件", Files],
+  ["favorites", "我的收藏", Star],
+  ["tasks", "传输任务", ArrowDownUp],
+] as const;
+const centers = [
+  ["photos", "时光相册", Images],
+  ["movies", "视界影院", Clapperboard],
+  ["music", "音乐中心", Music2],
+  ["books", "图书中心", BookOpen],
+] as const;
+const home = (): Place => ({ path: "/", view: "files", search: "", scroll: 0 });
+export type Theme = "system" | "light" | "dark";
+export type Open = (files: Picture[], i: number) => void;
+function Drive({
+  site,
+  switchSite,
+  theme,
+  setTheme,
+  online,
+}: {
+  site: Site;
+  switchSite: (id: string) => void;
+  theme: Theme;
+  setTheme: (v: Theme) => void;
+  online: boolean;
+}) {
+  const [hist, setHistory] = useState({ places: [home()], at: 0 }),
+    { places, at } = hist,
+    place = places[at];
+  const [compact, collapse] = usePreference("drive.rail", false);
+  const [dialog, layer] = useState(""),
+    [search, type] = useState(""),
+    [searching, showSearch] = useState(false);
+  const [preview, view] = useState<{ files: Picture[]; index: number }>(),
+    [audio, play] = useState<Picture>();
+  const [clipboard, clip] = useState<Clipboard | null>(null),
+    [toast, tell] = useState("");
+  const [transfer, progress] = useState<{
+    name: string;
+    n: number;
+    abort: AbortController;
+  }>();
+  const ref = useRef<HTMLInputElement>(null),
+    timer = useRef<number>(0);
+  const narrow = useNarrow();
+  const notify = (s: string) => {
+    tell(s);
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => tell(""), 3200);
+  };
+  const sites = useQuery({
+    queryKey: ["sites"],
+    queryFn: () => get<Site[]>("/sites"),
+  });
+  const open: Open = (files, index) => {
+    if (files[index]?.kind === "audio") play(files[index]);
+    else {
+      if (files[index]?.kind === "video" || files[index]?.motionFileId)
+        play(undefined);
+      view({ files, index });
+    }
+  };
+  function navigate(next: Partial<Place>) {
+    layer("");
+    showSearch(false);
+    type(next.search ?? "");
+    setHistory((h) => ({
+      places: [...h.places.slice(0, h.at + 1), { ...home(), ...next }],
+      at: h.at + 1,
+    }));
+  }
+  function go(n: number) {
+    if (!places[at + n]) return;
+    showSearch(false);
+    type(places[at + n].search);
+    setHistory({ places, at: at + n });
+  }
+  const focus = () => {
+    showSearch(true);
+    requestAnimationFrame(() => ref.current?.focus());
+  };
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (document.querySelector("dialog[open]")) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        focus();
+      }
+      if (e.key === "Escape" && (searching || place.search)) {
+        showSearch(false);
+        type("");
+        if (place.search) go(-1);
+        ref.current?.blur();
+      }
+      if (e.altKey && e.key === "ArrowLeft") {
+        e.preventDefault();
+        go(-1);
+      }
+      if (e.altKey && e.key === "ArrowRight") {
+        e.preventDefault();
+        go(1);
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
+  const close = () => layer("");
+  const nav = ([id, label, Icon]:
+    (typeof navs)[number] | (typeof centers)[number]) => (
+    <button
+      key={id}
+      className={"nav-item " + id}
+      title={label}
+      aria-label={label}
+      aria-current={place.view === id ? "page" : undefined}
+      onClick={() => navigate({ view: id })}
+    >
+      <Icon size={19} />
+      <span>{label}</span>
+    </button>
+  );
+  const selected = centers.find((v) => v[0] === place.view);
+  const parts = place.path.split("/").filter(Boolean);
+  return (
+    <div
+      className={
+        "app " + (compact ? "compact " : "") + (searching ? "searching" : "")
+      }
+    >
+      <aside>
+        <div className="brand">
+          <img src={logo} alt="" width="34" />
+          <span>
+            OpenList <b>Drive</b>
+          </span>
+        </div>
+        <button
+          className="account"
+          onClick={() => layer("sites")}
+          title="切换站点"
+        >
+          <div className="server">
+            <Server size={20} />
+            <i className={online ? "online" : ""} />
+          </div>
+          <div className="min-w-0 flex-1 text-left">
+            <strong className="truncate block">{site.name}</strong>
+            <small>{online ? "已连接" : "正在重连"}</small>
+          </div>
+          <ChevronsUpDown size={15} />
+        </button>
+        <nav>
+          <p className="label">浏览</p>
+          {navs.map(nav)}
+          <p className="label">媒体中心</p>
+          {centers.map(nav)}
+        </nav>
+        <div className="side-bottom">
+          <button
+            className="nav-item"
+            title="添加站点"
+            onClick={() => layer("add")}
+          >
+            <Plus size={19} />
+            <span>添加站点</span>
+          </button>
+          <button
+            className="nav-item"
+            title="设置"
+            onClick={() => layer("settings")}
+          >
+            <Settings size={19} />
+            <span>设置</span>
+          </button>
+        </div>
+      </aside>
+      <main>
+        <header className="top">
+          <div className="nav-tools">
+            {!narrow && (
+              <IconButton
+                icon={PanelLeft}
+                className="collapse"
+                label="切换侧栏"
+                onClick={() => collapse(!compact)}
+              />
+            )}
+            <IconButton
+              icon={ChevronLeft}
+              label="后退"
+              disabled={at === 0}
+              onClick={() => go(-1)}
+            />
+            {!narrow && (
+              <IconButton
+                icon={ChevronRight}
+                label="前进"
+                disabled={at === places.length - 1}
+                onClick={() => go(1)}
+              />
+            )}
+          </div>
+          <div className="crumbs">
+            <button onClick={() => navigate({})} title="回到根目录">
+              <House size={16} />
+              <span>{site.name}</span>
+            </button>
+            {parts.map((part, i) => (
+              <div className="crumb" key={i}>
+                <ChevronRight size={14} />
+                <button
+                  onClick={() =>
+                    navigate({ path: "/" + parts.slice(0, i + 1).join("/") })
+                  }
+                >
+                  {part}
+                </button>
+              </div>
+            ))}
+            {!parts.length && (
+              <>
+                <ChevronRight size={14} />
+                <strong className="truncate">
+                  {place.search
+                    ? "搜索"
+                    : place.view === "files"
+                      ? "根目录"
+                      : (selected?.[1] ??
+                        (place.view === "tasks" ? "传输任务" : "我的收藏"))}
+                </strong>
+              </>
+            )}
+          </div>
+          <form
+            className="search"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (search.trim())
+                navigate({ path: place.path, search: search.trim() });
+            }}
+          >
+            <Search size={17} />
+            <input
+              ref={ref}
+              aria-label="搜索文件"
+              placeholder="搜索文件"
+              value={search}
+              onChange={(e) => type(e.target.value)}
+            />
+            {search ? (
+              <IconButton
+                label="清空搜索"
+                icon={X}
+                onClick={() => {
+                  type("");
+                  if (place.search) go(-1);
+                }}
+              />
+            ) : (
+              <kbd>{navigator.platform.includes("Mac") ? "⌘" : "Ctrl"} K</kbd>
+            )}
+          </form>
+          {narrow && (
+            <IconButton
+              label={searching ? "取消搜索" : "打开搜索"}
+              icon={searching ? X : Search}
+              onClick={searching ? () => showSearch(false) : focus}
+            />
+          )}
+          <IconButton
+            icon={Settings2}
+            label="偏好设置"
+            onClick={() => layer("settings")}
+          />
+        </header>
+        {place.view === "tasks" ? (
+          <Tasks notify={notify} />
+        ) : selected ? (
+          <Center
+            key={selected[0]}
+            site={site.id}
+            kind={selected[0]}
+            title={selected[1]}
+            open={open}
+            notify={notify}
+          />
+        ) : (
+          <FileBrowser
+            key={at + place.view + place.path + place.search}
+            {...{ place, navigate, open, notify, clipboard, clip, progress }}
+            uploading={!!transfer}
+            site={site.id}
+          />
+        )}
+        <div className="dock">
+          {transfer && (
+            <div className="upload-bar">
+              <span className="truncate">{transfer.name}</span>
+              <progress value={transfer.n} />
+              <span>{Math.round(transfer.n * 100)}%</span>
+              {transfer.n < 1 && (
+                <IconButton
+                  label="取消上传"
+                  icon={X}
+                  onClick={() => transfer.abort.abort()}
+                />
+              )}
+            </div>
+          )}
+          {audio && (
+            <AudioBar
+              key={audio.id}
+              file={audio}
+              close={() => play(undefined)}
+            />
+          )}
+          <nav className="tabs">
+            {nav(navs[0])}
+            {nav(navs[1])}
+            <button
+              className="nav-item"
+              aria-current={selected ? "page" : undefined}
+              onClick={() => layer("centers")}
+            >
+              <Grid2x2 size={19} />
+              媒体
+            </button>
+            {nav(navs[2])}
+            <button className="nav-item" onClick={() => layer("settings")}>
+              <Settings size={19} />
+              设置
+            </button>
+          </nav>
+        </div>
+      </main>
+      {dialog === "settings" && (
+        <Preferences
+          {...{ site, theme, setTheme, close, notify }}
+          sites={() => layer("sites")}
+          logout={() => switchSite("")}
+        />
+      )}
+      {(dialog === "sites" || dialog === "add") && (
+        <Login
+          sites={dialog === "sites" ? (sites.data ?? []) : []}
+          select={(id) => {
+            close();
+            switchSite(id);
+          }}
+          close={close}
+        />
+      )}
+      {dialog === "centers" && (
+        <Modal label="媒体中心" close={close}>
+          {centers.map(([id, title, Icon]) => (
+            <Action icon={Icon} key={id} onClick={() => navigate({ view: id })}>
+              {title}
+            </Action>
+          ))}
+        </Modal>
+      )}
+      {preview && <Preview {...preview} close={() => view(undefined)} />}
+      {toast && (
+        <motion.div
+          className="toast"
+          role="status"
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+        >
+          {toast}
+        </motion.div>
+      )}
+    </div>
+  );
+}
+function App() {
+  const [theme, setTheme] = usePreference<Theme>("drive.theme", "system"),
+    [active, choose] = usePreference("drive.site", ""),
+    [online, connect] = useState(false);
+  useEffect(() => {
+    const scheme = matchMedia("(prefers-color-scheme:dark)");
+    const sync = () => {
+      document.documentElement.dataset.theme =
+        theme === "system" ? (scheme.matches ? "dark" : "light") : theme;
+    };
+    sync();
+    scheme.addEventListener("change", sync);
+    return () => scheme.removeEventListener("change", sync);
+  }, [theme]);
+  const boot = useQuery({
+    queryKey: ["bootstrap"],
+    queryFn: initialize,
+    staleTime: Infinity,
+  });
+  const sites = useQuery({
+    queryKey: ["sites"],
+    queryFn: () => get<Site[]>("/sites"),
+    enabled: boot.isSuccess,
+  });
+  useEffect(() => {
+    if (boot.isSuccess) return subscribe(connect);
+  }, [boot.isSuccess]);
+  const problem = boot.error ?? sites.error;
+  function switchSite(id: string) {
+    cache.removeQueries({
+      predicate: (q) => !["bootstrap", "sites"].includes(String(q.queryKey[0])),
+    });
+    choose(id);
+    void sites.refetch();
+  }
+  if (problem) return <Empty error={problem} retry={() => location.reload()} />;
+  if (!sites.data)
+    return (
+      <div className="empty">
+        <Cloud size={45} />
+        <Spinner />
+      </div>
+    );
+  const site =
+    sites.data.find((s) => s.id === active && s.authenticated) ??
+    sites.data.find((s) => s.authenticated);
+  if (!site) return <Login sites={sites.data} select={switchSite} />;
+  return (
+    <Drive key={site.id} {...{ site, switchSite, theme, setTheme, online }} />
+  );
+}
+createRoot(document.getElementById("root")!).render(
+  <MotionConfig reducedMotion="user">
+    <QueryClientProvider client={cache}>
+      <App />
+    </QueryClientProvider>
+  </MotionConfig>,
+);

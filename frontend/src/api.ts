@@ -305,8 +305,11 @@ export function subscribe(onStatus: (online: boolean) => void) {
           return;
         }
         if (e.type === "ready") {
-          if (!after) void cache.invalidateQueries();
-          after = e.head;
+          if (!after)
+            void cache.invalidateQueries({
+              predicate: (q) => q.queryKey[0] !== "bootstrap",
+            });
+          after ??= e.head;
           onStatus(true);
           failures = 0;
           return;
