@@ -234,6 +234,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^v0\.3\.0-device\.[0-9]+$ ]]
+          sed -i 's/\r$//' SOURCE.txt SHA256SUMS.txt
           [[ "$(cat SOURCE.txt)" == "$GITHUB_SHA" ]]
           sha256sum -c SHA256SUMS.txt
           shopt -s nullglob
