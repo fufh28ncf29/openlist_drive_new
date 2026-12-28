@@ -21,7 +21,7 @@ import (
 )
 
 var remoteMethods = map[string]string{
-	"drivers": "GET", "storages": "GET, POST", "storage": "GET, PUT, DELETE",
+	"restore": "POST", "drivers": "GET", "storages": "GET, POST", "storage": "GET, PUT, DELETE",
 	"sites": "GET, POST", "site": "GET, PATCH, DELETE", "login": "POST", "logout": "POST", "me": "GET",
 	"files": "GET", "file": "GET", "content": "GET", "search": "GET", "status": "GET",
 }
@@ -45,7 +45,7 @@ func remoteRoute(path string) (string, string) {
 		if len(parts) == 2 {
 			return "site", parts[1]
 		}
-		if len(parts) == 3 && allowed("login, logout, me, drivers, storages", parts[2]) {
+		if len(parts) == 3 && allowed("login, logout, me, drivers, storages, restore", parts[2]) {
 			return parts[2], parts[1]
 		}
 		if len(parts) == 4 && parts[2] == "storages" && parts[3] != "" {
@@ -241,7 +241,7 @@ func (s *server) siteRequest(w response, r *http.Request, route, id string, raw 
 			return 0, nil
 		}
 	}
-	if allowed("storage, storages, drivers", route) {
+	if allowed("storage, storages, drivers, restore", route) {
 		return s.mounts(w, r, route, id, current, raw)
 	}
 	if id == "local" && r.Method != "GET" {

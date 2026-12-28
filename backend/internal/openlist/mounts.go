@@ -20,6 +20,7 @@ type Storage struct {
 	Enabled bool              `json:"enabled"`
 	Status  string            `json:"status"`
 	Managed bool              `json:"managed"`
+	Restore bool              `json:"imported"`
 	Options map[string]string `json:"options"`
 }
 type rawStorage struct {
@@ -37,6 +38,10 @@ func (v rawStorage) public() Storage {
 		s.Status = "disabled"
 	} else if v.Status == "work" {
 		s.Status = "loaded"
+	}
+	if v.Remark == restoreMarker && v.Driver != "Local" {
+		s.Managed = true
+		s.Restore = true
 	}
 	if v.Driver == "WebDav" && v.Remark == davMarker {
 		var a struct{ Address, Username string }

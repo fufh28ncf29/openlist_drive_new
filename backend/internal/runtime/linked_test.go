@@ -130,4 +130,24 @@ func TestLinkedCore(t *testing.T) {
 	if strings.Contains(string(read("/files?siteId=local&path=/", "", 200)), "云盘") {
 		t.Fatal("stale folder after detach")
 	}
+	const backup = `{"driver":"WebDav","mount_path":"/恢复","addition":"{\"address\":\"https://127.0.0.1:1\",\"root_folder_path\":\"/Photos\",\"username\":\"demo\",\"password\":\"private-test-password\"}"}`
+	const restore = "/sites/local/restore"
+	if err := json.Unmarshal(change("POST", restore, backup, "first", 201), &mounted); err != nil || !mounted.Data.Managed {
+		t.Fatal("restore failed")
+	}
+	change("POST", restore, backup, "second", 409)
+	change("POST", restore, strings.Replace(backup, "WebDav", "Local", 1), "third", 422)
+	path = prefix + "/" + mounted.Data.ID
+	change("PUT", path, `{"enabled":false}`, mounted.Data.Rev, 200)
+	if !strings.Contains(string(read(path, "", 200)), `"disabled"`) {
+		t.Fatal("disable failed")
+	}
+	if err := json.Unmarshal(read(path, "", 200), &mounted); err != nil {
+		t.Fatal(err)
+	}
+	change("PUT", path, `{"enabled":true}`, mounted.Data.Rev, 200)
+	if err := json.Unmarshal(read(path, "", 200), &mounted); err != nil {
+		t.Fatal(err)
+	}
+	change("DELETE", path, "", mounted.Data.Rev, 200)
 }

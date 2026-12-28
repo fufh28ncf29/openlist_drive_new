@@ -46,7 +46,7 @@ func (s *server) mounts(w response, r *http.Request, route, site string, a *sess
 					fields = append(fields, map[string]any{"name": key, "type": kind, "required": true})
 				}
 			}
-			out = append(out, map[string]any{"name": name, "fields": fields, "proxyStream": true, "webdavProxy": true, "writable": name == "WebDav"})
+			out = append(out, map[string]any{"name": name, "fields": fields, "proxyStream": true, "webdavProxy": true, "writable": name == "WebDav", "restorable": restorable(name)})
 		}
 		return 200, out
 	}
@@ -54,6 +54,9 @@ func (s *server) mounts(w response, r *http.Request, route, site string, a *sess
 	if err != nil {
 		remoteError(w, err)
 		return 0, nil
+	}
+	if route == "restore" {
+		return restoreMount(w, r, a.client, list, raw)
 	}
 	if route == "storages" && r.Method == "GET" {
 		pageOf(w, r, list)
@@ -115,6 +118,25 @@ func (s *server) mounts(w response, r *http.Request, route, site string, a *sess
 			return 0, nil
 		}
 		return 200, map[string]bool{"ok": true}
+	}
+	if id != 0 {
+		var toggle struct {
+			Enabled *bool `json:"enabled"`
+		}
+		if wire.Object(raw, &toggle) == nil && toggle.Enabled != nil {
+			if *toggle.Enabled != current.Enabled {
+				if err := a.client.ToggleMount(ctx, id, *toggle.Enabled); err != nil {
+					remoteError(w, err)
+					return 0, nil
+				}
+				s.started = time.Now()
+			}
+			return 200, map[string]bool{"ok": true}
+		}
+		if current.Restore || !current.Enabled {
+			w.fail(403, "forbidden")
+			return 0, nil
+		}
 	}
 	var in davInput
 	var o struct {

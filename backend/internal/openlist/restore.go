@@ -1,0 +1,62 @@
+package openlist
+
+import (
+	"context"
+	"strconv"
+)
+
+const restoreMarker = "drive-restore-v1"
+
+// Restore only client-side storage settings. Never copy an upstream ID,
+// status, remark, redirect proxy, account or server-wide authentication.
+type BackupMount struct {
+	Driver          string `json:"driver"`
+	Mount           string `json:"mount_path"`
+	Addition        string `json:"addition"`
+	Order           int    `json:"order"`
+	CacheExpiration int    `json:"cache_expiration"`
+	DisableIndex    bool   `json:"disable_index"`
+	EnableSign      bool   `json:"enable_sign"`
+	OrderBy         string `json:"order_by"`
+	OrderDirection  string `json:"order_direction"`
+	ExtractFolder   string `json:"extract_folder"`
+	ProxyRange      bool   `json:"proxy_range"`
+}
+
+func (c Client) Restore(ctx context.Context, in BackupMount) (Storage, error) {
+	body := struct {
+		BackupMount
+		Remark string `json:"remark"`
+		Proxy  bool   `json:"web_proxy"`
+		Policy string `json:"webdav_policy"`
+	}{in, restoreMarker, true, "native_proxy"}
+	var result struct{ ID uint64 }
+	err := c.call(ctx, "/api/admin/storage/create", body, &result)
+	if err != nil || result.ID == 0 {
+		// OpenList can persist the record before Init fails. Report the
+		// actual row instead of retrying a potentially successful write.
+		list, check := c.Storages(ctx)
+		if check == nil {
+			for _, v := range list {
+				if v.Restore && v.Driver == in.Driver && v.Mount == in.Mount {
+					return v, nil
+				}
+			}
+		}
+		return Storage{}, ErrUpstream
+	}
+	var row rawStorage
+	err = c.call(ctx, "/api/admin/storage/get?id="+strconv.FormatUint(result.ID, 10), nil, &row)
+	if err != nil || uint64(row.ID) != result.ID || row.Mount != in.Mount || row.Driver != in.Driver || row.Remark != restoreMarker {
+		return Storage{}, ErrUpstream
+	}
+	return row.public(), nil
+}
+
+func (c Client) ToggleMount(ctx context.Context, id uint64, enabled bool) error {
+	action := "disable"
+	if enabled {
+		action = "enable"
+	}
+	return c.call(ctx, "/api/admin/storage/"+action+"?id="+strconv.FormatUint(id, 10), struct{}{}, nil)
+}
