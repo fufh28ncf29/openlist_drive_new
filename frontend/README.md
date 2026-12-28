@@ -29,20 +29,20 @@ npm test
 
 ## iOS、LiveContainer 与 Android
 
-共用 `src-tauri/src/host.rs` 的进程内入口。生成移动工程前运行 `npm run icons`。在带目标 SDK 的宿主使用 `npm run tauri ios init` 或 `npm run tauri android init`，按后端说明为目标架构编译 `mobile/cbridge`。iOS 需要 `libdrive.a` 与系统 SQLite，Android 需要 `libdrive.so` 随对应 ABI 安装，Rust 编译时设置 `DRIVE_MOBILE_LIB_DIR` 指向对应库目录。生成工程、移动端密钥存储接线、回环 HTTP/WS 权限和后台恢复仍需原生验证。不要把局域网开发地址加入正式配置。
+四端入口和验证步骤见[原生工程](../docs/NATIVE.md)。移动端复用 `src-tauri/src/host.rs` 的进程内桥接，自动从 `binaries/<Rust target>/` 链接，也可指定 `DRIVE_MOBILE_LIB_DIR`。移动工程由锁定的 Tauri CLI 和仓库中的配置重建。
 
 ## 当前范围
 
 - `src/main.tsx` 负责站点、历史、窄屏导航、播放栏与主题。`src/styles.css` 和 `src/layers.css` 定义颜色、间距、断点、弹窗与减少动态效果。
 - `src/api.ts` 负责启动、鉴权、事件重连、上传与作业状态。令牌只保存在内存中。`src-tauri/src/media.rs` 只接收文件 ID，带鉴权分段读取音视频。
-- `src/FileBrowser.tsx` 负责虚拟列表、可缩放网格、上下文菜单、收藏和批量操作。搜索范围为已索引内容。`src/Media.tsx` 提供图像、实况、音视频、PDF 和文本预览，格式支持取决于平台和已配置工具。
+- `src/FileBrowser.tsx` 负责虚拟列表、可缩放网格、上下文菜单、收藏和批量操作。搜索范围为已索引内容。`src/Media.tsx` 提供图像、实况、音视频、PDF 和文本预览，`src/Video.tsx` 负责播放、续播、跳转超时恢复和倍速。原片使用系统解码。配置含 libx264 的 FFmpeg 后可主动生成兼容副本。
 - `src/Center.tsx` 和 `src/LibraryTools.tsx` 负责媒体目录、搜索、月份定位、照片多选、收藏与隐藏。月份按系统时区请求 Go 时间桶，原图和实况复用文件预览。
 - `src/Cinema.tsx` 提供选集、已看标记、手动纠错、命名策略、改名计划预览及刮削。只有影视目录可用整理功能。个人视频仅重读本地资料。自动改名会改变站点文件，默认关闭。
 - `src/Music.tsx` 使用 Go 的逻辑队列和会话事件控制播放。点曲目从当前已加载列表的所选位置开始。可管理歌单、循环和随机播放，优先查询本地歌词，选择 LRCLIB 才联网。
 - `src/Books.tsx` 使用章节与段落位置手动保存进度，可创建备注书签。书源面板支持手选 JSON 文件、测试、检索与订阅。内联请求整体限制 1 MiB，只支持后端声明式规则子集。不要导入含凭据的配置。
 - `src/Sync.tsx` 提供规则、预演、执行、冲突、跨设备数据及单文件传输。新建 Tauri 配置会启用 `privateWorkspace`，在当前应用配置下创建独立的 workspace 子目录。旧配置保持原样，可按需在 runtime.json 中加入 `"privateWorkspace":true` 后重启。其他本地目录需宿主显式注册 roots 与 rootPaths。
 - `src/Nas.tsx` 包含服务地址、备用路由、DSM 验证码、卷与硬盘、容器、Tailscale 节点、qBittorrent 路径映射与离线任务。NAS 登录会话不跨进程重启。OpenList 离线任务仅支持移除，qBittorrent 另有暂停、恢复与校验。页面移除任务不请求删除数据。
-- `src/System.tsx` 和 `src/Panels.tsx` 展示工具可用性、根目录索引状态、资源设置、任务明细、运行日志、审计与诊断导出。受限于现有 Go 路由，尚未接入驱动与存储增删、旧库迁移或内核重启。
+- `src/System.tsx` 和 `src/Panels.tsx` 展示工具可用性、根目录索引状态、资源设置、任务明细、运行日志、审计与诊断导出。`src/Mounts.tsx` 在本机站点提供驱动列表和 HTTPS WebDAV 配置。密码由内嵌 OpenList 保存，建议使用独立应用密码。尚未接入通用驱动编辑、旧库迁移或内核热重启。
 
 ## 验证范围
 

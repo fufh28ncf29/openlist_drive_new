@@ -1,3 +1,3 @@
-- 已完成｜2A–2J Go 服务，阶段 3 统一前端、文件与预览、相册月份与多选、影院选集与改名刮削、队列与歌单、书源与书签、同步与传输、NAS、离线下载、站点及诊断。
-- 核心入口｜backend/{cmd/drive-sidecar,mobile,internal/transport/httpapi}，frontend/{src-tauri/src/lib.rs,src/{main,FileBrowser,Media,Center,Cinema,Music,Books,Sync,Nas,System}.tsx}。
-- 遗留｜默认 Stub，实核须链接。新配置仅开放应用目录，视频依赖系统解码，书源限 CSS 子集。驱动管理、旧库迁移、移动工程、真机与 LiveContainer、真实 NAS 和在线源待接或待验。
+- 已完成｜2A–2J Go 服务、阶段 3 统一前端和四大中心。阶段 4 真实 OpenList、本机文件与 WebDAV 管理、续播与兼容转码、Android Keystore 接线。四端原生编译检查和 17 项浏览器测试通过。
+- 核心入口｜native/{prepare,mobile,smoke}.py，backend/{host,cmd/drive-sidecar,mobile/cbridge,internal/transport/httpapi}，frontend/{src-tauri/src/lib.rs,src/{main,Video,Mounts}.tsx}。详见 docs/NATIVE.md。
+- 遗留｜裸 Go 调试构建仍用 Stub。移动端仅 ARM64，真机与 LiveContainer、跨重启凭据、真实 NAS 和长视频拖动待验。兼容转换依赖 FFmpeg，输入输出各限 2 GiB。通用驱动编辑、旧库迁移、完整书源规则未完成。
