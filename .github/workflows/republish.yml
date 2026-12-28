@@ -5,7 +5,8 @@ on:
     paths: ['.github/workflows/republish.yml']
 jobs:
   publish:
-    if: startsWith(github.event.head_commit.message, 'device-upload: macos ')
+    if: >-
+      startsWith(github.event.head_commit.message, 'device-upload: macos ')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
