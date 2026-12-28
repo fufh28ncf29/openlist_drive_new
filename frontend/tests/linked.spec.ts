@@ -68,6 +68,9 @@ test("OpenList official JSON preview, encrypted files, restore and conflict hand
   await button("移除挂载").click();
   await button("确认移除").click();
   await expect(page.getByText("已移除挂载")).toBeVisible();
+  expect(writes).toHaveLength(1);
+  expect(JSON.parse(writes[0]).driver).toBe("Crypt");
+  writes.length = 0;
   await button("导入备份").click();
   await choose({ encrypted:"", settings:[{value:"server-token"}], storages:[
     row, {...row, driver:"Local", mount_path:"/本机文件"}, {...row, driver:"unavailable", mount_path:"/不支持"},
