@@ -51,7 +51,23 @@ test("OpenList official JSON preview, encrypted files, restore and conflict hand
     name:"openlist_backup.json", mimeType:"application/json", buffer: Buffer.from(JSON.stringify(json)),
   });
   await page.goto("/");
+  await page.setViewportSize({width:390, height:844});
+  await button("管理").click();
   await button("OpenList 后台管理").click();
+  await button("添加存储").click();
+  await expect(page.getByLabel("存储驱动")).toHaveValue("Crypt");
+  await expect(page.getByLabel("密文所在的源目录")).toBeVisible();
+  await page.getByLabel("存储驱动").selectOption("Quark");
+  await expect(page.getByLabel("Cookie")).toHaveAttribute("type", "password");
+  await page.getByLabel("存储驱动").selectOption("Crypt");
+  await page.getByLabel("挂载路径").fill("/测试密文");
+  await page.getByLabel("密文所在的源目录").fill("/本机文件/源");
+  await page.getByLabel(/^密码/).fill("test-only");
+  await button("添加到本机").click();
+  await expect(page.getByText("/测试密文", {exact:true})).toBeVisible();
+  await button("移除挂载").click();
+  await button("确认移除").click();
+  await expect(page.getByText("已移除挂载")).toBeVisible();
   await button("导入备份").click();
   await choose({ encrypted:"", settings:[{value:"server-token"}], storages:[
     row, {...row, driver:"Local", mount_path:"/本机文件"}, {...row, driver:"unavailable", mount_path:"/不支持"},

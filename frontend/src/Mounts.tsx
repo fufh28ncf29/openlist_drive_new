@@ -1,3 +1,4 @@
+import { DriverForm, type Driver } from "./DriverForm";
 import { Restore } from "./Restore";
 import { useState } from "react";
 import { write } from "./api";
@@ -26,10 +27,10 @@ const root = "/sites/local/storages";
 
 export function Mounts({ close }: { close: () => void }) {
   const list = usePages<Mount>(root);
-  const drivers = useResource<{ name: string; writable: boolean }[]>(
+  const drivers = useResource<Driver[]>(
     "/sites/local/drivers",
   );
-  const [mode, set] = useState<"browse" | "save" | "remove" | "restore">("browse");
+  const [mode, set] = useState<"browse" | "save" | "remove" | "restore" | "driver">("browse");
   const [importing, setImporting] = useState(false);
   const [selected, select] = useState<Mount>();
   const w = useWork();
@@ -63,7 +64,9 @@ export function Mounts({ close }: { close: () => void }) {
   }
   return (
     <Modal label="OpenList 后台管理" close={() => { if (!w.busy && !importing) close(); }}>
-      {mode === "restore" ? (
+      {mode === "driver" ? (
+        <DriverForm drivers={drivers.data?.filter((d) => d.restorable && d.additional?.length) || []} back={done} lock={setImporting} />
+      ) : mode === "restore" ? (
         <Restore back={done} busy={importing} setBusy={setImporting} />
       ) : mode === "browse" ? (
         <>
@@ -71,6 +74,9 @@ export function Mounts({ close }: { close: () => void }) {
             <strong>本机存储</strong>
             <button className="btn primary" disabled={w.busy} onClick={() => set("restore")}>导入备份</button>
           </div>
+          {drivers.data?.some((d) => d.restorable && d.additional?.length) && (
+            <button className="btn" disabled={w.busy} onClick={() => set("driver")}>添加存储</button>
+          )}
           <p className="muted break-all">
             已加载驱动 ·{" "}
             {drivers.data?.map((d) => d.name).join("、") || "读取中"}
@@ -222,7 +228,7 @@ export function Mounts({ close }: { close: () => void }) {
           )}
         </>
       )}
-      {mode !== "restore" && w.status}
+      {mode !== "restore" && mode !== "driver" && w.status}
     </Modal>
   );
 }

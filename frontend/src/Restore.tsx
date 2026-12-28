@@ -56,7 +56,7 @@ async function decode(file: File, password: string): Promise<Row[]> {
   }
   return data.storages.map((raw: Record<string, unknown>) => {
     const row: Record<string, unknown> = {};
-    for (const k of fields) if (raw && Object.hasOwn(raw, k)) row[k] = read(raw[k]);
+    for (const k of fields) if (raw && Object.prototype.hasOwnProperty.call(raw, k)) row[k] = read(raw[k]);
     if (typeof row.addition === "object") row.addition = JSON.stringify(row.addition);
     for (const k of ["driver", "mount_path", "addition"]) if (typeof row[k] !== "string") row[k] = "";
     return row as Row;
@@ -65,6 +65,7 @@ async function decode(file: File, password: string): Promise<Row[]> {
 
 function skip(row: Row, drivers: Set<string>, paths: Set<string>) {
   const path = row.mount_path;
+  if (path.trim() !== path || path.includes("\\") || (path.length > 1 && path.endsWith("/"))) return "路径无效";
   if (!path.startsWith("/") || path.includes("//") || path.split("/").some((s) => s === ".." || s === "."))
     return "路径无效";
   if (row.driver === "Local" || path === "/本机文件" || path.startsWith("/本机文件/")) return "保留本机目录";

@@ -33,7 +33,11 @@ func validBackupMount(in openlist.BackupMount) bool {
 		return false
 	}
 	for key, value := range values {
-		if key != strings.ToLower(key) || (strings.Contains(key, "insecure") && value != false) {
+		lower := strings.ToLower(key)
+		if strings.Contains(lower, "insecure") && value != false {
+			return false
+		}
+		if key != lower && (in.Driver == "WebDav" || in.Driver == "OpenList" || in.Driver == "Crypt") {
 			return false
 		}
 	}

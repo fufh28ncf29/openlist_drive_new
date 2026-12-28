@@ -34,6 +34,11 @@ func (s *server) mounts(w response, r *http.Request, route, site string, a *sess
 			remoteError(w, err)
 			return 0, nil
 		}
+		forms, err := a.client.DriverForms(ctx)
+		if err != nil {
+			remoteError(w, err)
+			return 0, nil
+		}
 		out := []map[string]any{}
 		for _, name := range names {
 			fields := []map[string]any{}
@@ -46,7 +51,7 @@ func (s *server) mounts(w response, r *http.Request, route, site string, a *sess
 					fields = append(fields, map[string]any{"name": key, "type": kind, "required": true})
 				}
 			}
-			out = append(out, map[string]any{"name": name, "fields": fields, "proxyStream": true, "webdavProxy": true, "writable": name == "WebDav", "restorable": restorable(name)})
+			out = append(out, map[string]any{"name": name, "fields": fields, "proxyStream": true, "webdavProxy": true, "writable": name == "WebDav", "restorable": restorable(name), "additional": forms[name].Additional})
 		}
 		return 200, out
 	}

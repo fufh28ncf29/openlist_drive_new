@@ -60,3 +60,21 @@ func (c Client) ToggleMount(ctx context.Context, id uint64, enabled bool) error 
 	}
 	return c.call(ctx, "/api/admin/storage/"+action+"?id="+strconv.FormatUint(id, 10), struct{}{}, nil)
 }
+
+type DriverField struct {
+	Name     string `json:"name"`
+	Type     string `json:"type"`
+	Default  string `json:"default"`
+	Options  string `json:"options"`
+	Required bool   `json:"required"`
+}
+
+type DriverForm struct {
+	Additional []DriverField `json:"additional"`
+}
+
+func (c Client) DriverForms(ctx context.Context) (map[string]DriverForm, error) {
+	var forms map[string]DriverForm
+	err := c.call(ctx, "/api/admin/driver/list", nil, &forms)
+	return forms, err
+}

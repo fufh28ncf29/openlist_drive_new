@@ -43,8 +43,8 @@ Ticket = {ticket:str,expiresAt:Time}
 |POST /kernel/actions|KernelAction|202 Job|控制本机内核，拒绝不安全的重复初始化|
 |GET /settings|-|Settings|本地设置|
 |PATCH /settings|SettingsPatch|Settings|更新资源限制与默认站点|
-|POST /config/export|-|202 Job|导出脱敏配置到临时制品|
-|POST /config/import|Import|202 Job|预检或按预检版本导入|
+|POST /config/export|-|202 Job|规划中，导出脱敏配置到临时制品|
+|POST /config/import|Import|202 Job|规划中，完整配置预检与导入|
 |POST /migration/inspect|Legacy|202 Job|只读识别旧库与归属冲突|
 |POST /migration/apply|PlanRef|202 Job|备份、转换与完整性检查|
 |GET /sites|-|Site[]|本机与远端 OpenList|
@@ -56,6 +56,7 @@ Ticket = {ticket:str,expiresAt:Time}
 |POST /sites/{siteId}/logout|-|Ok|清除会话|
 |GET /sites/{siteId}/me|-|Account|当前身份与权限|
 |PUT /sites/{siteId}/password|Password|Ok|修改当前账号密码|
+|POST /sites/local/restore|BackupMount|201 Storage|仅在本机添加单个已选挂载，重名返回 409|
 |GET /sites/{siteId}/drivers|-|Driver[]|驱动参数及代理能力|
 |GET /sites/{siteId}/storages|PageQ|Page<Storage>|列举存储|
 |POST /sites/{siteId}/storages|StorageInput|201 Storage|新增存储|
@@ -79,15 +80,17 @@ SitePatch = {name?:str,baseUrl?:str}
 Login = {username:str,password:str,otp?:str} or {token:str}
 Password = {oldPassword:str,newPassword:str}
 Account = {id:ID,username:str,permissions:str[]}
-Driver = {name:str,proxyStream:bool,webdavProxy:bool,fields:Field[],writable?:bool}
+Driver = {name:str,proxyStream:bool,webdavProxy:bool,fields:Field[],writable?:bool,restorable?:bool,additional?:DriverField[] or null}
 Field = {name:str,type:"text/number/bool/secret",required:bool}
 StorageInput = {driver:str,mountPath:str,enabled:bool,options:obj,secrets?:Map<str>}
-Storage = Ref & {driver:str,mountPath:str,enabled:bool,options:obj,status:str,managed?:bool}
+Storage = Ref & {driver:str,mountPath:str,enabled:bool,options:obj,status:str,managed?:bool,imported?:bool}
 ```
 
 capabilities 固定键包含 localKernel、systemSQLite、range、rclone、ffmpeg、ffprobe、trash、versions、remoteLyrics、bookSources、nas。Storage 的 mountPath 仅指 OpenList 内部虚拟目录。options 仅允许驱动声明的非秘密字段。远端连接默认 HTTPS，回环和获明确授权的局域网站点除外。重定向不得将认证头跨源转发。
 
-阶段 4 先开放本机站点 local 的驱动与存储管理。WebDav 创建要求 enabled=true、单层 mountPath、options.address 为 HTTPS、options.username 非空、secrets.password 非空。PUT 仅允许更新本应用创建的挂载密码，省略 secrets 时保持原值。修改和移除需 If-Match，移除只解绑并清理目录索引。上游保存凭据，前端响应不返回密码、任意 addition 或驱动错误文本。loaded 表示驱动已加载，连接在实际打开目录时验证。其他驱动只显示状态。
+阶段 4 先开放本机站点 local 的驱动与存储管理。WebDav 创建要求 enabled=true、单层 mountPath、options.address 为 HTTPS、options.username 非空、secrets.password 非空。PUT 仅允许更新本应用创建的挂载密码，省略 secrets 时保持原值。修改和移除需 If-Match，移除只解绑并清理目录索引。上游保存凭据，前端响应不返回密码、任意 addition 或驱动错误文本。loaded 表示驱动已加载，连接在实际打开目录时验证。对 managed 挂载也可 PUT {"enabled":bool} 切换状态，仍需 If-Match。
+
+官方备份 JSON 在前端预览，按选中项逐一 POST，使用独立 Idempotency-Key。BackupMount 为 backend/internal/openlist/restore.go 中定义的字段子集，至少含 driver、mount_path 和 JSON 字符串 addition。服务端校验已注册驱动、允许列表、路径和现有挂载，重新分配 ID。Storage.status 为 error 时记录已持久化但驱动加载失败。DriverField 来自内核表单定义，含 name、type、default、options、required。仅 restorable 驱动可通过该入口创建。
 
 ## 3. 文件、索引、预览与分享
 

@@ -17,8 +17,19 @@ Windows、macOS、iOS 和 Android 共用 frontend 的 React 页面与 backend �
 - 桌面可用 `python native/smoke.py` 检查父管道、内核鉴权、目录及重启。`npm run desktop` 在 frontend 内执行，显式设置 DRIVE_STUB=1 才会以远端调试模式启动。
 - Android 的应用网络策略仅为回环和 Tauri 内部域名放行明文连接。AndroidVault 在 Activity 的 super.onCreate 之前安装，JNI 和 gomobile 两种宿主共用同一密钥实现。Activity 重建沿用同一进程中的提供者。开发设备连接固定的本地调试服务器时可用 `adb reverse tcp:1420 tcp:1420`。
 - iOS 使用系统 SQLite，通过 sqlite_omit_load_extension 排除 Apple 系统库未导出的动态扩展函数，加载前检查目录及原有配置路径，保留 LiveContainer 的启动守卫。Keychain 或 Android Keystore 无法使用时，远端 OpenList 登录会话只保存在内存中。WebDAV 挂载凭据由内嵌 OpenList 独立保存。
-- 内嵌内核目前注册 Local、WebDav、Crypt。首次启动空库时创建“本机文件”，仅指向本应用的 OpenList/Files。用于同步的 workspace 与此目录分离。服务与诊断中的“本机存储”可添加 HTTPS WebDAV、替换密码或移除本应用创建的 WebDAV 挂载。
+- 首次启动空库时创建“本机文件”，仅指向应用私有的 OpenList/Files。用于同步的 workspace 与此目录分离。驱动注册清单见 backend/host/service.go.in。
 - 浏览器测试在 frontend 运行 `npm test`。设置 DRIVE_REAL_HOST=1、DRIVE_SIDECAR 为已链接的桌面进程绝对路径后，会切换到真实内核测试，使用临时配置与本机占位地址。媒体测试可另指定 DRIVE_FFMPEG、DRIVE_FFPROBE。
+
+## OpenList 后台管理
+
+以下功能在 v0.3.0-device.1 之后加入源码。桌面侧栏选择「OpenList 后台管理」，手机从「管理」进入。也可从本机站点的「服务与诊断 → 本机存储」进入。同一页面始终管理设备内嵌的 OpenList，不写入正在浏览的远端站点。未启动本机内核时入口不可用。
+
+1. 选择「导入备份」，打开官方「备份与恢复」导出的 JSON。若导出时启用加密，输入当时设置的密码。仅在应用内读取文件，原文件和备份密码不会发给 Go 服务。
+2. 预览并勾选可信挂载。检查驱动与路径。默认跳过 Local、已停用项、不支持的驱动和重名路径。WebDAV 与 OpenList 驱动要求 HTTPS。Crypt 依赖源目录，务必同时选中源挂载或确保它已存在。
+3. 确认后逐项创建，再加载 Crypt。驱动可能直接连接其配置的服务，凭据会保存到本机 OpenList。检查结果并打开目录验证授权。单项出错不会撤销其他成功项，重试时已写入的路径会跳过。加载失败但配置已保存时，可先移除该挂载再重新添加。
+4. 无备份时选择「添加存储」。表单来自内核驱动定义，凭据由用户填写。此入口不包含第三方扫码或 OAuth 授权向导。
+
+文件上限 16 MiB、1000 个挂载，单项 addition 上限 512 KiB。此功能只迁移存储，不迁移服务器账户、全局设置、元信息、分享、代理地址或旧版应用数据库，也不开放管理员令牌或原版网页后台。
 
 ## 实机测试包
 
