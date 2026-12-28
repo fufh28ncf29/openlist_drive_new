@@ -90,7 +90,7 @@ export function Filters({
       >
         <input
           type="search"
-          placeholder="搜索当前媒体库"
+          placeholder="搜媒体"
           aria-label="搜索当前媒体库"
           value={text}
           onChange={(e) => {

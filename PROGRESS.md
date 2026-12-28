@@ -1,3 +1,3 @@
-- 已完成｜2A–2J Go 双入口、SQLite、HTTP/WS、站点、索引、同步传输、媒体、NAS 与诊断。阶段 3 首批统一前端、响应式文件管理、媒体预览和四个中心基础浏览。
-- 核心入口｜backend/{cmd/drive-sidecar,mobile,host/link.py,internal/transport/httpapi}，frontend/{src/main.tsx,src/api.ts,src/FileBrowser.tsx,src/Media.tsx,src/Center.tsx,src-tauri/src/lib.rs}。
-- 遗留｜默认 Stub，实核须链接，FFmpeg 须配置。四端真机、移动工程、LiveContainer 和真实 NAS 待验。视频依赖系统解码，书源与格式有限，中心高级操作、同步和 NAS 管理界面待接。
+- 已完成｜2A–2J Go 服务，阶段 3 统一前端、文件与预览、相册月份与多选、影院选集与改名刮削、队列与歌单、书源与书签、同步与传输、NAS、离线下载、站点及诊断。
+- 核心入口｜backend/{cmd/drive-sidecar,mobile,internal/transport/httpapi}，frontend/{src-tauri/src/lib.rs,src/{main,FileBrowser,Media,Center,Cinema,Music,Books,Sync,Nas,System}.tsx}。
+- 遗留｜默认 Stub，实核须链接。新配置仅开放应用目录，视频依赖系统解码，书源限 CSS 子集。驱动管理、旧库迁移、移动工程、真机与 LiveContainer、真实 NAS 和在线源待接或待验。

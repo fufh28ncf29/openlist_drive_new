@@ -36,4 +36,14 @@ npm test
 - `src/main.tsx` 负责站点、历史、窄屏导航、播放栏与主题。`src/styles.css` 和 `src/layers.css` 定义颜色、间距、断点、弹窗与减少动态效果。
 - `src/api.ts` 负责启动、鉴权、事件重连、上传与作业状态。令牌只保存在内存中。`src-tauri/src/media.rs` 只接收文件 ID，带鉴权分段读取音视频。
 - `src/FileBrowser.tsx` 负责虚拟列表、可缩放网格、上下文菜单、收藏和批量操作。搜索范围为已索引内容。`src/Media.tsx` 提供图像、实况、音视频、PDF 和文本预览，格式支持取决于平台和已配置工具。
-- `src/Center.tsx` 已接入媒体目录、扫描、按日期浏览照片、播放与章节阅读。影院多文件标题目前打开首个文件。高级刮削配置、完整选集、歌词队列、书源管理和相册时间轴定位仍待接入。同步和 NAS 目前只在后端提供能力。
+- `src/Center.tsx` 和 `src/LibraryTools.tsx` 负责媒体目录、搜索、月份定位、照片多选、收藏与隐藏。月份按系统时区请求 Go 时间桶，原图和实况复用文件预览。
+- `src/Cinema.tsx` 提供选集、已看标记、手动纠错、命名策略、改名计划预览及刮削。只有影视目录可用整理功能。个人视频仅重读本地资料。自动改名会改变站点文件，默认关闭。
+- `src/Music.tsx` 使用 Go 的逻辑队列和会话事件控制播放。点曲目从当前已加载列表的所选位置开始。可管理歌单、循环和随机播放，优先查询本地歌词，选择 LRCLIB 才联网。
+- `src/Books.tsx` 使用章节与段落位置手动保存进度，可创建备注书签。书源面板支持手选 JSON 文件、测试、检索与订阅。内联请求整体限制 1 MiB，只支持后端声明式规则子集。不要导入含凭据的配置。
+- `src/Sync.tsx` 提供规则、预演、执行、冲突、跨设备数据及单文件传输。新建 Tauri 配置会启用 `privateWorkspace`，在当前应用配置下创建独立的 workspace 子目录。旧配置保持原样，可按需在 runtime.json 中加入 `"privateWorkspace":true` 后重启。其他本地目录需宿主显式注册 roots 与 rootPaths。
+- `src/Nas.tsx` 包含服务地址、备用路由、DSM 验证码、卷与硬盘、容器、Tailscale 节点、qBittorrent 路径映射与离线任务。NAS 登录会话不跨进程重启。OpenList 离线任务仅支持移除，qBittorrent 另有暂停、恢复与校验。页面移除任务不请求删除数据。
+- `src/System.tsx` 和 `src/Panels.tsx` 展示工具可用性、根目录索引状态、资源设置、任务明细、运行日志、审计与诊断导出。受限于现有 Go 路由，尚未接入驱动与存储增删、旧库迁移或内核重启。
+
+## 验证范围
+
+浏览器联调默认使用合成媒体和临时 OpenList 上游。测试不会向真实下载站点发送任务，也不会操作真实 NAS。DSM、容器、Tailscale 和远程下载的协议覆盖见后端 runtime 中的 nas_test.go 与 nas_offline_test.go。在线刮削、第三方书源、在线歌词和四端 WebView 仍需真实服务或设备验证。

@@ -1,10 +1,11 @@
-import { Nas, Downloads } from "./Nas";
+import { Activity } from "lucide-react";
+
 import { CloudDownload, HardDrive } from "lucide-react";
 import { Sync } from "./Sync";
 import { FolderSync } from "lucide-react";
 import { usePlayer, QueueBar } from "./Music";
 import { createRoot } from "react-dom/client";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useQuery, QueryClientProvider } from "@tanstack/react-query";
 import { motion, MotionConfig } from "motion/react";
 import {
@@ -42,15 +43,26 @@ import {
 import { FileBrowser, type Place, type Clipboard } from "./FileBrowser";
 import { Login, Preferences, Tasks } from "./Panels";
 import { AudioBar, Preview, type Picture } from "./Media";
-import { Center } from "./Center";
+
 import logo from "../logo.svg";
 import "./styles.css";
 import "./layers.css";
 import "./workspace.css";
+const System = lazy(() =>
+  import("./System").then((m) => ({ default: m.System })),
+);
+const Center = lazy(() =>
+  import("./Center").then((m) => ({ default: m.Center })),
+);
+const Nas = lazy(() => import("./Nas").then((m) => ({ default: m.Nas })));
+const Downloads = lazy(() =>
+  import("./Nas").then((m) => ({ default: m.Downloads })),
+);
 const management = [
   ["sync", "同步中心", FolderSync],
   ["nas", "NAS 管理", HardDrive],
   ["downloads", "离线下载", CloudDownload],
+  ["system", "服务与诊断", Activity],
 ] as const;
 const navs = [
   ["files", "全部文件", Files],
@@ -340,32 +352,42 @@ function Drive({
             onClick={() => layer("settings")}
           />
         </header>
-        {place.view === "nas" ? (
-          <Nas site={site.id} />
-        ) : place.view === "downloads" ? (
-          <Downloads site={site.id} />
-        ) : place.view === "sync" ? (
-          <Sync site={site.id} notify={notify} />
-        ) : place.view === "tasks" ? (
-          <Tasks notify={notify} />
-        ) : selected ? (
-          <Center
-            player={player}
-            key={selected[0]}
-            site={site.id}
-            kind={selected[0]}
-            title={selected[1]}
-            open={open}
-            notify={notify}
-          />
-        ) : (
-          <FileBrowser
-            key={at + place.view + place.path + place.search}
-            {...{ place, navigate, open, notify, clipboard, clip, progress }}
-            uploading={!!transfer}
-            site={site.id}
-          />
-        )}
+        <Suspense
+          fallback={
+            <div className="empty">
+              <Spinner />
+            </div>
+          }
+        >
+          {place.view === "system" ? (
+            <System site={site.id} />
+          ) : place.view === "nas" ? (
+            <Nas site={site.id} />
+          ) : place.view === "downloads" ? (
+            <Downloads site={site.id} />
+          ) : place.view === "sync" ? (
+            <Sync site={site.id} notify={notify} />
+          ) : place.view === "tasks" ? (
+            <Tasks notify={notify} />
+          ) : selected ? (
+            <Center
+              player={player}
+              key={selected[0]}
+              site={site.id}
+              kind={selected[0]}
+              title={selected[1]}
+              open={open}
+              notify={notify}
+            />
+          ) : (
+            <FileBrowser
+              key={at + place.view + place.path + place.search}
+              {...{ place, navigate, open, notify, clipboard, clip, progress }}
+              uploading={!!transfer}
+              site={site.id}
+            />
+          )}
+        </Suspense>
         <div className="dock">
           {transfer && (
             <div className="upload-bar">
@@ -401,7 +423,11 @@ function Drive({
               媒体
             </button>
             {nav(navs[2])}
-            <button className="nav-item" onClick={() => layer("manage")}>
+            <button
+              className="nav-item"
+              aria-current={manage ? "page" : undefined}
+              onClick={() => layer("manage")}
+            >
               <Settings size={19} />
               管理
             </button>

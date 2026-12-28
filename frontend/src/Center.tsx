@@ -170,6 +170,10 @@ export function Center({
           exclude: [],
         });
         target = lib.id;
+        clear();
+        filterBy("");
+        search("");
+        choose(undefined);
         add(false);
         select(target);
         await libs.refetch();

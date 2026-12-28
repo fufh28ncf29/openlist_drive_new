@@ -323,6 +323,16 @@ export function subscribe(onStatus: (online: boolean) => void) {
         }
         after = e.seq;
         const scope = e.type.split(".")[0];
+        if (scope === "download")
+          void cache.invalidateQueries(
+            { queryKey: ["pages", "/downloads"] },
+            { cancelRefetch: false },
+          );
+        if (scope === "nas")
+          void cache.invalidateQueries(
+            { queryKey: ["resource", "/nas/devices"] },
+            { cancelRefetch: false },
+          );
         const keys: Record<string, string[]> = {
           job: ["jobs"],
           files: ["files", "favorites"],
@@ -330,7 +340,8 @@ export function subscribe(onStatus: (online: boolean) => void) {
           photos: ["center"],
           site: ["sites"],
           kernel: ["status"],
-          music: ["center"],
+          music: e.type === "music.queue.changed" ? [] : ["center"],
+          books: ["center"],
           cinema: ["center"],
         };
         for (const k of keys[scope] ?? [])

@@ -393,3 +393,23 @@ test("register and unlink a NAS without contacting it, submit local offline task
   ).toContainText("OpenList / aria2");
   await fits(p);
 });
+
+test("system health, resource CAS, logs, sites and audit", async ({
+  page: p,
+}) => {
+  await button(p, "服务与诊断").click();
+  await expect(p.getByText("内嵌 OpenList")).toBeVisible();
+  await button(p, "资源与日志").click();
+  await p.getByLabel("并发数").fill("4");
+  await button(p, "保存设置").click();
+  await expect(p.locator("dialog")).toHaveCount(0);
+  await button(p, "资源与日志").click();
+  await expect(p.getByLabel("并发数")).toHaveValue("4");
+  await p.keyboard.press("Escape");
+  for (const label of ["运行日志", "操作审计", "管理站点"]) {
+    await button(p, label).click();
+    await expect(p.getByRole("dialog")).toHaveAccessibleName(label);
+    await fits(p);
+    await p.keyboard.press("Escape");
+  }
+});

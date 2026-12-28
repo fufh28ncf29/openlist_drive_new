@@ -255,3 +255,66 @@ textarea {
     min-width: 42px;
   }
 }
+@media (min-width: 721px) and (max-height: 930px) {
+  aside {
+    gap: 5px;
+  }
+  aside .brand {
+    height: 60px;
+  }
+  aside .account {
+    padding-block: 7px;
+    margin-block: 2px;
+  }
+  aside nav .label {
+    margin-block: 8px 4px;
+  }
+  aside .nav-item {
+    height: max(36px, var(--hit));
+    margin-block: 1px;
+  }
+  .side-bottom {
+    padding-block: 5px;
+  }
+}
+@media (min-width: 721px) and (max-height: 745px) {
+  aside nav .label {
+    height: 1px;
+    overflow: hidden;
+    background: var(--line);
+    margin: 6px 0;
+  }
+  .side-bottom {
+    padding-block: 2px;
+  }
+}
+@media (min-width: 1120px) {
+  .system-page > .scroll > .work-stack {
+    display: grid;
+    grid-template-columns: 1.15fr 1fr;
+    align-items: start;
+  }
+  .system-page section:first-child {
+    grid-row: span 2;
+  }
+}
+@media (max-width: 410px) {
+  .filters select {
+    max-width: 33%;
+  }
+  .filters .icon {
+    min-width: 44px;
+  }
+  .center .tools select {
+    min-width: 0;
+    flex-shrink: 1;
+  }
+  .center .tools input[type="range"] {
+    min-width: 60px;
+    flex-shrink: 1;
+  }
+}
+.work-stack .work-block progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
