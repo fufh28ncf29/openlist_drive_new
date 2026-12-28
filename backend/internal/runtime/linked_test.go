@@ -77,4 +77,57 @@ func TestLinkedCore(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "OpenList", "data.db")); err != nil {
 		t.Fatal(err)
 	}
+
+	const prefix = "/sites/local/storages"
+	if !strings.Contains(string(read("/sites/local/drivers", "", 200)), "WebDav") {
+		t.Fatal("missing driver")
+	}
+	if strings.Contains(string(read(prefix, "", 200)), dir) {
+		t.Fatal("private path exposed")
+	}
+	const body = `{"driver":"WebDav","mountPath":"/云盘","enabled":true,"options":{"address":"https://127.0.0.1:1","username":"test"},"secrets":{"password":"private-test-password"}}`
+	change := func(method, path, raw, rev string, want int) []byte {
+		t.Helper()
+		rq, _ := http.NewRequest(method, r.Info.BaseURL+path, strings.NewReader(raw))
+		rq.Header.Set("Authorization", "Bearer "+r.Info.Token)
+		rq.Header.Set("Content-Type", "application/json")
+		rq.Header.Set("Idempotency-Key", method+path+rev)
+		if rev != "" {
+			rq.Header.Set("If-Match", `"`+rev+`"`)
+		}
+		res, err := http.DefaultClient.Do(rq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		data, err := io.ReadAll(res.Body)
+		if err != nil || res.StatusCode != want || strings.Contains(string(data), "private-test-password") {
+			t.Fatalf("storage %s returned %d", method, res.StatusCode)
+		}
+		return data
+	}
+	var mounted struct {
+		Data struct {
+			ID, Rev string
+			Managed bool
+		}
+	}
+	if err := json.Unmarshal(change("POST", prefix, body, "", 201), &mounted); err != nil || !mounted.Data.Managed {
+		t.Fatal("failed to create managed WebDAV", err)
+	}
+	path := prefix + "/" + mounted.Data.ID
+	if strings.Contains(string(read(path, "", 200)), "private-test-password") {
+		t.Fatal("leaked credentials")
+	}
+	if !strings.Contains(string(read("/files?siteId=local&path=/", "", 200)), "云盘") {
+		t.Fatal("missing mount")
+	}
+	change("DELETE", path, "", "stale", 412)
+	if err := json.Unmarshal(change("PUT", path, strings.Replace(body, "private-test-password", "replacement", 1), mounted.Data.Rev, 200), &mounted); err != nil {
+		t.Fatal(err)
+	}
+	change("DELETE", path, "", mounted.Data.Rev, 200)
+	if strings.Contains(string(read("/files?siteId=local&path=/", "", 200)), "云盘") {
+		t.Fatal("stale folder after detach")
+	}
 }

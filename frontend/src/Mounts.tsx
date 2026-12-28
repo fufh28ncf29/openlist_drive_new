@@ -1,0 +1,209 @@
+import { useState } from "react";
+import { write } from "./api";
+import { Empty, Modal } from "./ui";
+import {
+  field,
+  refresh,
+  usePages,
+  useResource,
+  useWork,
+  WorkForm,
+} from "./workspace";
+
+type Mount = {
+  id: string;
+  rev: string;
+  driver: string;
+  mountPath: string;
+  managed: boolean;
+  options: { username?: string; address?: string };
+  status: string;
+};
+const root = "/sites/local/storages";
+
+export function Mounts({ close }: { close: () => void }) {
+  const list = usePages<Mount>(root);
+  const drivers = useResource<{ name: string; writable: boolean }[]>(
+    "/sites/local/drivers",
+  );
+  const [mode, set] = useState<"browse" | "save" | "remove">("browse");
+  const [selected, select] = useState<Mount>();
+  const w = useWork();
+  function done() {
+    refresh("pages", "files", "resource", "search");
+    set("browse");
+    select(undefined);
+  }
+  function save(d: FormData) {
+    void w.run(
+      async () => {
+        await write(
+          selected ? root + "/" + selected.id : root,
+          {
+            driver: "WebDav",
+            enabled: true,
+            mountPath: selected?.mountPath || "/" + field(d, "folder"),
+            options: selected?.options || {
+              address: field(d, "address"),
+              username: field(d, "username"),
+            },
+            secrets: { password: String(d.get("password")) },
+          },
+          selected ? "PUT" : "POST",
+          selected?.rev,
+        );
+        done();
+      },
+      selected ? "密码已更新" : "存储已添加，打开目录时验证连接",
+    );
+  }
+  return (
+    <Modal label="本机存储" close={close}>
+      {mode === "browse" ? (
+        <>
+          <p className="muted">
+            已加载驱动 ·{" "}
+            {drivers.data?.map((d) => d.name).join("、") || "读取中"}
+          </p>
+          {drivers.error && <Empty error={drivers.error} />}
+          <div className="work-stack">
+            {list.items.map((m) => (
+              <div key={m.id} className="work-block">
+                <div className="work-row">
+                  <strong>{m.mountPath}</strong>
+                  <small>
+                    {m.driver} ·{" "}
+                    {m.status === "loaded"
+                      ? "已加载"
+                      : m.status === "disabled"
+                        ? "已停用"
+                        : "加载失败"}
+                  </small>
+                </div>
+                {m.managed && (
+                  <>
+                    <small className="break-all">{m.options.address}</small>
+                    <div className="work-actions">
+                      <button
+                        className="btn"
+                        onClick={() => {
+                          select(m);
+                          set("save");
+                        }}
+                      >
+                        更新密码
+                      </button>
+                      <button
+                        className="btn danger"
+                        onClick={() => {
+                          select(m);
+                          set("remove");
+                        }}
+                      >
+                        移除挂载
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            ))}
+            {list.footer}
+          </div>
+          {drivers.data?.some((d) => d.name === "WebDav" && d.writable) && (
+            <button
+              className="btn primary"
+              onClick={() => {
+                select(undefined);
+                set("save");
+              }}
+            >
+              添加 WebDAV
+            </button>
+          )}
+        </>
+      ) : (
+        <>
+          <button className="btn" disabled={w.busy} onClick={done}>
+            返回存储列表
+          </button>
+          {mode === "remove" && selected ? (
+            <div className="work-block">
+              <p>
+                从本机移除 {selected.mountPath}{" "}
+                和对应目录索引？服务器上的文件会保留。
+              </p>
+              <button
+                className="btn danger"
+                disabled={w.busy}
+                onClick={() =>
+                  w.run(async () => {
+                    await write(
+                      root + "/" + selected.id,
+                      undefined,
+                      "DELETE",
+                      selected.rev,
+                    );
+                    done();
+                  }, "已移除挂载")
+                }
+              >
+                确认移除
+              </button>
+            </div>
+          ) : (
+            <WorkForm
+              busy={w.busy}
+              label={selected ? "保存新密码" : "保存挂载"}
+              save={save}
+            >
+              {selected ? (
+                <strong>{selected.mountPath}</strong>
+              ) : (
+                <>
+                  <label>
+                    文件夹名称
+                    <input
+                      required
+                      maxLength={100}
+                      name="folder"
+                      pattern="[^/]+"
+                      placeholder="家庭 NAS"
+                    />
+                  </label>
+                  <label>
+                    WebDAV 地址
+                    <input
+                      required
+                      type="url"
+                      pattern="https://.+"
+                      name="address"
+                      placeholder="https://nas.example.com/dav"
+                    />
+                  </label>
+                  <label>
+                    用户名
+                    <input required autoComplete="off" name="username" />
+                  </label>
+                </>
+              )}
+              <label>
+                应用密码
+                <input
+                  required
+                  autoComplete="new-password"
+                  name="password"
+                  type="password"
+                />
+              </label>
+              <small>
+                本机 OpenList
+                会在应用私有数据库中保存连接信息和密码。建议使用权限受限的专用密码。
+              </small>
+            </WorkForm>
+          )}
+        </>
+      )}
+      {w.status}
+    </Modal>
+  );
+}

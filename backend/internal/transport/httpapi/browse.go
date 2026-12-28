@@ -108,7 +108,9 @@ func (s *server) browse(w response, r *http.Request, params url.Values, route, i
 	catalog := index.Catalog{DB: s.Store, Key: []byte(s.Token), Bus: s.Bus}
 	// Reconcile persisted local snapshots once after the host is restarted.
 	if siteID == "local" {
+		s.mountMu.Lock()
 		catalog.FreshSince = s.started
+		s.mountMu.Unlock()
 	}
 	if q.Search {
 		if !queryOK(params, "siteId, path, q, scope, kind, cursor, limit, tags") || !params.Has("q") {

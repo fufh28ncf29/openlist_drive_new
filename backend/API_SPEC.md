@@ -79,13 +79,15 @@ SitePatch = {name?:str,baseUrl?:str}
 Login = {username:str,password:str,otp?:str} or {token:str}
 Password = {oldPassword:str,newPassword:str}
 Account = {id:ID,username:str,permissions:str[]}
-Driver = {name:str,proxyStream:bool,webdavProxy:bool,fields:Field[]}
+Driver = {name:str,proxyStream:bool,webdavProxy:bool,fields:Field[],writable?:bool}
 Field = {name:str,type:"text/number/bool/secret",required:bool}
 StorageInput = {driver:str,mountPath:str,enabled:bool,options:obj,secrets?:Map<str>}
-Storage = Ref & {driver:str,mountPath:str,enabled:bool,options:obj,status:str}
+Storage = Ref & {driver:str,mountPath:str,enabled:bool,options:obj,status:str,managed?:bool}
 ```
 
 capabilities 固定键包含 localKernel、systemSQLite、range、rclone、ffmpeg、ffprobe、trash、versions、remoteLyrics、bookSources、nas。Storage 的 mountPath 仅指 OpenList 内部虚拟目录。options 仅允许驱动声明的非秘密字段。远端连接默认 HTTPS，回环和获明确授权的局域网站点除外。重定向不得将认证头跨源转发。
+
+阶段 4 先开放本机站点 local 的驱动与存储管理。WebDav 创建要求 enabled=true、单层 mountPath、options.address 为 HTTPS、options.username 非空、secrets.password 非空。PUT 仅允许更新本应用创建的挂载密码，省略 secrets 时保持原值。修改和移除需 If-Match，移除只解绑并清理目录索引。上游保存凭据，前端响应不返回密码、任意 addition 或驱动错误文本。loaded 表示驱动已加载，连接在实际打开目录时验证。其他驱动只显示状态。
 
 ## 3. 文件、索引、预览与分享
 

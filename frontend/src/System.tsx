@@ -1,3 +1,4 @@
+import { Mounts } from "./Mounts";
 import { useState } from "react";
 import { Activity, RefreshCw, Download } from "lucide-react";
 import { write, download, type Site, type Status } from "./api";
@@ -280,6 +281,11 @@ export function System({ site }: { site: string }) {
                 <button className="btn" onClick={() => show("sites")}>
                   管理站点
                 </button>
+                {site === "local" && (
+                  <button className="btn" onClick={() => show("mounts")}>
+                    本机存储
+                  </button>
+                )}
                 <button
                   className="btn"
                   disabled={!config.data}
@@ -382,6 +388,7 @@ export function System({ site }: { site: string }) {
         </div>
       </div>
       {mode === "sites" && <Sites close={close} />}
+      {mode === "mounts" && <Mounts close={close} />}
       {config.data && mode === "resources" && (
         <Resources config={config.data} close={close} />
       )}

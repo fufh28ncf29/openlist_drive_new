@@ -200,3 +200,21 @@ func (s *Store) Renamed(ctx context.Context, f File, dst string) error {
 		return outbox(tx, "favorites", dst, dst, false, f.Site)
 	})
 }
+
+// ForgetMount invalidates only the detached namespace. Names containing SQL
+// wildcard characters are ordinary paths. Leave other file IDs untouched.
+func (s *Store) ForgetMount(ctx context.Context, site, mount string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.Exec("DELETE FROM directories WHERE site=? AND (path=? OR instr(path,?||'/')=1)", site, mount, mount); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("DELETE FROM files WHERE site=? AND path=?", site, mount); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("UPDATE directories SET updated='',count=(SELECT count(*) FROM files WHERE site=? AND parent='/') WHERE site=? AND path='/'", site, site); err != nil {
+			return err
+		}
+		_, err := tx.Exec("UPDATE sites SET catalog_rev=catalog_rev+1 WHERE id=?", site)
+		return err
+	})
+}

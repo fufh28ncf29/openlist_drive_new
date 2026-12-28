@@ -46,6 +46,7 @@ type Config struct {
 }
 
 type server struct {
+	mountMu sync.Mutex
 	started time.Time
 	vault   credentials
 	clock   scheduler

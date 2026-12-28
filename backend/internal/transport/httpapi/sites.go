@@ -21,6 +21,7 @@ import (
 )
 
 var remoteMethods = map[string]string{
+	"drivers": "GET", "storages": "GET, POST", "storage": "GET, PUT, DELETE",
 	"sites": "GET, POST", "site": "GET, PATCH, DELETE", "login": "POST", "logout": "POST", "me": "GET",
 	"files": "GET", "file": "GET", "content": "GET", "search": "GET", "status": "GET",
 }
@@ -44,8 +45,11 @@ func remoteRoute(path string) (string, string) {
 		if len(parts) == 2 {
 			return "site", parts[1]
 		}
-		if len(parts) == 3 && allowed("login, logout, me", parts[2]) {
+		if len(parts) == 3 && allowed("login, logout, me, drivers, storages", parts[2]) {
 			return parts[2], parts[1]
+		}
+		if len(parts) == 4 && parts[2] == "storages" && parts[3] != "" {
+			return "storage", parts[1]
 		}
 	case "files":
 		if len(parts) == 2 {
@@ -92,7 +96,7 @@ func (s *server) serveRemote(w response, r *http.Request, route, id string) {
 		s.browse(w, r, params, route, id)
 		return
 	}
-	if len(params) > 0 {
+	if len(params) > 0 && !(route == "storages" && r.Method == "GET" && queryOK(params, "limit, cursor")) {
 		w.fail(400, "invalid_request")
 		return
 	}
@@ -162,6 +166,9 @@ func (s *server) serveRemote(w response, r *http.Request, route, id string) {
 }
 
 func sendSite(w response, status int, v any) {
+	if m, ok := v.(openlist.Storage); ok {
+		w.Header().Set("ETag", strconv.Quote(m.Rev))
+	}
 	if site, ok := v.(store.Site); ok {
 		w.Header().Set("ETag", strconv.Quote(site.Rev))
 	}
@@ -233,6 +240,9 @@ func (s *server) siteRequest(w response, r *http.Request, route, id string, raw 
 			remoteError(w, err)
 			return 0, nil
 		}
+	}
+	if allowed("storage, storages, drivers", route) {
+		return s.mounts(w, r, route, id, current, raw)
 	}
 	if id == "local" && r.Method != "GET" {
 		w.fail(403, "forbidden")

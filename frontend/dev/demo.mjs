@@ -31,7 +31,7 @@ const boot = JSON.parse(
       .next()
   ).value,
 );
-const fake = await upstream();
+const fake = process.env.DRIVE_REAL_HOST === "1" ? null : await upstream();
 const authorization = "Bearer " + boot.token;
 async function post(path, data) {
   const r = await fetch(boot.baseUrl + path, {
@@ -47,12 +47,14 @@ async function post(path, data) {
   if (!r.ok) throw Error(path + JSON.stringify(out.error));
   return out.data;
 }
-const site = await post("/sites", {
-  name: "示例空间",
-  baseUrl: fake.baseUrl,
-  kind: "remote",
-});
-await post("/sites/" + site.id + "/login", { token: fake.token });
+if (fake) {
+  const site = await post("/sites", {
+    name: "示例空间",
+    baseUrl: fake.baseUrl,
+    kind: "remote",
+  });
+  await post("/sites/" + site.id + "/login", { token: fake.token });
+}
 const vite = await createServer({
   server: { host: "127.0.0.1", port: 1430, strictPort: true, cors: false },
   plugins: [
@@ -111,7 +113,7 @@ const vite = await createServer({
 await vite.listen();
 console.log("示例空间", origin);
 async function close() {
-  fake.server.close();
+  fake?.server.close();
   const done =
     child.exitCode === null ? once(child, "exit") : Promise.resolve();
   child.stdin.end();
