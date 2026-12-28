@@ -44,11 +44,11 @@ jobs:
           - Android ARM64 使用 APK。文件名带 temporary 表示一次性签名，后续不能覆盖安装，卸载会清除本地数据。
           - iPhone 和 iPad 使用未签名 IPA，需要自行签名安装。LiveContainer 仍待实机验证。
 
-          每个安装文件附对应的 SHA-256 校验值。自动化检查不代表真机验收。
+          每个安装文件附对应的 SHA-256 校验值。各平台实际构建提交见 SOURCE 文件。自动化检查不代表真机验收。
           NOTES
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --prerelease --target "$ORIGINAL_SHA" --title "OpenList Drive · $TAG" --notes-file "$RUNNER_TEMP/notes.md" || gh release view "$TAG" >/dev/null
+            gh release create "$TAG" --prerelease --target main --title "OpenList Drive · $TAG" --notes-file "$RUNNER_TEMP/notes.md" || gh release view "$TAG" >/dev/null
           fi
-          [[ "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" == "$ORIGINAL_SHA" ]]
+          [[ "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" == "$GITHUB_SHA" ]]
           mv SOURCE.txt "SOURCE-$PLATFORM.txt"
           gh release upload "$TAG" "${files[0]}" "SHA256SUMS-$PLATFORM.txt" "SOURCE-$PLATFORM.txt" --clobber
