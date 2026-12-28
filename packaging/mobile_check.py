@@ -57,7 +57,7 @@ def android_check(release):
         run("readelf", "-h", modules/name)
     run("bash", "gradlew", "--no-daemon", "--no-configuration-cache", "--max-workers=2",
         ":app:compileArm64ReleaseKotlin", ":app:compileArm64ReleaseJavaWithJavac",
-        ":app:mergeArm64ReleaseNativeLibs", "-x", ":app:rustBuildArm64Release", cwd=ANDROID)
+        ":app:mergeArm64ReleaseNativeLibs", ":app:lintVitalArm64Release", "-x", ":app:rustBuildArm64Release", cwd=ANDROID)
     merged = ANDROID / "app/build/intermediates/merged_native_libs/arm64Release"
     for name in ["libdrive_shell.so", "libdrive.so"]:
         if not list(merged.glob("**/arm64-v8a/"+name)):

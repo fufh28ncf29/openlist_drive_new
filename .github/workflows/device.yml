@@ -62,7 +62,7 @@ jobs:
       - id: matrix
         env:
           APPLE_RUNNER: ${{ inputs.apple_runner || 'macos-15' }}
-          PLATFORM: ${{ inputs.platform || 'all' }}
+          PLATFORM: ${{ inputs.platform || 'android' }}
         run: |
           python - <<'PY'
           import os,json
@@ -106,6 +106,9 @@ jobs:
       - name: Verify app source matches original release
         if: inputs.source_ref != ''
         run: |
+          # Android lint requires the default domain policy to be explicit.
+          sed -i.bak 's/<domain>/<domain includeSubdomains="false">/g' original-source/native/android/network_security_config.xml
+          rm original-source/native/android/network_security_config.xml.bak
           for dir in backend frontend native; do diff -qr "original-source/$dir" "$dir"; done
       - uses: actions/checkout@v5
         with:

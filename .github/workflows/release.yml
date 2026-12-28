@@ -2,7 +2,7 @@ name: Device prerelease
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/release.yml', 'packaging/release.txt']
+    paths: ['.github/workflows/release.yml', 'packaging/release.txt', 'native/android/network_security_config.xml']
   workflow_dispatch:
     inputs:
       platform:
