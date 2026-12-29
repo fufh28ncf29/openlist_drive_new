@@ -7,6 +7,35 @@ import { spawnSync } from "node:child_process";
 import { posix as path } from "node:path";
 import { randomUUID } from "node:crypto";
 
+// Small synthetic objects with a distant xref. Serve only requested slices,
+// so the fixture itself never needs a 140 MiB allocation.
+function sparsePDF() {
+  let head = "%PDF-1.4\n";
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 240 320] /Resources << >> >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 320 240] /Resources << >> >>",
+  ];
+  let table = "xref\n0 5\n0000000000 65535 f \n";
+  for (let i = 0; i < objects.length; i++) {
+    table += String(head.length).padStart(10, "0") + " 00000 n \n";
+    head += (i + 1) + " 0 obj\n" + objects[i] + "\nendobj\n";
+  }
+  const at = 140 * 1024 * 1024;
+  const tail = table + "trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n" + at + "\n%%EOF\n";
+  return {
+    length: at + tail.length,
+    subarray(begin, end) {
+      if (end - begin > 1024 * 1024) return Buffer.alloc(0);
+      const part = Buffer.alloc(end - begin, 32);
+      if (begin < head.length) Buffer.from(head).copy(part, 0, begin);
+      if (end > at) Buffer.from(tail).copy(part, Math.max(0, at - begin), Math.max(0, begin - at));
+      return part;
+    },
+  };
+}
+
 const tones = [
   ["#2675bc", "#c8ecff", "#759bc2", "#345980", "#14354d", "#388d9e"],
   ["#c56450", "#ffdb90", "#e68955", "#ab5542", "#432e40", "#db8052"],
@@ -119,6 +148,7 @@ function seed() {
     pdf.endPage();
   }
   files.set("/文档资料/行程.pdf", Buffer.from(pdf.close()));
+  files.set("/电脑备份/大图册.pdf", sparsePDF());
   files.set(
     "/文档资料/旅行笔记.txt",
     Buffer.from("第一章 山间清晨\n出发去山谷。\n第二章 湖畔\n暮色中的帆船。"),

@@ -861,3 +861,41 @@ test("switch between indexed and station-wide results and resolve an unseen file
   await button(p, "目录索引").click();
   await expect(p.getByText("没有匹配的文件")).toBeVisible();
 });
+
+test("140 MiB PDF uses bounded ranges and keeps a single document across page turns", async ({page: p}) => {
+  const ranges: string[] = [];
+  p.on("request", r => {
+    if (r.method() === "GET" && new URL(r.url()).pathname.endsWith("/content"))
+      ranges.push(r.headers().range ?? "full");
+  });
+  await entry(p, "电脑备份").click();
+  await entry(p, "大图册.pdf").click();
+  const canvas = p.locator(".pdf canvas");
+  await expect(canvas).toBeVisible({ timeout: 15000 });
+  await expect(canvas).toHaveAttribute("width", "720");
+  await button(p, "下一页").click();
+  await expect(canvas).toHaveAttribute("width", "960");
+  await button(p, "上一页").click();
+  await expect(canvas).toHaveAttribute("width", "720");
+  expect(ranges.filter(r => r.startsWith("bytes=0-"))).toHaveLength(1);
+  expect(ranges.length).toBeGreaterThan(1);
+  expect(ranges.length).toBeLessThan(12);
+  for (const range of ranges) {
+    expect(range).toMatch(/^bytes=\d+-\d+$/);
+    const [a,b] = range.slice(6).split("-").map(Number);
+    expect(b-a+1).toBeLessThanOrEqual(256*1024);
+  }
+});
+
+test("a server ignoring PDF ranges stops preview without retrying a whole download", async ({ page: p }) => {
+  const requests: string[] = [];
+  await p.route(/\/content(?:\?.*)?$/, async route => {
+    requests.push(route.request().headers().range ?? "full");
+    await route.fulfill({ status: 200, contentType: "application/pdf", body: "%PDF-1.7" });
+  });
+  await entry(p, "电脑备份").click();
+  await entry(p, "大图册.pdf").click();
+  await expect(p.getByRole("alert").filter({ hasText: "文档读取失败" })).toBeVisible();
+  expect(requests).toEqual(["bytes=0-262143"]);
+  await expect(p.locator(".pdf canvas")).toHaveCount(0);
+});

@@ -148,7 +148,9 @@ capabilities 固定键包含 localKernel、systemSQLite、range、rclone、ffmpe
 |---|---|---|---|
 |GET /files|ListQ|Page<File>|按目录分页，返回最后成功快照|
 |GET /files/{fileId}|-|File|详情与可执行动作|
-|GET /search|SearchQ|Page<File>|本地索引或远端检索|
+|GET /search|SearchQ|Page<File> 或 RemoteHits|默认目录索引，scope=remote 时查询站点服务端|
+|GET /search/resolve|Path|File|打开远端结果时重新列出完整父目录，返回真实文件或目录 ID|
+|GET /capacity|Path|Capacity 或 null|查询该目录所在挂载，无法确定容量时返回 null|
 |POST /index/scans|Scan|202 Job|目录增量或全量扫描|
 |GET /index/status|Path|IndexState|目录完整性和最近成功时间|
 |POST /directories|Path|201 File|创建目录|
@@ -172,6 +174,8 @@ capabilities 固定键包含 localKernel、systemSQLite、range、rclone、ffmpe
 ```text
 ListQ = Path & PageQ & {sort?:"name/size/modified",order?:"asc/desc",foldersFirst?:bool}
 SearchQ = Path & PageQ & {q:str,scope?:"index/remote",kind?:str,tags?:str[]}
+RemoteHits = {items:{name:str,path:str,kind:str,size:str|null}[],total:int,next:str|null}
+Capacity = {totalBytes:str,usedBytes:str,freeBytes:str}
 File = Ref & Path & {name:str,kind:"folder/photo/video/audio/book/document/other",size:U?,modifiedAt:Time?,mime:str?,hasThumb:bool,favorite:bool,actions:str[]}
 Scan = Path & {recursive:bool,mode:"full/incremental"}
 IndexState = Path & {snapshot:ID?,complete:bool,updatedAt:Time?,count:U,jobId:ID?}
@@ -390,6 +394,10 @@ SourceQ = PageQ & {q:str}
 RemoteBook = {key:ID,title:str,author?:str}
 Subscription = {key:ID,libraryId:ID}
 ```
+
+远端搜索要求去除两端空白后关键词为 1–512 字节，path 为账号内搜索根，站点全局使用 `/`。limit 默认 60，范围 1–200。下一页原样传回 next 作为 cursor，账号、路径、查询、分页大小或结果总数改变时游标会失效（410）。同总数的重排仍可能跨页重复或遗漏。远端不支持 kind 或 tags 过滤，传入返回 422。服务端未提供搜索接口（404）同样返回 422。命中项没有文件 ID，只有打开时才调用 resolve。容量为十进制字节串，不能合并为整站配额。
+
+PDF 阅读沿用文件内容单段 Range。大于 4 MiB 的文档要求 206 和匹配的 Content-Range，每次至多 256 KiB，响应长度或版本标识不一致即停止。超过 512 MiB 或分段不可用时提示下载原件。
 
 replace/append 传 trackIds，appendFolder 传 folderId，select/remove 传 entryId，mode 至少传一个模式字段。切曲生成新 sessionId，旧会话和重复序号忽略。Go 只维护逻辑状态。文件书籍原文经文件内容接口获取，PDF 可直接 inline。线上书籍进度和批注使用 bookId，文件书籍 bookId 与 fileId 一致，两种进度路由共用同一记录。书源仅接受声明式安全子集，禁用脚本、文件访问与未授权内网地址，逐跳检查目标。仅使用经授权的书源内容。
 
