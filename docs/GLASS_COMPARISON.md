@@ -1,0 +1,76 @@
+# OpenList Drive New 与 Glass 功能对照
+
+**2026-12-29 代码快照** · [项目要求](../AGENTS.md) · [按编号接手任务](ROADMAP.md) · [当前进度](../PROGRESS.md)
+
+New 已将四端的页面、接口和主要业务集中到 React 与 Go。现在能从本机 OpenList、导入挂载一路走到浏览、预览和媒体中心。**仍不能完全替代 Glass**。如果日常依赖资源管理器占位符、Finder 挂载、群晖 Photos、后台音乐或带批注的电子书阅读，先保留旧版和旧数据。
+
+| 核对对象 | 基线 | 证据范围 |
+| --- | --- | --- |
+| New 源码 | [main · f4b869f](https://github.com/fufh28ncf29/openlist_drive_new/tree/f4b869fcfc3b48d5a8cbea41a2e54afd33e5702d) | 后端、共享前端、平台桥、构建脚本及自动化测试。后续文档提交不改变客户端 |
+| New 实机包 | [v0.3.0-device.6](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.6) · [7b8d7d8](https://github.com/fufh28ncf29/openlist_drive_new/commit/7b8d7d87aeb48f110b141acb8da00262d7f281c4) | 四个附件均已发布，源码标识与校验清单一致。[此后至分析基线](https://github.com/fufh28ncf29/openlist_drive_new/compare/7b8d7d8...f4b869f) 仅增加或修正检查和测试 |
+| Glass 源码 | [main · 5c914e6](https://github.com/fufh28ncf29/OpenListDrive-Glass/tree/5c914e6d1530fe77a739ac232c4418fc31abea41) | 对照 [原功能矩阵](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/docs/FEATURE_MATRIX.md)、[统一架构计划](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/docs/UNIFIED_ARCHITECTURE_PLAN.md) 和具体平台实现。未重做旧版真机验收 |
+
+**读表方法**　“已验”仅指表内写明的自动化场景。“已接入”表示存在调用链，实机表现仍需验证。“部分”表示列出的功能已存在，差距见同一行。“待补”表示没有找到对应产品路径。Glass 栏中的 Windows 或 macOS 特性不外推到其他端。任务编号对应 [ROADMAP.md](ROADMAP.md)，不把两个项目的规划算作完成量。
+
+## 1. 架构、后台与迁移
+
+| 能力 | Glass 已有基础 | New 当前行为与边界 | 后续 |
+| --- | --- | --- | --- |
+| 四端维护 | WinUI 3、SwiftUI、Compose 等客户端，加 KMP、Go 和共享阅读模块，处在迁移期 | **已接入**。四端共享 [React 页面](../frontend/src) 和 [Go 服务](../backend/internal)，Rust 与少量平台代码负责宿主差异 | 保持 |
+| 本机服务与站点 | 桌面管理 OpenList 进程，移动端内嵌；桌面还支持独立 WebDAV 站点 | **已验**。真实内核可启动、列出“本机文件”、读取分段内容。可连接远端 OpenList，HTTPS WebDAV 可作为本机挂载。直接管理独立 WebDAV 站点仍有差距 | [P0-01](ROADMAP.md#p0-01)、[P1-02](ROADMAP.md#p1-02) |
+| 内核与凭据 | 桌面有进程监控、更新与备份路径，移动端有容器适配 | **部分**。支持状态、日志、受保护的会话存储和不可用时的内存回退。进程内内核不可假设能热重启。跨重启免登录、容器换址仍待验 | [P0-01](ROADMAP.md#p0-01)、[P2-01](ROADMAP.md#p2-01) |
+| 应用内后台 | [macOS 管理页](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/Sources/OpenListDriveApp/Views/NativeAdminView.swift) 有存储、用户、元信息与设置；[Windows 管理页](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/windows/src/OpenListDrive.App/Views/NativeAdminPage.xaml.cs) 也有多类管理入口 | **部分**。[后台](../frontend/src/Mounts.tsx) 管理本机存储，支持驱动表单、启停、移除及符合条件的导入项重配。用户权限、元信息和全局设置仍缺。远程站点不会成为默认管理目标 | [P0-02](ROADMAP.md#p0-02)、[P1-01](ROADMAP.md#p1-01) |
+| 官方 JSON 导入 | Glass 桌面有数据库备份与管理操作。数据库备份、官方 JSON、客户端资料是三类数据 | **已验**。[恢复页](../frontend/src/Restore.tsx) 可预览明文与加密样例、勾选、跳过重复路径、先建源盘再处理 Crypt。仅恢复允许的存储。重配须完整重填，旧密码不回显 | [P0-02](ROADMAP.md#p0-02)、[P0-03](ROADMAP.md#p0-03) |
+| 驱动覆盖 | 旧桌面可向完整服务读取动态 Schema，驱动数量随内核变化 | **部分**。[编译注册](../backend/host/service.go.in)、[导入白名单](../backend/internal/transport/httpapi/restore.go)、运行时表单和实际授权是四个条件。不能据名称宣称全部网盘可用 | [P0-02](ROADMAP.md#p0-02) |
+| 资料迁移 | Glass 有 `metadata.db`、`glass-engine.db` 与旧库导入逻辑 | **待补**。New 有自己的 [SQLite 迁移](../backend/internal/store/migrations) 和 `drive.db`。没有从两类旧库一键迁移收藏、中心资料及进度的完整入口 | [P0-03](ROADMAP.md#p0-03) |
+| 本机配置导出与恢复 | [桌面协调器](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/Sources/OpenListDriveApp/State/AppCoordinator.swift) 有备份管理路径 | **待补**。诊断 ZIP 只用于排障；还缺脱敏预览、加密导出、恢复前快照、结果核对和回退 | [P0-03](ROADMAP.md#p0-03) |
+
+### 当前版本导入路径
+
+桌面侧栏或手机「管理」→「OpenList 后台管理」→「导入备份」→「预览备份」→ 勾选 →「确认导入」。本机内核未就绪时先看「服务与诊断」。导入文件上限 16 MiB、1000 项，单项 `addition` 上限 512 KiB。Local、本机保留目录、停用项、重名路径及未支持驱动会跳过。WebDAV 和 OpenList 驱动要求 HTTPS。Crypt 的源目录、密码、盐及命名规则要与原配置一致。
+
+看到“配置已保存”仍需确认驱动已加载并能列目录。原服务器用户、站点设置、元信息、分享和 Glass 阅读记录不会随本次导入恢复。测试使用合成样例，不代表所有官方版本和实际账户已验证。
+
+## 2. 文件、系统集成、同步与传输
+
+| 能力 | Glass 已有基础 | New 当前行为与边界 | 后续 |
+| --- | --- | --- | --- |
+| 文件浏览与操作 | 各平台独立目录缓存、浏览、预览和操作菜单 | **已验**。[文件页](../frontend/src/FileBrowser.tsx) 有列表、网格、排序、键鼠与长按菜单、多选、上传、新建、改名、复制、移动、删除和收藏。覆盖 254 项追加与返回定位等场景 | [P1-02](ROADMAP.md#p1-02) |
+| 搜索、容量、分享 | 桌面有本地与服务端搜索、分享、容量及只读保护等路径，受驱动支持限制 | **部分**。搜索当前目录下已索引内容，可重建索引。未见同等的全站远程搜索、容量汇总、分享管理和逐挂载只读策略。普通删除明确为永久删除 | [P1-02](ROADMAP.md#p1-02) |
+| 图片、PDF、文本 | macOS 有 Quick Look，Windows 有画廊和系统打开路径 | **已验**。[预览](../frontend/src/Media.tsx) 支持适应窗口、缩放、旋转、翻页和 PDF.js 内联阅读。文本预览限 4 MiB，PDF 等普通整文件预览限 128 MiB。未覆盖系统 Quick Look 与大型文档按需读取 | [P1-02](ROADMAP.md#p1-02) |
+| Windows 资源管理器 | [CFAPI](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/windows/src/OpenListDrive.CloudFiles/CloudFilesProvider.cs) 有占位、下载与释放代码，另有虚拟盘和右键入口。旧版曾反馈释放状态不同步 | **待补**。没有注册同步根或接管系统文件事件。应用内下载、清缓存都不代表资源管理器已释放占用 | [P1-03](ROADMAP.md#p1-03) |
+| macOS Finder | [WebDAV 挂载](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/Sources/OpenListService/WebDAVMountManager.swift)、rclone、FSEvents；[旧版限制](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/docs/KNOWN_LIMITATIONS.md) 已明确移除 File Provider 扩展 | **待补**。当前本机挂载发生在 OpenList 内部，Finder 尚无对应系统卷。可选 rclone 传输路径也不提供 Finder 挂载 | [P1-04](ROADMAP.md#p1-04) |
+| 上传下载 | [桌面传输引擎](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/Sources/OpenListSyncEngine/TransferEngine.swift) 有递归队列、限速、历史和批量控制 | **部分**。有分块上传、直接下载、[单文件传输](../backend/internal/transfer)、持久任务和按任务显示的控制。需区分直接下载与持久队列，未证实递归目录、进程中断续传、速率与 ETA 全部齐备 | [P0-05](ROADMAP.md#p0-05)、[P1-05](ROADMAP.md#p1-05) |
+| 文件夹同步 | 有本机任意目录监听、方向、过滤、增量与冲突处理 | **部分**。[同步中心](../frontend/src/Sync.tsx) 支持双向、仅上传、仅下载、忽略、定时、预演与冲突。新配置默认私有 workspace，额外目录依赖宿主授权。大规模删除保护与跨端路径碰撞待验 | [P0-05](ROADMAP.md#p0-05)、[P1-05](ROADMAP.md#p1-05) |
+| 跨设备数据 | [CloudRunner](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/engine-go/internal/syncmeta/cloud_runner.go) 使用 Glass 增量格式 | **部分**。[New 同步](../backend/internal/sync/replica.go) 使用 `drive-meta-设备-序号.json`，有范围选择和手动触发。需逐项核实双机写入、冲突、删除与重放。不能直接混用 Glass 日志 | [P0-05](ROADMAP.md#p0-05) |
+| 历史版本与回收站 | 旧版也受 OpenList 与网盘接口限制 | **待补**。当前 [状态接口](../backend/internal/transport/httpapi/server.go) 的 `trash`、`versions` 为 false。同步删除策略不等于网盘全局回收站 | [P1-02](ROADMAP.md#p1-02)、[P0-05](ROADMAP.md#p0-05) |
+
+## 3. 四个中心与播放
+
+| 能力 | Glass 已有基础 | New 当前行为与边界 | 后续 |
+| --- | --- | --- | --- |
+| 目录库、索引 | 旧原生库与 Go 引擎并行过渡 | **已接入**。[目录与媒体中心](../frontend/src/Center.tsx) 复用 Go 目录记录，通过各中心扩展数据展示。超大库、断网恢复与跨库去重仍需压力测试 | [P0-06](ROADMAP.md#p0-06) |
+| 时光相册 | [Windows 时间轴](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/windows/src/OpenListDrive.App/Views/PhotosPage.xaml.cs) 有等高行、回忆与照片详情，其他端实现有差异 | **部分**。横竖图按宽高比弹性布局、按月定位、搜索、收藏、隐藏、多选和滑动预览。未实现完整的按行虚拟化、快速年月拖动、回忆和地图体验 | [P0-06](ROADMAP.md#p0-06)、[P2-02](ROADMAP.md#p2-02) |
+| HEIC 与实况 | 有原生解码、同名照片与动态资源预览 | **已接入**。HEIC 走生成预览，实况通过 `motionFileId` 关联视频，原始文件分别保留。错配、跨页与不同设备编码仍需样片验证 | [P0-06](ROADMAP.md#p0-06) |
+| 视频与续播 | Windows 有 mpv，移动端有 [Android LibVLC](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/mobile/android/src/main/java/io/openlistdrive/mobile/CompatiblePlayer.kt) 和 [iOS MobileVLCKit](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/mobile/ios/CompatibleVideo.swift) 兼容路径 | **部分**。[预览](../frontend/src/Video.tsx) 有倍速、跳转、重试及续播。[原生播放](../backend/internal/transport/httpapi/player.go) 可从当前位置启动，桌面 mpv、Android Media3、iOS AVPlayer。原生新进度未回写；串流单次最长 6 小时 | [P0-04](ROADMAP.md#p0-04) |
+| 解码工具 | 各平台播放器、探测及转码能力不同 | **已验**。桌面 [打包脚本](../packaging/media_bundle.py) 随包提供 mpv、FFmpeg、ffprobe，样片及本机串流通过检查。兼容转换输入输出各限 2 GiB，原片直接播放不受该转换上限约束。移动包不含桌面工具链 | [P0-04](ROADMAP.md#p0-04) |
+| 自摄视频 | [Glass 规则](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/docs/CINEMA.md) 按缺失项补 NFO、封面，可按设置写回 | **部分**。个人视频优先读本地资料，不在线刮削或自动改名。[当前任务限制](../backend/internal/transport/httpapi/cinema_jobs.go) 未开放个人库写回。工具已打包不代表自动补齐与同目录写回已完成 | [P1-06](ROADMAP.md#p1-06) |
+| 电影、剧集与动漫 | [Windows 影院](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/windows/src/OpenListDrive.App/Views/CinemaPage.xaml.cs) 有 TMDB、Bangumi、指定 ID 与选集 | **已接入**。[New 影院](../frontend/src/Cinema.tsx) 有选集、已看、资料纠错、锁定、命名计划及确认写回；可选豆瓣、IMDb。来源和候选匹配能力与 Glass 有差异 | [P1-06](ROADMAP.md#p1-06) |
+| 音乐与歌词 | 有平台音频会话、后台控制及多源歌词，平台深度不同 | **部分**。[音乐页](../frontend/src/Music.tsx) 有迷你条、队列、歌单、循环、随机、同目录 LRC、内嵌歌词及手选 LRCLIB。当前从已加载列表切片入队，未保证翻页连续播放或锁屏控制 | [P1-07](ROADMAP.md#p1-07) |
+| 图书与书源 | [共享阅读器](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/shared/book-reader/glass-reader.html) 有排版、笔记、搜索、导出和朗读 | **部分**。[章节接口](../backend/internal/transport/httpapi/books.go) 读取 TXT、MD、EPUB，限 32 MiB；有手动进度、备注书签。PDF 走文件预览。MOBI/AZW3 可被识别不等于可读。[书源](../backend/internal/media/books/source.go) 支持部分 Legado 声明式 CSS、测试、检索和订阅，未实现完整规则引擎 | [P1-08](ROADMAP.md#p1-08) |
+
+## 4. NAS、维护与平台
+
+| 能力 | Glass 已有基础 | New 当前行为与边界 | 后续 |
+| --- | --- | --- | --- |
+| DSM 与容器 | [Windows 设备页](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/windows/src/OpenListDrive.App/Views/DevicesPage.xaml.cs) 与 [iOS NAS 页](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/mobile/ios/NasDevicesView.swift) 包含 QuickConnect、Docker、文件及照片相关操作 | **部分**。[NAS 页](../frontend/src/Nas.tsx) 有多端点、探测、DSM 登录与 OTP、卷和硬盘、容器启动停止重启、Tailscale 节点。会话仅当前进程。QuickConnect、镜像、日志、网络和 File Station 待补 | [P1-09](ROADMAP.md#p1-09) |
+| Synology Photos | 旧版有群晖照片来源，Windows 有分类及时间轴 | **待补**。可经 OpenList 看文件，仍缺群晖原生相册、人物地点主题及与时光相册统一展示 | [P1-10](ROADMAP.md#p1-10) |
+| 远程下载 | 支持 NAS 上 OpenList/aria2 与 qBittorrent | **已接入**。本机站点、NAS 服务和 qBittorrent 路径映射已分开。qB 支持暂停、继续、校验、移除；OpenList 只开放移除。提交成功与最终转存分开，真实 NAS 待验 | [P1-09](ROADMAP.md#p1-09) |
+| 服务、日志和系统入口 | 桌面有托盘或菜单栏、登录启动、通知和更新路径 | **部分**。[服务与诊断](../frontend/src/System.tsx) 有状态、资源设置、审计、日志、清缓存和脱敏导出。系统常驻、更新回退和异常恢复仍有差距 | [P2-01](ROADMAP.md#p2-01) |
+| 包与设备 | Glass 有不同架构及 LiveContainer 专项构建路径 | **已验**。New 发布 Windows x64 EXE、macOS Intel/Apple Silicon 通用 DMG、Android ARM64 临时签名 APK、iOS ARM64 未签名 IPA。Android 独立 ID，数据不共享。LiveContainer 实机未验 | [P0-01](ROADMAP.md#p0-01)、[P2-03](ROADMAP.md#p2-03)、[D-01](ROADMAP.md#d-01) |
+
+## 5. 验证记录
+
+- [真实内核与浏览器](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52463895917) 通过内核集成测试和 2 + 16 项浏览器用例。查看 [真实内核用例](../frontend/tests/linked.spec.ts) 与 [界面用例](../frontend/tests/drive.spec.ts)，其中网盘和备份使用测试样例。
+- [桌面播放器](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52463895980) 验证本地解码与串流交接。[平台适配](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52464607950)、[四端原生检查](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52464607959)、[四端发布](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52462435247) 均已通过。检查修复晚于安装包，未更改客户端实现。
+- 尚无本轮设备证据证明 LiveContainer 冷启动、真实网盘令牌刷新、真实群晖、超大库、弱网长视频或跨版本数据恢复已通过。接手时按场景补证据，勿用成功构建代替真机结论。
