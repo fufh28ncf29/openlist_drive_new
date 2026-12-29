@@ -193,6 +193,6 @@ func (s *Store) ReplicaSettings(ctx context.Context) (ReplicaConfig, error) {
 		return cfg, err
 	}
 	defer func() { <-s.gate }()
-	err = s.conn.QueryRowContext(ctx, "SELECT count(*) FROM records WHERE bucket=?", "out:"+cfg.Space).Scan(&cfg.Public.Pending)
+	err = s.queryRow("SELECT count(*) FROM records WHERE bucket=?", "out:"+cfg.Space).Scan(&cfg.Public.Pending)
 	return cfg, err
 }

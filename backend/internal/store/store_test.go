@@ -50,3 +50,43 @@ func TestMigrationAndCAS(t *testing.T) {
 		t.Fatal(v, err)
 	}
 }
+
+func TestCancelledContextDoesNotPoisonStore(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "drive.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for i := 0; i < 64; i++ {
+		if err := s.Batch(ctx, Change{Bucket: "test", ID: string(rune('a' + i%26)), Value: i}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	done := make(chan struct{}, 32)
+	for g := 0; g < 32; g++ {
+		go func() {
+			defer func() { done <- struct{}{} }()
+			for i := 0; i < 50; i++ {
+				cctx, cancel := context.WithCancel(ctx)
+				go cancel()
+				_, _ = s.Settings(cctx)
+				_, _ = All[int](cctx, s, "test")
+				_, _ = s.Sites(cctx)
+				cancel()
+			}
+		}()
+	}
+	for g := 0; g < 32; g++ {
+		<-done
+	}
+	if _, err := s.Settings(ctx); err != nil {
+		t.Fatalf("store connection poisoned after cancelled caller contexts: %v", err)
+	}
+	if _, err := s.Sites(ctx); err != nil {
+		t.Fatalf("Sites failed after cancelled caller contexts: %v", err)
+	}
+	if err := s.Batch(ctx, Change{Bucket: "test", ID: "after", Value: 1}); err != nil {
+		t.Fatalf("Batch failed after cancelled caller contexts: %v", err)
+	}
+}

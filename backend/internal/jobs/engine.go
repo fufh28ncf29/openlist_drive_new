@@ -83,16 +83,23 @@ type Report func(phase string, done, total int64, unit string, result *Result) e
 type Runner func(context.Context, Task, Report) error
 
 type Engine struct {
-	db     *store.Store
-	bus    *events.Bus
-	run    Runner
-	mu     sync.Mutex
-	active string
-	cancel context.CancelFunc
-	wake   chan struct{}
-	ctx    context.Context
-	stop   context.CancelFunc
-	wg     sync.WaitGroup
+	db       *store.Store
+	bus      *events.Bus
+	run      Runner
+	onCancel func(Task)
+	mu       sync.Mutex
+	active   string
+	cancel   context.CancelFunc
+	wake     chan struct{}
+	ctx      context.Context
+	stop     context.CancelFunc
+	wg       sync.WaitGroup
+}
+
+func (e *Engine) OnCancel(fn func(Task)) {
+	e.mu.Lock()
+	e.onCancel = fn
+	e.mu.Unlock()
 }
 
 func New(db *store.Store, bus *events.Bus, run Runner) (*Engine, error) {
@@ -183,6 +190,13 @@ func (e *Engine) save(t *Task, state string, extra ...store.Change) error {
 
 // Apply atomically persists the receipt with the task, including retry children.
 func (e *Engine) Apply(key string, raw []byte, fn func() (Task, string, error)) (Job, error) {
+	var cancelled *Task
+	var onCancel func(Task)
+	defer func() {
+		if cancelled != nil && onCancel != nil {
+			onCancel(*cancelled)
+		}
+	}()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	id := fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
@@ -204,6 +218,11 @@ func (e *Engine) Apply(key string, raw []byte, fn func() (Task, string, error)) 
 	}
 	if err = e.save(&t, state, store.Change{Bucket: "receipts", ID: id, Value: Receipt{Hash: hash, At: time.Now()}}); err != nil {
 		return Job{}, err
+	}
+	if state == "cancelled" {
+		cp := t
+		cancelled = &cp
+		onCancel = e.onCancel
 	}
 	if t.Job.ID == e.active && (state == "paused" || state == "cancelling") {
 		e.cancel()
@@ -335,6 +354,13 @@ func (e *Engine) execute(id string) {
 		return nil
 	}
 	err = e.run(ctx, t, report)
+	var cancelled *Task
+	var onCancel func(Task)
+	defer func() {
+		if cancelled != nil && onCancel != nil {
+			onCancel(*cancelled)
+		}
+	}()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.active = ""
@@ -345,6 +371,9 @@ func (e *Engine) execute(id string) {
 	switch current.Job.State {
 	case "cancelling":
 		_ = e.save(&current, "cancelled")
+		cp := current
+		cancelled = &cp
+		onCancel = e.onCancel
 		return
 	case "paused", "queued":
 		return

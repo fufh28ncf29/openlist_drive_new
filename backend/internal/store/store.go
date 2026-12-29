@@ -110,22 +110,40 @@ func (s *Store) setup(ctx context.Context) error {
 func (s *Store) Close() error { return errors.Join(s.conn.Close(), s.db.Close()) }
 
 func (s *Store) acquire(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	select {
 	case s.gate <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			<-s.gate
+			return err
+		}
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 }
 
+// Execute SQLite operations against context.Background once s.gate is held so
+// an aborted HTTP request cannot trigger sqlite3_interrupt / ErrConnDone and
+// permanently poison the single pinned connection.
+func (s *Store) queryRow(query string, args ...any) *sql.Row {
+	return s.conn.QueryRowContext(context.Background(), query, args...)
+}
+
+func (s *Store) query(query string, args ...any) (*sql.Rows, error) {
+	return s.conn.QueryContext(context.Background(), query, args...)
+}
+
 func (s *Store) write(ctx context.Context, fn func(*sql.Tx) error) error {
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	waitCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	if err := s.acquire(ctx); err != nil {
+	if err := s.acquire(waitCtx); err != nil {
 		return err
 	}
 	defer func() { <-s.gate }()
-	tx, err := s.conn.BeginTx(ctx, nil)
+	tx, err := s.conn.BeginTx(context.Background(), nil)
 	if err != nil {
 		return err
 	}
@@ -141,7 +159,7 @@ func (s *Store) Settings(ctx context.Context) (v Settings, err error) {
 		return
 	}
 	defer func() { <-s.gate }()
-	err = s.conn.QueryRowContext(ctx, "SELECT rev, default_site, parallel, cache_bytes, log_level FROM settings WHERE id=1").
+	err = s.queryRow("SELECT rev, default_site, parallel, cache_bytes, log_level FROM settings WHERE id=1").
 		Scan(&v.Rev, &v.DefaultSiteID, &v.Parallel, &v.CacheBytes, &v.LogLevel)
 	return
 }

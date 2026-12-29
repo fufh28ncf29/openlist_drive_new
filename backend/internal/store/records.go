@@ -41,7 +41,7 @@ func (s *Store) Load(ctx context.Context, bucket, id string, v any) error {
 	}
 	defer func() { <-s.gate }()
 	var b []byte
-	if err := s.conn.QueryRowContext(ctx, "SELECT body FROM records WHERE bucket=? AND id=?", bucket, id).Scan(&b); err != nil {
+	if err := s.queryRow("SELECT body FROM records WHERE bucket=? AND id=?", bucket, id).Scan(&b); err != nil {
 		return err
 	}
 	return json.Unmarshal(b, v)
@@ -51,7 +51,7 @@ func All[T any](ctx context.Context, s *Store, bucket string) ([]T, error) {
 		return nil, err
 	}
 	defer func() { <-s.gate }()
-	rows, err := s.conn.QueryContext(ctx, "SELECT body FROM records WHERE bucket=? ORDER BY id", bucket)
+	rows, err := s.query("SELECT body FROM records WHERE bucket=? ORDER BY id", bucket)
 	if err != nil {
 		return nil, err
 	}

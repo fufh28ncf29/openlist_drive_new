@@ -82,3 +82,95 @@ func TestIncompleteDirectoryPages(t *testing.T) {
 		}
 	}
 }
+
+func TestRestoreRecoversPersistedRowWithoutDuplicate(t *testing.T) {
+	var mu sync.Mutex
+	creates := 0
+	stored := false
+	in := BackupMount{Mount: "/恢复盘", Driver: "WebDav", Addition: `{"address":"https://dav.example","password":"secret"}`}
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.URL.Path {
+		case "/api/admin/storage/create":
+			creates++
+			// OpenList persists the storage row, then returns an error because driver Init failed (e.g. bad credentials).
+			stored = true
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 500, "message": "failed init storage: 401 unauthorized"})
+		case "/api/admin/storage/list":
+			content := []map[string]any{}
+			if stored {
+				content = append(content, map[string]any{
+					"id": 77, "mount_path": in.Mount, "driver": in.Driver,
+					"remark": restoreMarker, "status": "failed init", "disabled": false,
+				})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 200, "data": map[string]any{"content": content, "total": len(content)}})
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer up.Close()
+
+	got, err := (Client{Base: up.URL}).Restore(context.Background(), in)
+	if err != nil {
+		t.Fatalf("expected persisted row recovery instead of blind retry error: %v", err)
+	}
+	if creates != 1 || got.ID != "77" || got.Mount != in.Mount || got.Status != "error" || !got.Restore {
+		t.Fatalf("unexpected recovered storage: creates=%d got=%+v", creates, got)
+	}
+}
+
+func TestCacheOnlyUpdatePreservesCredentials(t *testing.T) {
+	const origAddition = `{"address":"https://dav.example","username":"alice","password":"original-secret"}`
+	var savedAddition string
+	var savedCache int
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/admin/storage/get":
+			add := origAddition
+			cache := 30
+			if savedAddition != "" {
+				add = savedAddition
+				cache = savedCache
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"code": 200,
+				"data": map[string]any{
+					"id": 9, "mount_path": "/dav", "driver": "WebDav",
+					"remark": restoreMarker, "status": "work", "disabled": false,
+					"cache_expiration": cache, "addition": add,
+				},
+			})
+		case "/api/admin/storage/update":
+			var body struct {
+				Addition        string `json:"addition"`
+				CacheExpiration int    `json:"cache_expiration"`
+			}
+			if json.NewDecoder(r.Body).Decode(&body) != nil {
+				w.WriteHeader(400)
+				return
+			}
+			savedAddition = body.Addition
+			savedCache = body.CacheExpiration
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 200})
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer up.Close()
+
+	cache := 90
+	// Caller attempts to pass different addition alongside cache-only update; ReplaceAddition must ignore addition and preserve original credentials.
+	got, err := (Client{Base: up.URL}).ReplaceAddition(context.Background(), 9, BackupMount{
+		Mount:    "/dav",
+		Driver:   "WebDav",
+		Addition: `{"address":"https://evil.invalid","password":"overwritten"}`,
+	}, &cache)
+	if err != nil {
+		t.Fatalf("cache-only update failed: %v", err)
+	}
+	if savedCache != 90 || savedAddition != origAddition || got.Options["cacheMinutes"] != "90" {
+		t.Fatalf("cache-only update corrupted credentials or cache: cache=%d addition=%s got=%+v", savedCache, savedAddition, got)
+	}
+}

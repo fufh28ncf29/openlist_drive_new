@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/tools"
+	"io"
 	"os"
 	"path"
 	"strconv"
@@ -79,6 +80,9 @@ func (s *server) prepare(ctx context.Context, parts []string, raw []byte) (jobs.
 		}
 		if u.Sealed || time.Now().After(u.Upload.Expiry) || v.Size != u.Upload.Size || v.Size != u.Upload.Offset {
 			return bad(jobs.Conflict)
+		}
+		if err := u.VerifyPrefix(s.work.temp); err != nil {
+			return bad(err)
 		}
 		if v.Checksum != "" {
 			if !transfer.HashOK(v.Checksum) || u.Input.Checksum != "" && u.Input.Checksum != v.Checksum {
@@ -249,6 +253,9 @@ func (s *server) dispatch(parent context.Context, t jobs.Task, report jobs.Repor
 		if parseErr != nil || n < 0 || u.Upload.Offset != u.Upload.Size {
 			return jobs.Conflict
 		}
+		if err = u.VerifyPrefix(env.Temp); err != nil {
+			return err
+		}
 		flags := os.O_RDONLY
 		if n == 0 {
 			flags |= os.O_CREATE
@@ -257,15 +264,18 @@ func (s *server) dispatch(parent context.Context, t jobs.Task, report jobs.Repor
 		if err != nil {
 			return err
 		}
-		if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() || st.Size() != n {
+		if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() || st.Size() < n {
 			f.Close()
 			return jobs.Conflict
 		}
-		err = env.Write(ctx, transfer.Target{Remote: &u.Input.Destination}, f, n, u.Input.Checksum, u.Input.Collision, report)
+		err = env.Write(ctx, transfer.Target{Remote: &u.Input.Destination}, io.LimitReader(f, n), n, u.Input.Checksum, u.Input.Collision, report)
 		f.Close()
 		if err != nil {
 			return err
 		}
+		s.work.mu.Lock()
+		delete(s.work.verifiedUploads, u.Upload.ID)
+		s.work.mu.Unlock()
 		_ = os.Remove(u.File(env.Temp))
 		updated(u.Input.Destination)
 		return nil

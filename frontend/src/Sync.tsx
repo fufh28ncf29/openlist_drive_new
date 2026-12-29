@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowRightLeft, FolderSync, Plus } from "lucide-react";
 import { write, type Job } from "./api";
 import { Modal, Empty, date } from "./ui";
@@ -337,6 +337,10 @@ function Metadata({ site, close }: { site: string; close: () => void }) {
     peers =
       useResource<{ deviceId: string; lastSeenAt: string }[]>("/sync/peers");
   const work = useWork();
+  useEffect(() => {
+    void q.refetch();
+    void peers.refetch();
+  }, []);
   return (
     <Modal label="跨设备数据同步" close={close}>
       {m && (

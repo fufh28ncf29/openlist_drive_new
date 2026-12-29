@@ -28,21 +28,23 @@ import (
 )
 
 type workState struct {
-	watchCancel   context.CancelFunc
-	watchDone     chan struct{}
-	nas           nas.Manager
-	nasMu         sync.Mutex
-	reconcile     sync.Mutex
-	downloadVault secrets.Provider
-	engine        *jobs.Engine
-	roots         map[string]transfer.Root
-	temp          string
-	mu            sync.Mutex
+	watchCancel     context.CancelFunc
+	watchDone       chan struct{}
+	nas             nas.Manager
+	nasMu           sync.Mutex
+	reconcile       sync.Mutex
+	downloadVault   secrets.Provider
+	engine          *jobs.Engine
+	roots           map[string]transfer.Root
+	temp            string
+	verifiedUploads map[string]bool
+	mu              sync.Mutex
 }
 
 func (s *server) startWorkers() error {
 	w := &s.work
 	w.downloadVault = secrets.DownloadVault(s.DataDir)
+	w.verifiedUploads = map[string]bool{}
 	w.roots = map[string]transfer.Root{}
 	for _, r := range s.Roots {
 		if p, ok := s.RootPaths[r.ID]; ok {
@@ -59,6 +61,7 @@ func (s *server) startWorkers() error {
 	e, err := jobs.New(s.Store, s.Bus, s.dispatch)
 	w.engine = e
 	if err == nil {
+		e.OnCancel(s.cleanupCancelledTask)
 		s.clock.stop = make(chan struct{})
 		s.clock.done = make(chan struct{})
 		go s.schedule()
@@ -391,6 +394,7 @@ func (s *server) chunk(w response, r *http.Request, parts []string) {
 			workError(w, err)
 			return
 		}
+		delete(s.work.verifiedUploads, u.Upload.ID)
 		_ = os.Remove(u.File(s.work.temp))
 		w.send(200, "data", map[string]bool{"ok": true})
 		return
@@ -399,6 +403,13 @@ func (s *server) chunk(w response, r *http.Request, parts []string) {
 		w.fail(410, "expired")
 		return
 	}
+	if !u.Sealed && !s.work.verifiedUploads[u.Upload.ID] {
+		if err := u.VerifyPrefix(s.work.temp); err != nil {
+			workError(w, err)
+			return
+		}
+		s.work.verifiedUploads[u.Upload.ID] = true
+	}
 	if r.Method == "PUT" {
 		if err := u.Chunk(ctx, s.Store, s.work.temp, offset, data, r.Header.Get("X-Chunk-SHA256")); err != nil {
 			workError(w, err)
@@ -406,6 +417,43 @@ func (s *server) chunk(w response, r *http.Request, parts []string) {
 		}
 	}
 	w.send(200, "data", u.Upload)
+}
+func (s *server) cleanupCancelledTask(t jobs.Task) {
+	if t.Job.Kind != "transfer" {
+		return
+	}
+	var req transfer.Request
+	if json.Unmarshal(t.Input, &req) != nil || req.Source.Remote == nil || req.Destination.Local == nil {
+		return
+	}
+	rootCfg, ok := s.work.roots[req.Destination.Local.Root]
+	if !ok {
+		return
+	}
+	key := transfer.CheckpointKey(t.Owners[req.Source.Remote.Site], req, rootCfg.Path)
+	if key == "" {
+		return
+	}
+	if list, err := s.work.engine.List(); err == nil {
+		for _, other := range list {
+			if other.Job.ID == t.Job.ID || other.Job.Kind != "transfer" {
+				continue
+			}
+			switch other.Job.State {
+			case "queued", "running", "waiting", "paused", "cancelling":
+				var oreq transfer.Request
+				if json.Unmarshal(other.Input, &oreq) == nil && oreq.Source.Remote != nil && oreq.Destination.Local != nil {
+					if oroot, ok := s.work.roots[oreq.Destination.Local.Root]; ok && transfer.CheckpointKey(other.Owners[oreq.Source.Remote.Site], oreq, oroot.Path) == key {
+						return
+					}
+				}
+			}
+		}
+	}
+	env := transfer.Env{Roots: s.work.roots, Store: s.Store, Owners: t.Owners}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_ = env.ClearDownload(ctx, req)
 }
 func (s *server) owners(ctx context.Context, ids []string) (map[string]string, error) {
 	out := map[string]string{}
@@ -422,7 +470,7 @@ func (s *server) owners(ctx context.Context, ids []string) (map[string]string, e
 	return out, nil
 }
 func (s *server) environment(ctx context.Context, owners map[string]string) (transfer.Env, context.Context, func(), error) {
-	env := transfer.Env{Roots: s.work.roots, Clients: map[string]openlist.Client{}, Temp: s.work.temp}
+	env := transfer.Env{Roots: s.work.roots, Clients: map[string]openlist.Client{}, Temp: s.work.temp, Store: s.Store, Owners: owners}
 	linked, cancel := context.WithCancel(ctx)
 	var unlink []func() bool
 	done := func() {

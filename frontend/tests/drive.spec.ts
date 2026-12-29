@@ -626,6 +626,7 @@ test("Glass EPUB CFI bookmarks, duplicate scope check, reader restore and atomic
   await p.keyboard.press("Escape");
 
   await button(p, "图书中心").click();
+  await p.getByLabel("媒体目录").selectOption({ label: "/工作项目 · 1" });
   await p.getByText("旅途书稿", { exact: true }).click();
   await expect(p.locator(".reader")).toContainText("山谷里的风吹过湖面");
   await button(p, "书签").click();
@@ -639,4 +640,65 @@ test("Glass EPUB CFI bookmarks, duplicate scope check, reader restore and atomic
   await button(p, "撤销最近一次资料恢复").click();
   await expect(p.getByText("已撤销最近一次资料恢复。")).toBeVisible();
   await p.keyboard.press("Escape");
+});
+
+test("cross-device metadata sync covers all 7 scopes, guards pending scopes and writes deltas", async ({
+  page: p,
+}) => {
+  await button(p, "新建文件夹").click();
+  const dialog = p.getByRole("dialog");
+  await dialog.getByLabel("名称").fill("DriveMetadata");
+  await dialog.getByRole("button", { name: "新建文件夹" }).click();
+  await expect(entry(p, "DriveMetadata")).toBeVisible();
+
+  await button(p, "同步中心").click();
+  await button(p, "跨设备数据").click();
+  await p.getByLabel("设备编号").fill("browser-alpha");
+  await p.getByLabel("站点数据目录").fill("/DriveMetadata");
+  for (const label of ["收藏", "进度", "歌单", "书签", "已看", "标签", "偏好"]) {
+    await p.getByLabel(label, { exact: true }).check();
+  }
+  await p.getByLabel("启用跨设备同步").check();
+  await button(p, "保存同步范围").click();
+  await expect(p.getByText("设置已保存")).toBeVisible();
+  await p.keyboard.press("Escape");
+
+  // Record a local metadata change (favorite) so pending count increments.
+  await button(p, "全部文件").click();
+  await entry(p, "文档资料").click();
+  await entry(p, "旅行笔记.txt").click({ button: "right" });
+  await button(p, "添加收藏").click();
+  await expect(p.getByText("已添加到收藏")).toBeVisible();
+
+  await button(p, "同步中心").click();
+  await button(p, "跨设备数据").click();
+  await expect(button(p, "立即同步 · 待处理 1")).toBeVisible();
+
+  // Attempting to uncheck a scope with pending deltas must be rejected with 409.
+  await p.getByLabel("收藏", { exact: true }).uncheck();
+  await button(p, "保存同步范围").click();
+  await expect(p.locator("dialog")).toContainText(/冲突|失败|conflict/i);
+  const recorded = errors.get(p) ?? [];
+  expect(recorded).toEqual(["409 /v1/sync/metadata"]);
+  recorded.length = 0;
+
+  // Restore scope, sync deltas to cloud directory, and verify pending clears.
+  await p.getByLabel("收藏", { exact: true }).check();
+  await button(p, "立即同步 · 待处理 1").click();
+  await expect(p.getByText("同步完成")).toBeVisible({ timeout: 15000 });
+  await expect(button(p, "立即同步 · 待处理 0")).toBeVisible();
+
+  // Disable sync so subsequent tests stay isolated.
+  await p.getByLabel("启用跨设备同步").uncheck();
+  await button(p, "保存同步范围").click();
+  await expect(p.getByText("设置已保存")).toBeVisible();
+  await p.keyboard.press("Escape");
+
+  // Verify the immutable sequence delta file was written to /DriveMetadata.
+  await button(p, "全部文件").click();
+  await button(p, "示例空间").click();
+  await entry(p, "DriveMetadata").click();
+  await expect(
+    entry(p, "drive-meta-browser-alpha-00000000000000000001.json"),
+  ).toBeVisible({ timeout: 10000 });
 });

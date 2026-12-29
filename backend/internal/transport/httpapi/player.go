@@ -21,6 +21,9 @@ import (
 // Only the compiled mobile host registers a launcher, before runtime startup.
 var NativeLaunch func(string, int64) bool
 
+// PlayerSessionTTL caps the lifetime of a single loopback native-playback stream.
+var PlayerSessionTTL = 6 * time.Hour
+
 type playTicket struct {
 	path, file, rev string
 	id              string
@@ -105,7 +108,11 @@ func (s *server) play(w response, r *http.Request) {
 		w.fail(403, "forbidden")
 		return
 	}
-	ctx, cancel := context.WithTimeout(a.ctx, 6*time.Hour)
+	ttl := PlayerSessionTTL
+	if ttl <= 0 {
+		ttl = 6 * time.Hour
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, ttl)
 	t := &playTicket{path: "/stream/" + events.ID() + "/video" + strings.ToLower(path.Ext(f.Name)), file: in.ID, rev: f.Rev, id: events.ID(), session: a, ctx: ctx, cancel: cancel, updates: make(chan sample, 8)}
 	s.player.replace(t)
 	address := "http://" + s.Host + t.path
@@ -158,8 +165,8 @@ func (s *server) playStream(w response, r *http.Request) {
 		return
 	}
 	files.Describe(&f)
-	w.Header().Set("Accept-Ranges", "bytes")
 	if r.Method == "HEAD" {
+		w.Header().Set("Accept-Ranges", "bytes")
 		w.Header().Set("Content-Type", f.Mime)
 		if f.Size != nil {
 			w.Header().Set("Content-Length", *f.Size)
