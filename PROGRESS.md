@@ -2,7 +2,7 @@
 
 2026-12-29 · [项目要求](AGENTS.md) · [专项审计](docs/ARCHITECTURE_AUDIT.md) · [重构计划](docs/REFACTOR_PLAN.md) · [P0 到 P2 待办与验收](docs/ROADMAP.md) · [Glass 功能对照](docs/GLASS_COMPARISON.md) · [备份、恢复与故障处理](docs/P0_RECOVERY.md)
 
-**已完成专项架构审计（[PR #6](https://github.com/fufh28ncf29/openlist_drive_new/pull/6)）并落地 P0-R1 / P0-R2 与 iOS LiveContainer 深度优化（参考 `OpenListDrive-Glass`），本轮将完成全量 CI 核验并触发四端实机测试版 Release。** 桌面端已切换为直接随包托管官方未修改预编译 `OpenList v4.2.10`（AGPL-3.0）与 `rclone v1.76.1`（MIT）；移动端零裁剪全量导入 87 个驱动包 / 94 个官方驱动、`internal/archive` 与 `internal/offline_download`（零篡改 `router.go`）；iOS 采用 LiveContainer 专用延迟加载 `DriveEngine.framework`（`GODEBUG=asyncpreemptoff=1` + `@loader_path/Frameworks`）并随包嵌入官方 `MobileVLCKit 3.7.3`（LGPL-2.1+）；Android 保持 16 KB ELF 页对齐并升级 Media3 1.6.1。四端物理真机、真实云盘账号授权与生产远端站点仍待实机验收。
+**已完成专项架构审计（[PR #6](https://github.com/fufh28ncf29/openlist_drive_new/pull/6)）、P0-R1 / P0-R2 底层重构与 iOS LiveContainer 深度优化（[PR #7](https://github.com/fufh28ncf29/openlist_drive_new/pull/7)），并已发布同源四端实机测试版 [v0.3.0-device.9](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.9)。** 桌面端已切换为直接随包托管官方未修改预编译 `OpenList v4.2.10`（AGPL-3.0）与 `rclone v1.76.1`（MIT）；移动端零裁剪全量导入 87 个驱动包 / 94 个官方驱动、`internal/archive` 与 `internal/offline_download`（零篡改 `router.go`）；iOS 采用 LiveContainer 专用延迟加载 `DriveEngine.framework`（`GODEBUG=asyncpreemptoff=1` + `@loader_path/Frameworks`）并随包嵌入 `arm64` 瘦身版官方 `MobileVLCKit 3.7.3`（LGPL-2.1+）；Android 保持 16 KB ELF 页对齐并升级 Media3 1.6.1。四端物理真机、真实云盘账号授权与生产远端站点仍待实机验收。
 
 ## 各阶段实现和待验项
 
@@ -29,6 +29,7 @@
 
 ### 四端发布记录
 
+- **[v0.3.0-device.9](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.9)**（[发布任务 52614090186](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52614090186)，同源提交 `635ea2a`）：四端全部一次通过并上传共 12 个附件（`OpenListDrive-Windows-x64-setup.exe`、`OpenListDrive-macOS-universal.dmg`、`OpenListDrive-Android-arm64-temporary.apk`、`OpenListDrive-iOS-arm64-unsigned.ipa` 及四份 `SHA256SUMS-*.txt` 与 `SOURCE-*.txt`）。iOS 未签名 IPA 已包含延迟加载 `DriveEngine.framework` 与 `arm64` 瘦身版 `MobileVLCKit 3.7.3`（53.94 MB），并通过临时副本改包名深度重签（`test.resign.lc`）与 `codesign --verify --deep --strict`。
 - [device.7 的发布任务](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52575102650) 在 Windows 的迁移工具测试失败，勿把其他平台单独上传的附件当作成套版本。修复后四端重新从同一提交构建。
 - Glass 迁移工具对重定向输出明确使用 UTF-8。自动化用 ASCII 默认编码模拟受限终端。Windows 检查输出目录的受保护 DACL 和两个文件的授权主体，Unix 仍检查 0700 / 0600。本地 macOS 隔离目录通过 11 项打包与迁移测试。
 
