@@ -626,6 +626,7 @@ test("Glass EPUB CFI bookmarks, duplicate scope check, reader restore and atomic
   await p.keyboard.press("Escape");
 
   await button(p, "图书中心").click();
+  await p.getByLabel("媒体目录").selectOption({ label: "/工作项目 · 1" });
   await p.getByText("旅途书稿", { exact: true }).click();
   await expect(p.locator(".reader")).toContainText("山谷里的风吹过湖面");
   await button(p, "书签").click();
