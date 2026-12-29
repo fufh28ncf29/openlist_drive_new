@@ -324,7 +324,7 @@ function Drive({
             onSubmit={(e) => {
               e.preventDefault();
               if (search.trim())
-                navigate({ path: place.path, search: search.trim() });
+                navigate({ path: place.path, search: search.trim(), scope: place.scope });
             }}
           >
             <Search size={17} />

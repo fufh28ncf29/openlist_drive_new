@@ -1,3 +1,4 @@
+import { CapacityDialog, RemoteResults, Scope } from "./Discovery";
 import {
   useState,
   useRef,
@@ -18,6 +19,7 @@ import {
   Check,
   Star,
   FolderOpen,
+  HardDrive,
   Download,
   Info as InfoIcon,
   Trash2,
@@ -72,6 +74,7 @@ export type Place = {
   path: string;
   view: string;
   search: string;
+  scope?: "index" | "remote";
   scroll: number;
   focus?: string;
 };
@@ -92,7 +95,13 @@ function point(e: MouseEvent | KeyboardEvent) {
   const r = e.currentTarget.getBoundingClientRect();
   return { x: r.left, y: r.bottom };
 }
-export function FileBrowser({
+export function FileBrowser(props: Props) {
+  if (props.place.search && props.place.scope === "remote")
+    return <RemoteResults {...props} />;
+  return <IndexedBrowser {...props} />;
+}
+
+function IndexedBrowser({
   site,
   place,
   navigate,
@@ -103,6 +112,7 @@ export function FileBrowser({
   progress,
   uploading,
 }: Props) {
+  const [capacity, showCapacity] = useState(false);
   const { path, view, search } = place,
     starred = view === "favorites",
     plain = !search && !starred;
@@ -531,11 +541,14 @@ export function FileBrowser({
         void put(Array.from(e.dataTransfer.files));
       }}
     >
+      {capacity && <CapacityDialog site={site} path={path} close={() => showCapacity(false)} />}
       <section className="page-title">
         <h1 className="truncate">{title}</h1>
         <div className="flex items-center gap-2">
+          {search && <Scope place={place} navigate={navigate} />}
           {plain && (
             <>
+              <IconButton icon={HardDrive} label="查看挂载容量" onClick={() => showCapacity(true)} />
               <input
                 type="file"
                 hidden

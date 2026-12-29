@@ -838,3 +838,26 @@ test("OpenList admin console blocks non-admin users in UI without firing admin r
   expect(adminHits).toEqual([]);
   await p.keyboard.press("Escape");
 });
+
+test("switch between indexed and station-wide results and resolve an unseen file", async ({ page: p }) => {
+  await entry(p, "文档资料").click();
+  await button(p, "查看挂载容量").click();
+  await expect(p.getByRole("dialog")).toContainText("可用 768 MB");
+  await p.keyboard.press("Escape");
+  const search = p.getByLabel("搜索文件");
+  await search.fill("IMG_");
+  await search.press("Enter");
+  await expect(button(p, "目录索引")).toHaveAttribute("aria-pressed", "true");
+  await expect(p.getByText("没有匹配的文件")).toBeVisible();
+  await button(p, "站点全局").click();
+  await expect(p.getByText(/已显示 60 \/ 254/)).toBeVisible();
+  await button(p, "更多站点结果").click();
+  await expect(p.getByText(/已显示 120 \/ 254/)).toBeVisible();
+  await p.setViewportSize({ width: 390, height: 844 });
+  await fits(p);
+  await button(p, "打开 /我的照片/IMG_1080.jpg").click();
+  await expect(p.locator(".preview img")).toBeVisible();
+  await button(p, "关闭预览").click();
+  await button(p, "目录索引").click();
+  await expect(p.getByText("没有匹配的文件")).toBeVisible();
+});

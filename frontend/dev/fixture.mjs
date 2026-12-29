@@ -189,6 +189,7 @@ export async function upstream() {
     is_dir: files.get(k) === null,
     size: files.get(k)?.length ?? 0,
     modified: "2026-12-10T10:09:00Z",
+    mount_details: k === "/文档资料" ? {total_space: 1073741824, used_space: 268435456, free_space: 805306368} : undefined,
   });
   const server = createServer(async (req, res) => {
     if (req.headers.authorization !== token) return res.writeHead(401).end();
@@ -295,6 +296,15 @@ export async function upstream() {
         }
         return send({});
       }
+      case "/api/fs/search": {
+        const hits = [...files.keys()].filter(k => k.startsWith(v.parent) &&
+          path.basename(k).toLowerCase().includes(v.keywords.toLowerCase()));
+        return send({
+          total: hits.length,
+          content: hits.slice((v.page - 1) * v.per_page, v.page * v.per_page)
+            .map(k => ({ ...item(k), parent: path.dirname(k) })),
+        });
+      }
       case "/api/fs/list": {
         const list = [...files.keys()]
           .filter((k) => path.dirname(k) === v.path)
@@ -305,7 +315,7 @@ export async function upstream() {
         });
       }
       case "/api/fs/get":
-        return files.has(v.path)
+        return v.path === "/" ? send({name: "/", is_dir: true}) : files.has(v.path)
           ? send(item(v.path))
           : res.end(JSON.stringify({ code: 404, message: "not found" }));
       case "/api/fs/mkdir":
