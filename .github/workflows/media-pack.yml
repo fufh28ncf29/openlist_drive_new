@@ -1,0 +1,27 @@
+name: Verify packaged media tools
+on:
+  push:
+    paths: ['packaging/media_bundle.py','packaging/media-lock.json','.github/workflows/media-pack.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tools:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/media-cache
+          key: media-${{ runner.os }}-${{ hashFiles('packaging/media-lock.json') }}
+      - run: python packaging/media_bundle.py
