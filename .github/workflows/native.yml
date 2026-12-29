@@ -82,7 +82,7 @@ jobs:
           npm run icons
       - name: Compile embedded Go host
         run: python native/prepare.py ${{ matrix.host }} --sources pinned-core pinned-lib
-      - name: Check Apple SQLite imports
+      - name: Check Apple SQLite imports and LiveContainer DriveEngine
         if: matrix.host == 'ios'
         run: |
           xcrun nm -u frontend/src-tauri/binaries/aarch64-apple-ios/libdrive.a > "$RUNNER_TEMP/imports"
@@ -91,6 +91,10 @@ jobs:
             echo 'Unsupported iOS SQLite extension symbols'
             exit 1
           fi
+          engine="frontend/src-tauri/binaries/aarch64-apple-ios/DriveEngine.framework/DriveEngine"
+          test -f "$engine"
+          xcrun nm -gU "$engine" | grep -q ' _Start$'
+          xcrun otool -L "$engine" | grep -q 'libsqlite3'
       - name: Check desktop restart and shell
         if: matrix.host == 'desktop'
         run: |

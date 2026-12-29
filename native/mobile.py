@@ -41,8 +41,9 @@ def wire_android(project):
     base = gradle.read_text(encoding="utf-8").split("// Drive native playback")[0]
     extra = """// Drive native playback
 dependencies {
-    implementation("androidx.media3:media3-exoplayer:1.5.1")
-    implementation("androidx.media3:media3-ui:1.5.1")
+    implementation("androidx.media3:media3-exoplayer:1.6.1")
+    implementation("androidx.media3:media3-ui:1.6.1")
+    implementation("androidx.media3:media3-datasource-okhttp:1.6.1")
 }
 """
     if os.environ.get("TEMPORARY_KEY") == "true":

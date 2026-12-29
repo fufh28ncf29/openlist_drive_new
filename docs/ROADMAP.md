@@ -1,35 +1,36 @@
 # OpenList Drive New 待办与阶段交接
 
-2026-12-30 · [先读项目要求](../AGENTS.md) · [逐项对照 Glass](GLASS_COMPARISON.md) · [现有构建与进度](../PROGRESS.md)
+2026-12-29 · [先读项目要求](../AGENTS.md) · [专项审计报告](ARCHITECTURE_AUDIT.md) · [重构计划](REFACTOR_PLAN.md) · [逐项对照 Glass](GLASS_COMPARISON.md) · [现有构建与进度](../PROGRESS.md)
 
-P0 六项、**P1-01（应用内后台扩展）** 与 **P1-02（文件与共享）** 的共享代码与自动化回归均已收口，剩余项均为真机、真实授权或真实旧库/生产站点验收。下方勾选表示该步有实现与对应证据，整项验收仍以最后一行的条件为准。先读 [验证记录](../PROGRESS.md) 和 [恢复手册](P0_RECOVERY.md)。有设备时优先按 P0-01 → P0-03 → P0-02 → P0-04 → P0-05 → P0-06 → P1-01 → P1-02 完成实机验收。无设备时从 [P1-03](#p1-03) 开始。长期签名继续暂缓。
+已完成全项目底层架构与开源组件复用专项审计（[PR #6](https://github.com/fufh28ncf29/openlist_drive_new/pull/6)），并落地 **P0-R1（桌面官方预编译 `OpenList v4.2.10` + 移动端零裁剪 94 驱动 + 零篡改 `router.go` + 94/94 驱动对比门禁）**、**P0-R2（废除 21 驱动白名单 + 六类结构化原因码 + 停用项/局域网 HTTP 确认 + `Crypt`/`Alias`/`Chunk`/`Strm` 通用依赖 + 全量存储管理与远端存储管理）** 与 **iOS LiveContainer 深度优化（参考 Glass 延迟加载 `DriveEngine.framework` + `GODEBUG=asyncpreemptoff=1` + `MobileVLCKit 3.7.3`）**。下方勾选仅表示共享代码与自动化验证，四端真机、真实授权或真实旧库/生产站点验收均保持待实机状态。长期签名继续暂缓。
 
 | 阶段 | 交付目标 | 完成判据 |
 | --- | --- | --- |
-| P0　可靠性与数据安全 | 手机独立启动、配置可恢复、原生播放可续播、同步不误删、相册不截断 | 分项通过对应的失败场景与回归测试。设备缺席的项目保持“待实机” |
-| P1　补齐 Glass 常用路径 | 后台、系统文件管理器、传输、四个中心、群晖 | 按任务逐条对照旧版行为。平台专属能力分别标记，其他端不展示无效入口 |
-| P2　维护和扩展 | 常驻与更新、照片增强、构建与性能 | 提供可复测的数据、权限边界和回退路径 |
+| P0　可靠性与数据安全 | 手机独立启动、完整官方 94 驱动、配置可恢复、原生播放可续播、同步不误删、相册不截断 | 分项通过五级验收（源码/单测/真实内核 94 驱动/真实业务/四端真机）。设备缺席的项目保持“待实机” |
+| P1　替换自研轮子与补齐 Glass | 官方 rclone 挂载、`foliate-js` 阅读器、SQLite 结构化+FTS5、后台/系统文件管理器/四个中心/群晖 | 优先复用官方与活跃社区预编译包，平台专属能力分别标记，其他端不展示无效入口 |
+| P2　维护和扩展 | 统一组件锁与合规清单、常驻与更新、照片增强、构建与性能 | 提供可复测的数据、权限边界和回退路径 |
 | D　明确暂缓 | Android 长期签名等外部条件 | 仅在用户调整优先级时恢复，不阻塞其他任务 |
 
-工作状态使用「待开发 / 部分实现 / 待实机 / 已验收 / 暂缓」。只有满足对应验收条件并附证据才勾选。已有功能以对照表为准，每次只领一个编号或其中一个可独立验收的步骤。代码路径以仓库根目录为基准。表内采用的缩写见 P1 说明。
+工作状态使用「待开发 / 部分实现 / 待实机 / 已验收 / 暂缓」。只有满足对应验收条件并附证据才勾选。已有功能以对照表和审计文档为准，每次只领一个编号或其中一个可独立验收的步骤。代码路径以仓库根目录为基准。表内采用的缩写见 P1 说明。
 
 ## P0　先保护已有客户端与用户数据
 
 <a name="p0-01"></a>
 
-### P0-01　移动端独立运行与启动恢复
+### P0-01　移动端独立运行、iOS LiveContainer 与启动恢复
 
-- [x] [iOS 目录预检](../backend/internal/kernel/ios/guard.go) 识别 Tauri 正式和开发配置的 OpenList 数据目录，拒绝空库和异常链接。完整本机内核继续保留。
+- [x] **iOS LiveContainer 延迟加载框架（参考 Glass）**：[prepare.py](../native/prepare.py)、[build.rs](../frontend/src-tauri/build.rs)、[host.rs](../frontend/src-tauri/src/host.rs) 与 [export.py](../packaging/export.py) 将 Go + 全量 94 驱动 OpenList 独立封装进 `Frameworks/DriveEngine.framework`，主程序不静态链接 Go 运行时、保留 `@loader_path/Frameworks` RPATH，并在 `dlopen` 前设置 `GODEBUG=asyncpreemptoff=1`；同时嵌入官方 `MobileVLCKit 3.7.3`（LGPL-2.1+）并在 CI 通过模拟改包名深度重签校验。
+- [x] [iOS 目录预检](../backend/internal/kernel/ios/guard.go) 兼容 Tauri 正式、开发及 LiveContainer 改包名重签后的 OpenList 数据目录迁移，拒绝空库和异常链接。完整本机 94 驱动内核继续保留。
 - [x] [Runtime](../backend/internal/runtime/runtime.go) 记录 API、内核状态、挂起和恢复阶段及 Go 堆采样，最多保留 32 条。启动失败时可在登录页导出诊断或连接远端。接口自身尚未启动时仍需系统日志。
 - [ ] **待实机**。分别记录 Android ARM64、iPhone、iPad、LiveContainer 的首次启动、二次冷启动、切后台和杀进程恢复。核对私有根目录与挂载可读、凭据失效提示、系统峰值内存、容器换址与旧版数据隔离。独立运行时断开电脑与 NAS。
 
 <a name="p0-02"></a>
 
-### P0-02　官方备份、后台与挂载修复
+### P0-02　官方完整 94 驱动、备份导入与后台重构（P0-R1 / P0-R2）
 
-- [x] [导入页](../frontend/src/Restore.tsx) 识别缺失源盘、循环及多层依赖，区分重复、跳过、已加载、已保存未加载和待重试。Go 按最长匹配挂载检查源盘。重试只核对失败项。官方用户、元信息、全局设置和分享只做跳过提示。
-- [x] [配置更新](../backend/internal/openlist/restore.go) 单改缓存保留原凭据，改连接重填授权。新建或更新失败后在独立时限内读回旧值与加载状态，区分已保存未加载、回退成功和无法确认，防止失败后重复建盘。参见 [故障样例](../backend/internal/openlist/recovery_test.go) 和 [真实内核联调](../frontend/tests/linked.spec.ts)。
-- [ ] **待真实授权验证**。WebDAV 与 Crypt 组合需在真实授权环境下核对错误密码零写入、连续导入不重复、失效授权修复、重启后仍能打开目录，覆盖手机窄屏与桌面。测试只能使用隔离数据。
+- [x] **恢复官方完整 87 驱动包 / 94 驱动、压缩包引擎与离线下载工具**：桌面端由 [process.go](../backend/internal/kernel/process.go) 直接托管官方未修改预编译 `OpenList v4.2.10`（AGPL-3.0）；移动端由 [service.go.in](../backend/host/service.go.in) 零裁剪导入 `drivers`、`internal/archive`、`internal/offline_download`，[link.py](../backend/host/link.py) 零修改上游 `server/router.go`；[official_binary_test.go](../backend/internal/runtime/official_binary_test.go) 与 [linked_test.go](../backend/internal/runtime/linked_test.go) 强制校验 94/94 驱动零缺失。
+- [x] [导入页](../frontend/src/Restore.tsx) 与 [restore.go](../backend/internal/transport/httpapi/restore.go) 彻底废除 21 驱动硬编码白名单，落地六类结构化原因码、停用项按需导入、局域网 HTTP / 自签显式确认、保留原备注与代理策略，以及 `Crypt`/`Alias`/`Chunk`/`Strm` 通用 DAG 依赖排序；[Mounts.tsx](../frontend/src/Mounts.tsx) 放开非系统存储完整编辑、全部重载（`load_all`）与显式远端存储管理。
+- [ ] **待真实授权验证**。在隔离环境下使用真实脱敏多网盘官方备份（含 115/夸克/天翼/阿里/百度/SMB/Alias/Crypt/WebDAV 等）核对错误密码零写入、连续导入不重复、失效授权修复、重启后仍能打开目录，覆盖手机窄屏与桌面。测试只能使用隔离数据。
 
 <a name="p0-03"></a>
 

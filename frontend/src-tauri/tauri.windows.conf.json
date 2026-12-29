@@ -1,1 +1,1 @@
-{ "bundle": { "externalBin": ["binaries/drive-sidecar"] } }
+{ "bundle": { "externalBin": ["binaries/drive-sidecar", "binaries/openlist"] } }

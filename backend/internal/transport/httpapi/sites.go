@@ -23,7 +23,7 @@ import (
 
 var remoteMethods = map[string]string{
 	"shares": "GET, POST", "share": "DELETE",
-	"restore": "POST", "drivers": "GET", "storages": "GET, POST", "storage": "GET, PUT, DELETE",
+	"restore": "POST", "drivers": "GET", "offline-tools": "GET", "storages": "GET, POST", "storages-reload": "POST", "storage": "GET, PUT, DELETE",
 	"users": "GET, POST", "user": "GET, PUT, DELETE",
 	"metas": "GET, POST", "meta": "GET, PUT, DELETE",
 	"site-settings": "GET, PUT",
@@ -56,7 +56,7 @@ func remoteRoute(path string) (string, string) {
 		if len(parts) == 2 {
 			return "site", parts[1]
 		}
-		if len(parts) == 3 && allowed("login, logout, me, shares, drivers, storages, restore, users, metas, site-settings", parts[2]) {
+		if len(parts) == 3 && allowed("login, logout, me, shares, drivers, offline-tools, storages, restore, users, metas, site-settings", parts[2]) {
 			return parts[2], parts[1]
 		}
 		if len(parts) == 4 && parts[3] != "" {
@@ -64,6 +64,9 @@ func remoteRoute(path string) (string, string) {
 			case "shares":
 				return "share", parts[1]
 			case "storages":
+				if parts[3] == "reload" {
+					return "storages-reload", parts[1]
+				}
 				return "storage", parts[1]
 			case "users":
 				return "user", parts[1]
@@ -287,7 +290,7 @@ func (s *server) siteRequest(w response, r *http.Request, route, id string, raw 
 	if route == "shares" || route == "share" {
 		return s.shares(w, r, v, current, raw)
 	}
-	if allowed("storage, storages, drivers, restore, users, user, metas, meta, site-settings", route) {
+	if allowed("storage, storages, storages-reload, drivers, offline-tools, restore, users, user, metas, meta, site-settings", route) {
 		if v.Kind == "webdav" {
 			w.fail(422, "capability_unavailable")
 			return 0, nil
@@ -297,7 +300,7 @@ func (s *server) siteRequest(w response, r *http.Request, route, id string, raw 
 			return 0, nil
 		}
 	}
-	if allowed("storage, storages, drivers, restore", route) {
+	if allowed("storage, storages, storages-reload, drivers, offline-tools, restore", route) {
 		return s.mounts(w, r, route, id, v, current, raw)
 	}
 	if allowed("users, user, metas, meta, site-settings", route) {

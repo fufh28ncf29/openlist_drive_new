@@ -11,18 +11,22 @@ import (
 // Never serialize an upstream storage, its addition, or arbitrary driver
 // error text into an API response. All three may contain credentials.
 const davMarker = "drive-webdav-v1"
+const systemLocalMarker = "drive-managed-v1"
 
 type Storage struct {
 	ID      string            `json:"id"`
 	Rev     string            `json:"rev"`
 	Driver  string            `json:"driver"`
 	Mount   string            `json:"mountPath"`
+	Remark  string            `json:"remark,omitempty"`
 	Enabled bool              `json:"enabled"`
 	Status  string            `json:"status"`
+	System  bool              `json:"system,omitempty"`
 	Managed bool              `json:"managed"`
 	Restore bool              `json:"imported"`
 	Options map[string]string `json:"options"`
 }
+
 type rawStorage struct {
 	ID                     uint
 	Modified               time.Time
@@ -33,14 +37,31 @@ type rawStorage struct {
 	CacheExpiration        int `json:"cache_expiration"`
 }
 
+func isSystemLocalStorage(v rawStorage) bool {
+	return v.Driver == "Local" && v.Mount == "/本机文件"
+}
+
 func (v rawStorage) public() Storage {
-	s := Storage{ID: strconv.FormatUint(uint64(v.ID), 10), Rev: strconv.FormatInt(v.Modified.UnixNano(), 10), Driver: v.Driver, Mount: v.Mount, Enabled: !v.Disabled, Options: map[string]string{}, Status: "error"}
+	system := isSystemLocalStorage(v)
+	s := Storage{
+		ID:      strconv.FormatUint(uint64(v.ID), 10),
+		Rev:     strconv.FormatInt(v.Modified.UnixNano(), 10),
+		Driver:  v.Driver,
+		Mount:   v.Mount,
+		Enabled: !v.Disabled,
+		System:  system,
+		Options: map[string]string{},
+		Status:  "error",
+	}
+	if v.Remark != "" && v.Remark != restoreMarker && v.Remark != davMarker && v.Remark != systemLocalMarker {
+		s.Remark = v.Remark
+	}
 	if v.Disabled {
 		s.Status = "disabled"
 	} else if v.Status == "work" {
 		s.Status = "loaded"
 	}
-	if v.Remark == restoreMarker && v.Driver != "Local" {
+	if !system {
 		s.Options["cacheMinutes"] = strconv.Itoa(v.CacheExpiration)
 		s.Managed = true
 		s.Restore = true
@@ -50,8 +71,11 @@ func (v rawStorage) public() Storage {
 		if json.Unmarshal([]byte(v.Addition), &a) == nil {
 			if address, err := Base(a.Address); err == nil {
 				s.Managed = true
-				s.Options["address"] = address
-				s.Options["username"] = a.Username
+				s.Restore = false
+				s.Options = map[string]string{
+					"address":  address,
+					"username": a.Username,
+				}
 			}
 		}
 	}
@@ -89,6 +113,10 @@ func (c Client) Drivers(ctx context.Context) ([]string, error) {
 	err := c.call(ctx, "/api/admin/driver/names", nil, &names)
 	sort.Strings(names)
 	return names, err
+}
+
+func (c Client) LoadAllStorages(ctx context.Context) error {
+	return c.call(ctx, "/api/admin/storage/load_all", struct{}{}, nil)
 }
 
 func (c Client) SaveDAV(ctx context.Context, id uint64, mount, address, user, pass string) (Storage, error) {

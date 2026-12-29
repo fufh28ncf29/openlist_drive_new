@@ -21,28 +21,22 @@ type driverGuide struct {
 	Steps    []string `json:"steps"`
 }
 
-func unsupportedDriverReason(name string, okRestore bool, fieldCount int) string {
-	if name == "Local" {
-		return "出于沙盒与目录隔离安全边界，禁止通过后台挂载任意本机文件系统路径，请使用内置「/本机文件」目录。"
+func driverRestriction(name string) (string, string) {
+	if sandboxRestrictedDriver(name) {
+		return ReasonPlatformSandboxRestricted, "出于系统沙盒与目录隔离边界，禁止通过后台或备份挂载任意宿主机绝对路径；本机私有空间请直接使用内置「/本机文件」。"
 	}
-	if !okRestore {
-		return "该驱动暂未纳入本应用安全白名单（需先完成凭据隔离与代理流校验），暂不开放新建或备份恢复。"
-	}
-	if fieldCount == 0 {
-		return "当前 OpenList 内核未返回该驱动的参数表单定义，暂不支持在此创建。"
-	}
-	return ""
+	return "", ""
 }
 
-func driverGuideFor(name string) *driverGuide {
+func driverGuideFor(name string, fields []openlist.DriverField) *driverGuide {
 	switch name {
 	case "WebDav":
 		return &driverGuide{
 			Category: "protocol",
 			AuthMode: "credentials",
-			Summary:  "通过 HTTPS WebDAV 挂载 NAS 或标准云盘服务。",
+			Summary:  "通过 WebDAV 协议挂载 NAS 或标准云盘服务（外网要求 HTTPS，局域网 NAS 可经安全确认启用 HTTP）。",
 			Steps: []string{
-				"填写以 https:// 开头的 WebDAV 地址（禁止关闭 TLS 证书校验）。",
+				"优先填写 https:// 开头的 WebDAV 地址；局域网内网 NAS 若仅提供 http:// 可在导入或表单中显式确认局域网风险后使用。",
 				"建议在 NAS 或网盘侧创建权限受限的专用应用密码，而非主账号密码。",
 				"根目录路径默认填写 /，如需挂载子目录可填写绝对路径（如 /Photos）。",
 			},
@@ -58,27 +52,47 @@ func driverGuideFor(name string) *driverGuide {
 				"读取已有加密目录时，密码、盐值、文件名加密方式与编码必须与原配置完全一致。",
 			},
 		}
-	case "OpenList":
+	case "Alias":
+		return &driverGuide{
+			Category: "virtual",
+			AuthMode: "local_source",
+			Summary:  "将多个已挂载目录按自定义别名聚合到同一虚拟路径下。",
+			Steps: []string{
+				"先确保被引用的全部源挂载均已创建并处于「已加载」状态。",
+				"在 paths 字段每行填写一个源路径（格式为「别名:/源路径」或直接填写「/源路径」）。",
+			},
+		}
+	case "SMB", "FTP", "SFTP":
 		return &driverGuide{
 			Category: "protocol",
 			AuthMode: "credentials",
-			Summary:  "聚合挂载另一台启用 HTTPS 的 OpenList / AList 实例。",
+			Summary:  "直连局域网或远程服务器上的标准文件共享协议（SMB / FTP / SFTP）。",
 			Steps: []string{
-				"填写目标 OpenList 的 https:// 地址与远端根路径。",
+				"填写服务器地址、端口、共享名/根路径与专用账号凭据（SFTP 也可使用私钥）。",
+				"若连接局域网 NAS，请确认当前设备已授予局域网访问权限且位于同一内网。",
+			},
+		}
+	case "OpenList", "AList V3":
+		return &driverGuide{
+			Category: "protocol",
+			AuthMode: "credentials",
+			Summary:  "聚合挂载另一台 OpenList / AList 实例。",
+			Steps: []string{
+				"填写目标实例地址与远端根路径（外网要求 https://，内网实例经确认后可用 http://）。",
 				"使用目标实例的账号密码或静态令牌，建议授予只读或最小必需权限。",
 			},
 		}
-	case "S3":
+	case "S3", "Doge":
 		return &driverGuide{
 			Category: "protocol",
 			AuthMode: "access_key",
 			Summary:  "挂载兼容 Amazon S3 协议的对象存储桶。",
 			Steps: []string{
-				"准备存储桶名称（Bucket）、区域（Region）与 HTTPS 服务端点（Endpoint）。",
+				"准备存储桶名称（Bucket）、区域（Region）与服务端点（Endpoint）。",
 				"创建仅限目标存储桶的 IAM Access Key ID 与 Secret Access Key。",
 			},
 		}
-	case "AliyundriveOpen", "BaiduNetdisk", "Onedrive", "GoogleDrive", "Dropbox", "115 Open", "123 Open", "QuarkOpen":
+	case "AliyundriveOpen", "BaiduNetdisk", "Onedrive", "OnedriveAPP", "GoogleDrive", "GooglePhoto", "Dropbox", "115 Open", "123 Open", "QuarkOpen", "HalalCloudOpen", "YandexDisk":
 		return &driverGuide{
 			Category: "cloud",
 			AuthMode: "oauth_token",
@@ -89,14 +103,14 @@ func driverGuideFor(name string) *driverGuide {
 				"保存后返回存储列表确认状态为「已加载」，令牌失效时使用「重新配置」更新。",
 			},
 		}
-	case "Quark", "UC", "115 Cloud", "123Pan", "139Yun", "189Cloud", "Aliyundrive", "PikPak", "Doge":
+	case "Quark", "UC", "115 Cloud", "123Pan", "139Yun", "189Cloud", "189CloudPC", "189CloudTV", "QuarkTV", "UCTV", "Aliyundrive", "PikPak", "BaiduPhoto", "WeiYun", "WoPan", "WPS", "Terabox":
 		return &driverGuide{
 			Category: "cloud",
 			AuthMode: "cookie",
-			Summary:  "通过网页 Cookie 或账号令牌挂载网盘目录。",
+			Summary:  "通过网页 Cookie、刷新令牌或客户端会话凭据挂载网盘目录。",
 			Steps: []string{
-				"在网盘网页端登录后，从浏览器开发者工具复制最新会话 Cookie 或刷新令牌。",
-				"注意网页 Cookie 具有时效性，过期后在本机存储列表点击「重新配置」重新填入即可。",
+				"按 OpenList 官方驱动文档获取对应网盘的 Cookie、Refresh Token 或账号会话凭据。",
+				"注意会话凭据具有时效性，过期后在本机存储列表点击「重新配置」更新即可。",
 			},
 		}
 	case "Local":
@@ -108,8 +122,80 @@ func driverGuideFor(name string) *driverGuide {
 				"无需手动添加 Local 驱动；请直接浏览根目录下的「/本机文件」。",
 			},
 		}
+	}
+	// Dynamically infer guidance from kernel-provided driver schema so future
+	// upstream OpenList drivers work without manual client updates.
+	if strings.Contains(strings.ToLower(name), "share") {
+		return &driverGuide{
+			Category: "share",
+			AuthMode: "share_link",
+			Summary:  "挂载网盘公开或加密分享链接（通常为只读挂载）。",
+			Steps: []string{
+				"填写分享 ID / 链接以及提取码（如有）与根目录路径。",
+				"分享类驱动通常仅支持浏览与下载，不支持直接上传写入。",
+			},
+		}
+	}
+	hasField := func(substrings ...string) bool {
+		for _, f := range fields {
+			low := strings.ToLower(f.Name)
+			for _, sub := range substrings {
+				if strings.Contains(low, sub) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	switch {
+	case hasField("refresh_token", "client_id", "oauth"):
+		return &driverGuide{
+			Category: "cloud",
+			AuthMode: "oauth_token",
+			Summary:  "通过 OAuth 刷新令牌或开放接口参数挂载此驱动。",
+			Steps: []string{
+				"按下方内核动态参数表单与字段说明填写 Refresh Token 及客户端参数。",
+				"保存后在存储列表核对加载状态，令牌过期时可随时点击「重新配置」。",
+			},
+		}
+	case hasField("cookie"):
+		return &driverGuide{
+			Category: "cloud",
+			AuthMode: "cookie",
+			Summary:  "通过网页 Cookie 或会话令牌挂载此驱动。",
+			Steps: []string{
+				"按下方字段说明填入对应服务的会话 Cookie 与根目录参数。",
+				"若提示授权失效，请重新获取会话 Cookie 后点击「重新配置」。",
+			},
+		}
+	case hasField("access_key", "secret_key", "app_key"):
+		return &driverGuide{
+			Category: "protocol",
+			AuthMode: "access_key",
+			Summary:  "通过访问密钥（Access Key / Secret）挂载对象存储或云服务。",
+			Steps: []string{
+				"准备服务端点、存储桶或空间标识以及最小权限密钥对。",
+			},
+		}
+	case hasField("remote_path", "paths"):
+		return &driverGuide{
+			Category: "virtual",
+			AuthMode: "local_source",
+			Summary:  "基于本实例已有挂载路径构建虚拟聚合或衍生挂载。",
+			Steps: []string{
+				"请先确保所引用的源挂载已添加并处于「已加载」状态。",
+			},
+		}
 	default:
-		return nil
+		return &driverGuide{
+			Category: "protocol",
+			AuthMode: "credentials",
+			Summary:  "由当前运行中的 OpenList 内核动态提供的官方存储驱动。",
+			Steps: []string{
+				"请按下方 OpenList 内核返回的参数表单与说明填写必填项。",
+				"保存后返回存储列表确认状态为「已加载」。",
+			},
+		}
 	}
 }
 

@@ -8,32 +8,28 @@ fn main() {
                 std::env::var("TARGET").unwrap()
             )
         });
-        let name = if os == "ios" {
-            "libdrive.a"
-        } else {
-            "libdrive.so"
-        };
-        let lib = std::path::Path::new(&dir).join(name);
-        assert!(
-            lib.is_file(),
-            "Run native/prepare.py {os} before compiling for {os}"
-        );
-        println!("cargo:rerun-if-changed={}", lib.display());
-        println!("cargo:rustc-link-search=native={dir}");
         println!("cargo:rerun-if-env-changed=DRIVE_MOBILE_LIB_DIR");
 
         if os == "ios" {
-            println!("cargo:rustc-link-lib=static=drive");
-            println!("cargo:rustc-link-lib=sqlite3");
-            // A c-archive does not propagate the Go host's CGO linker flags.
-            println!("cargo:rustc-link-lib=framework=Security");
+            // LiveContainer compatibility (modeled on OpenListDrive-Glass):
+            // Keep the Go static archive and runtime constructors out of the main
+            // iOS executable. DriveEngine.framework is loaded on demand via dlopen()
+            // after Rust sets GODEBUG=asyncpreemptoff=1.
+            let engine = std::path::Path::new(&dir).join("DriveEngine.framework/DriveEngine");
+            assert!(
+                engine.is_file(),
+                "Run native/prepare.py ios before compiling for ios (missing DriveEngine.framework)"
+            );
+            println!("cargo:rerun-if-changed={}", engine.display());
             println!("cargo:rustc-link-lib=framework=CoreFoundation");
-            println!("cargo:rustc-link-lib=framework=SystemConfiguration");
-            for name in ["AVKit", "AVFoundation", "CoreMedia", "UIKit"] {
-                println!("cargo:rustc-link-lib=framework={name}");
-            }
-            println!("cargo:rustc-link-lib=resolv");
         } else {
+            let lib = std::path::Path::new(&dir).join("libdrive.so");
+            assert!(
+                lib.is_file(),
+                "Run native/prepare.py android before compiling for android"
+            );
+            println!("cargo:rerun-if-changed={}", lib.display());
+            println!("cargo:rustc-link-search=native={dir}");
             println!("cargo:rustc-link-lib=dylib=drive");
         }
     }

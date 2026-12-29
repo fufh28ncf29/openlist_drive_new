@@ -291,4 +291,24 @@ func TestLinkedCore(t *testing.T) {
 	if !strings.Contains(string(read("/sites/local/site-settings", "", 200)), "OpenList Linked") {
 		t.Fatal("real OpenList site_title update did not persist")
 	}
+
+	// P0-R1 & P0-R2: full 94 official drivers parity + offline tools + non-allowlisted restore + reload.
+	assertFullDriverParityAndRestore(t, r.Info.BaseURL, r.Info.Token)
+}
+
+func TestDriverRegistryParity(t *testing.T) {
+	// Embedded OpenList is process-global; run parity assertions when invoked standalone.
+	dir := t.TempDir()
+	r, err := rt.Start(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Stop()
+	for until := time.Now().Add(60 * time.Second); time.Now().Before(until) && r.Health().State == "starting"; {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if r.Health().State != "ready" {
+		t.Fatal(r.Health())
+	}
+	assertFullDriverParityAndRestore(t, r.Info.BaseURL, r.Info.Token)
 }

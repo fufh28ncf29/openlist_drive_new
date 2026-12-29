@@ -1,4 +1,36 @@
 {
+  "openlist-v4.2.10-darwin-arm64.tar.gz": [
+    "https://github.com/OpenListTeam/OpenList/releases/download/v4.2.10/openlist-darwin-arm64.tar.gz",
+    "160f22aba518107bc4523c4b1a27afb6af3b00aed9870ea37505ebca2d4b8ccc"
+  ],
+  "openlist-v4.2.10-darwin-amd64.tar.gz": [
+    "https://github.com/OpenListTeam/OpenList/releases/download/v4.2.10/openlist-darwin-amd64.tar.gz",
+    "5ec248be32c70ac6e5331b95ad8307827b63fb6a26742d22ce401b8093b491dd"
+  ],
+  "openlist-v4.2.10-windows-amd64.zip": [
+    "https://github.com/OpenListTeam/OpenList/releases/download/v4.2.10/openlist-windows-amd64.zip",
+    "e5317fb186a541558421ffebd4b0b9579d0292f9e884025f0b85994bbf6c7c81"
+  ],
+  "openlist-v4.2.10-linux-amd64.tar.gz": [
+    "https://github.com/OpenListTeam/OpenList/releases/download/v4.2.10/openlist-linux-amd64.tar.gz",
+    "060dee6fc8adfa79688a35760d218581a64b00cd10359edec097a8de82cef849"
+  ],
+  "rclone-v1.76.1-osx-arm64.zip": [
+    "https://github.com/rclone/rclone/releases/download/v1.76.1/rclone-v1.76.1-osx-arm64.zip",
+    "f8a11796fca19cf93e8f2ea9975c63ce976b48975af3f3ccf734441479eac292"
+  ],
+  "rclone-v1.76.1-osx-amd64.zip": [
+    "https://github.com/rclone/rclone/releases/download/v1.76.1/rclone-v1.76.1-osx-amd64.zip",
+    "e87e6578a46f1f4fc6c47f06cc998b738c6ef4499ead8409f1a85fef63386213"
+  ],
+  "rclone-v1.76.1-windows-amd64.zip": [
+    "https://github.com/rclone/rclone/releases/download/v1.76.1/rclone-v1.76.1-windows-amd64.zip",
+    "dd427474e0cdb8bf1461c742340c893f153ec7bede92e5c1c80659248ec1dfa8"
+  ],
+  "MobileVLCKit-3.7.3.tar.xz": [
+    "https://download.videolan.org/pub/cocoapods/prod/MobileVLCKit-3.7.3-319ed2c0-79128878.tar.xz",
+    "0d04059906962ddc9a7bd1ebaa12e1f9ae85eb2466116a97a2f46886dd27a0a9"
+  ],
   "mpv-v0.42.0-macos-15-arm.zip": [
     "https://github.com/mpv-player/mpv/releases/download/v0.42.0/mpv-v0.42.0-macos-15-arm.zip",
     "be1b8d2445e6880860869c080b8710dee189721f1fa4689840db6a2c10d7be69"

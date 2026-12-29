@@ -5,5 +5,14 @@
   <dict>
     <key>NSAllowsLocalNetworking</key><true/>
   </dict>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>用于连接您配置的局域网 NAS、WebDAV、SMB 或远程 OpenList 服务。</string>
+  <key>UIFileSharingEnabled</key><true/>
+  <key>LSSupportsOpeningDocumentsInPlace</key><true/>
   <key>UISupportsDocumentBrowser</key><false/>
+  <key>UIDeviceFamily</key>
+  <array>
+    <integer>1</integer>
+    <integer>2</integer>
+  </array>
 </dict></plist>
