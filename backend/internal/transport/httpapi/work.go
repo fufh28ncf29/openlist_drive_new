@@ -332,6 +332,10 @@ func (s *server) onceWrite(w response, r *http.Request, key string, raw []byte) 
 			w.fail(422, "validation_failed")
 			return
 		}
+		if err := s.writable(ctx, in.Destination.Site, in.Destination.Path); err != nil {
+			workError(w, err)
+			return
+		}
 		owners, err := s.owners(ctx, []string{in.Destination.Site})
 		if err != nil {
 			workError(w, err)

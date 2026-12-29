@@ -220,6 +220,12 @@ func (s *server) syncRequest(w response, r *http.Request, p []string, key string
 			w.fail(403, "forbidden")
 			return
 		}
+		if v.Direction != "download" {
+			if err := s.writable(ctx, v.Remote.Site, v.Remote.Path); err != nil {
+				workError(w, err)
+				return
+			}
+		}
 		owners, err := s.owners(ctx, []string{v.Remote.Site})
 		if err != nil {
 			workError(w, err)

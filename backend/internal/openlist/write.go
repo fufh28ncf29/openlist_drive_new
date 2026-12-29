@@ -11,6 +11,12 @@ import (
 )
 
 func (c Client) Mutate(ctx context.Context, action, src, dst string) error {
+	if c.Blocks(dst) || action != "copy" && c.Blocks(src) {
+		return ErrAuth
+	}
+	if c.DAV {
+		return c.davMutate(ctx, action, src, dst)
+	}
 	var body map[string]any
 	switch action {
 	case "mkdir":
@@ -28,6 +34,12 @@ func (c Client) Mutate(ctx context.Context, action, src, dst string) error {
 }
 
 func (c Client) Put(ctx context.Context, dst string, src io.Reader, size int64) error {
+	if c.Blocks(dst) {
+		return ErrAuth
+	}
+	if c.DAV {
+		return c.davWrite(ctx, "PUT", dst, "", src, size)
+	}
 	r, err := http.NewRequestWithContext(ctx, "PUT", c.Base+"/api/fs/put", src)
 	if err != nil {
 		return ErrUpstream

@@ -15,6 +15,9 @@ type OfflineTask struct {
 const offline = "/api/task/offline_download/"
 
 func (c Client) AddOffline(ctx context.Context, urls []string, path, policy string) ([]OfflineTask, error) {
+	if c.Blocks(path) {
+		return nil, ErrAuth
+	}
 	var out struct{ Tasks []OfflineTask }
 	err := c.call(ctx, "/api/fs/add_offline_download", map[string]any{"urls": urls, "path": path, "tool": "aria2", "delete_policy": policy}, &out)
 	if err == nil && len(out.Tasks) == 0 {

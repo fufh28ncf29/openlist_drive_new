@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/files"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/index"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/openlist"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/store"
@@ -209,6 +210,8 @@ func remoteError(w response, err error) {
 		w.fail(403, "forbidden")
 	case errors.Is(err, openlist.ErrUpstream):
 		w.fail(502, "upstream_failed")
+	case errors.Is(err, openlist.ErrUnsupported):
+		w.fail(422, "capability_unavailable")
 	case errors.Is(err, openlist.ErrRange):
 		w.fail(416, "invalid_range")
 	case errors.Is(err, index.ErrCursor):
@@ -234,6 +237,21 @@ func (s *server) lookup(ctx context.Context, id string) (store.Site, *session, e
 		}
 	}
 	return store.Site{}, nil, sql.ErrNoRows
+}
+
+func validLocks(value string) bool {
+	if value == "" {
+		return true
+	}
+	if len(value) > 8192 || strings.Contains(value, "\r") {
+		return false
+	}
+	for _, dir := range strings.Split(value, "\n") {
+		if !files.Path(dir) || dir == "" {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *server) siteRequest(w response, r *http.Request, route, id string, raw []byte) (int, any) {
@@ -263,16 +281,27 @@ func (s *server) siteRequest(w response, r *http.Request, route, id string, raw 
 			return 0, nil
 		}
 	}
+	if allowed("storage, storages, drivers, restore, users, user, metas, meta, site-settings", route) {
+		if v.Kind == "webdav" {
+			w.fail(422, "capability_unavailable")
+			return 0, nil
+		}
+		if v.Locked != "" && r.Method != "GET" {
+			w.fail(403, "forbidden")
+			return 0, nil
+		}
+	}
 	if allowed("storage, storages, drivers, restore", route) {
 		return s.mounts(w, r, route, id, v, current, raw)
 	}
 	if allowed("users, user, metas, meta, site-settings", route) {
 		return s.adminRequest(w, r, route, id, v, current, raw)
 	}
-	if id == "local" && r.Method != "GET" {
+	if id == "local" && r.Method != "GET" && !(route == "site" && r.Method == "PATCH") {
 		w.fail(403, "forbidden")
 		return 0, nil
 	}
+	previousLocks := v.Locked
 	status := 200
 	var responseData any
 	var login *openlist.Client
@@ -281,9 +310,10 @@ func (s *server) siteRequest(w response, r *http.Request, route, id string, raw 
 	switch route {
 	case "sites":
 		var in struct {
-			Name string `json:"name"`
-			Kind string `json:"kind"`
-			Base string `json:"baseUrl"`
+			Name   string `json:"name"`
+			Kind   string `json:"kind"`
+			Base   string `json:"baseUrl"`
+			Locked string `json:"readOnlyPaths"`
 		}
 		if wire.Object(raw, &in) != nil {
 			w.fail(400, "invalid_request")
@@ -296,11 +326,11 @@ func (s *server) siteRequest(w response, r *http.Request, route, id string, raw 
 			w.fail(422, "capability_unavailable")
 			return 0, nil
 		}
-		if in.Kind != "remote" {
+		if in.Kind != "remote" && in.Kind != "webdav" {
 			w.fail(422, "validation_failed")
 			return 0, nil
 		}
-		v = store.Site{ID: events.ID(), Name: in.Name, Kind: in.Kind, Base: in.Base}
+		v = store.Site{ID: events.ID(), Name: in.Name, Kind: in.Kind, Base: in.Base, Locked: in.Locked}
 		status = 201
 	case "site":
 		if r.Method == "GET" {
@@ -323,12 +353,16 @@ func (s *server) siteRequest(w response, r *http.Request, route, id string, raw 
 			revoke = true
 		} else {
 			var in struct {
-				Name json.RawMessage `json:"name"`
-				Base json.RawMessage `json:"baseUrl"`
+				Locked *string         `json:"readOnlyPaths"`
+				Name   json.RawMessage `json:"name"`
+				Base   json.RawMessage `json:"baseUrl"`
 			}
-			if wire.Object(raw, &in) != nil || (in.Name == nil && in.Base == nil) {
+			if wire.Object(raw, &in) != nil || (in.Name == nil && in.Base == nil && in.Locked == nil) || id == "local" && (in.Base != nil || in.Name != nil) {
 				w.fail(400, "invalid_request")
 				return 0, nil
+			}
+			if in.Locked != nil {
+				v.Locked = *in.Locked
 			}
 			if in.Name != nil && (string(in.Name) == "null" || json.Unmarshal(in.Name, &v.Name) != nil) {
 				w.fail(422, "validation_failed")
@@ -356,7 +390,7 @@ func (s *server) siteRequest(w response, r *http.Request, route, id string, raw 
 			w.fail(422, "validation_failed")
 			return 0, nil
 		}
-		client, account, err := (openlist.Client{Base: v.Base}).Authenticate(ctx, in)
+		client, account, err := (openlist.Client{Base: v.Base, DAV: v.Kind == "webdav", Locked: v.Locked}).Authenticate(ctx, in)
 		if err != nil {
 			remoteError(w, err)
 			return 0, nil
@@ -388,9 +422,13 @@ func (s *server) siteRequest(w response, r *http.Request, route, id string, raw 
 		}
 		return 200, account
 	}
-	v.Base, err = openlist.Base(v.Base)
+	if id == "local" {
+		v.Base = "embedded://local"
+	} else {
+		v.Base, err = openlist.Base(v.Base)
+	}
 	v.Name = strings.TrimSpace(v.Name)
-	if err != nil || v.Name == "" || len(v.Name) > 256 {
+	if err != nil || v.Name == "" || len(v.Name) > 256 || !validLocks(v.Locked) {
 		w.fail(422, "validation_failed")
 		return 0, nil
 	}
@@ -411,6 +449,15 @@ func (s *server) siteRequest(w response, r *http.Request, route, id string, raw 
 	if err != nil {
 		remoteError(w, err)
 		return 0, nil
+	}
+	if id == "local" {
+		v.Base = ""
+	}
+	if !revoke && previousLocks != v.Locked && current != nil {
+		client := current.client
+		client.Locked = v.Locked
+		login = &client
+		revoke = true
 	}
 	if revoke {
 		if a := state.sessions[v.ID]; a != nil {
@@ -445,6 +492,7 @@ func (s *server) AttachLocal(ctx context.Context, base, token string) error {
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
+	c.Locked = v.Locked
 	v.ID = "local"
 	v.Base = "embedded://local"
 	v.Name = "OpenList"

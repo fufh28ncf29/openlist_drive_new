@@ -17,15 +17,17 @@ import (
 )
 
 var (
-	ErrAuth     = errors.New("invalid session")
-	ErrUpstream = errors.New("invalid upstream response")
-	ErrNotFound = errors.New("remote object missing")
-	ErrRange    = errors.New("unsupported range")
+	ErrAuth        = errors.New("invalid session")
+	ErrUpstream    = errors.New("invalid upstream response")
+	ErrNotFound    = errors.New("remote object missing")
+	ErrUnsupported = errors.New("operation unavailable")
+	ErrRange       = errors.New("unsupported range")
 )
 
 type Client struct {
-	Base  string
-	Token string
+	Base, Token string
+	DAV         bool
+	Locked      string
 }
 
 var transport = &http.Transport{
@@ -70,6 +72,9 @@ type Item struct {
 }
 
 func (c Client) call(ctx context.Context, path string, body, target any) error {
+	if c.DAV {
+		return ErrUnsupported
+	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	method := http.MethodGet
@@ -137,6 +142,9 @@ func roleName(role int) string {
 }
 
 func (c Client) Me(ctx context.Context) (Account, error) {
+	if c.DAV {
+		return c.davMe(ctx)
+	}
 	var v struct {
 		ID         json.Number
 		Username   string
@@ -165,6 +173,9 @@ func (c Client) Me(ctx context.Context) (Account, error) {
 }
 
 func (c Client) Authenticate(ctx context.Context, in Login) (Client, Account, error) {
+	if c.DAV {
+		return c.davLogin(ctx, in)
+	}
 	c.Token = in.Token
 	if c.Token == "" {
 		var out struct{ Token string }
@@ -186,6 +197,9 @@ func (c Client) Authenticate(ctx context.Context, in Login) (Client, Account, er
 
 // List does not release an incomplete listing if a later page fails.
 func (c Client) List(ctx context.Context, dir string, refresh bool) ([]Item, error) {
+	if c.DAV {
+		return c.davList(ctx, dir)
+	}
 	var all []Item
 	seen := map[string]bool{}
 	total := -1
@@ -222,6 +236,9 @@ func (c Client) List(ctx context.Context, dir string, refresh bool) ([]Item, err
 // Force OpenList's same-origin proxy. Never fetch an arbitrary raw_url or
 // forward credentials to a redirect target.
 func (c Client) Stream(ctx context.Context, path, span string) (*http.Response, error) {
+	if c.DAV {
+		return c.davStream(ctx, path, span)
+	}
 	var info Item
 	if err := c.call(ctx, "/api/fs/get", map[string]string{"path": path}, &info); err != nil {
 		return nil, err
@@ -251,6 +268,11 @@ func (c Client) Stream(ctx context.Context, path, span string) (*http.Response, 
 	if err != nil {
 		return nil, ErrUpstream
 	}
+	return checkedStream(res, span)
+}
+
+func checkedStream(res *http.Response, span string) (*http.Response, error) {
+	var err error
 	switch {
 	case res.StatusCode == 401 || res.StatusCode == 403:
 		err = ErrAuth

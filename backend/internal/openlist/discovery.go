@@ -38,6 +38,13 @@ type Capacity struct {
 }
 
 func (c Client) Capacity(ctx context.Context, dir string) (*Capacity, error) {
+	if c.DAV {
+		v, _, err := c.davProps(ctx, dir, "0")
+		if err != nil || v.Free == nil || v.Used == nil || *v.Free < 0 || *v.Used < 0 || *v.Free+*v.Used <= 0 {
+			return nil, err
+		}
+		return &Capacity{strconv.FormatInt(*v.Free+*v.Used, 10), strconv.FormatInt(*v.Used, 10), strconv.FormatInt(*v.Free, 10)}, nil
+	}
 	var result struct {
 		Directory bool `json:"is_dir"`
 		Details   *struct {
