@@ -20,6 +20,13 @@
 
 ## 回归证据
 
+### P0-R1 / P0-R2 与 iOS LiveContainer 优化 CI 证据（[PR #7](https://github.com/fufh28ncf29/openlist_drive_new/pull/7)，合并提交 `5e4dd90`）
+
+- [Backend checks](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52607531687)：通过依赖、格式、全量单测与竞态测试、`go vet` 与多平台入口编译。
+- [Linked OpenList](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52607531688)：通过 94/94 驱动完整嵌入式 `TestLinkedCore`、官方预编译 `OpenList v4.2.10` 二进制 `TestOfficialBinaryKernel`、3/3 真实内核 Playwright 与 27/27 模拟 Playwright 回归。
+- [Native host checks](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52608381720)：四端全绿（Windows / macOS 官方 94 驱动 `smoke.py` + 生产 WebView；Android 16 KB ELF + JNI；iOS `DriveEngine.framework` 延迟动态框架符号门禁 + Rust `dlopen` 链接）。
+- [Platform adapters](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52607531680)（Windows + macOS/iOS cgo Obj-C `player_ios.m` + Android NDK）、[Verify packaged media tools](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52598287785)（Windows & macOS `rclone v1.76.1` + `mpv` + `ffmpeg`）与 [Media integration](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52598287726) 全部通过。
+
 ### 四端发布记录
 
 - [device.7 的发布任务](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52575102650) 在 Windows 的迁移工具测试失败，勿把其他平台单独上传的附件当作成套版本。修复后四端重新从同一提交构建。

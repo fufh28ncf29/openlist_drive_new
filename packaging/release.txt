@@ -1,1 +1,1 @@
-2026-12-30 • P1-02 • all four clients • Windows-compatible migration validation and UTF-8 output
+2026-12-29 • P0-R1/P0-R2 + iOS LiveContainer • all four clients • official 94-driver OpenList, rclone, deferred DriveEngine.framework & arm64 MobileVLCKit
