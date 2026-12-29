@@ -1,8 +1,8 @@
 # OpenList Drive New 待办与阶段交接
 
-2026-12-29 · [先读项目要求](../AGENTS.md) · [逐项对照 Glass](GLASS_COMPARISON.md) · [现有构建与进度](../PROGRESS.md)
+2026-12-30 · [先读项目要求](../AGENTS.md) · [逐项对照 Glass](GLASS_COMPARISON.md) · [现有构建与进度](../PROGRESS.md)
 
-P0 六项与 **P1-01（应用内后台扩展）** 的共享代码与自动化回归均已收口，剩余项均为真机、真实授权或真实旧库/生产站点验收。下方勾选表示该步有实现与对应证据，整项验收仍以最后一行的条件为准。先读 [验证记录](../PROGRESS.md) 和 [恢复手册](P0_RECOVERY.md)。有设备时优先按 P0-01 → P0-03 → P0-02 → P0-04 → P0-05 → P0-06 → P1-01 完成实机验收；无设备时下一步进入 [P1-02](#p1-02)（按用户指定推进）。长期签名继续暂缓。
+P0 六项与 **P1-01（应用内后台扩展）** 的共享代码与自动化回归均已收口，剩余项均为真机、真实授权或真实旧库/生产站点验收。下方勾选表示该步有实现与对应证据，整项验收仍以最后一行的条件为准。先读 [验证记录](../PROGRESS.md) 和 [恢复手册](P0_RECOVERY.md)。有设备时优先按 P0-01 → P0-03 → P0-02 → P0-04 → P0-05 → P0-06 → P1-01 完成实机验收；无设备时继续 [P1-02](#p1-02) 的独立 WebDAV、只读与分享。长期签名继续暂缓。
 
 | 阶段 | 交付目标 | 完成判据 |
 | --- | --- | --- |
@@ -72,7 +72,7 @@ P0 六项与 **P1-01（应用内后台扩展）** 的共享代码与自动化回
 | 状态与编号 | 任务与依赖 | 改动入口 | 最小验收 |
 | --- | --- | --- | --- |
 | <a name="p1-01"></a>[ ] P1-01 待实机 | 后台扩展。依赖 P0-02。用户与权限（含变更复查与防锁死）、路径元信息、站点设置脱敏与安全白名单、驱动字段帮助与授权向导、未支持驱动原因与本机/远端区分（共享代码与 Go `-race` / Playwright / 真实内嵌内核联调已就绪；四端实机与生产远端 OpenList 待验） | `Mounts.tsx`、`AdminPanels.tsx`、`DriverForm.tsx`、`System.tsx`、`internal/openlist/admin.go`、`httpapi/admin.go`、`httpapi/sites.go`、`httpapi/mounts.go` | 普通用户与访客 403 拦截且前端无写入口；本机与远端清晰区分且远端不成为默认目标；权限修改经复查确认且硬防锁死管理员；未支持驱动展示原因；站点敏感项脱敏 |
-| <a name="p1-02"></a>[ ] P1-02 部分 | 独立 WebDAV 站点、远端全局搜索、容量、只读策略、分享与大文档。先核实驱动能力 | `FileBrowser.tsx`、`Media.tsx`、`internal/files`、`httpapi/browse.go` | 索引与远程搜索切换清晰；只读限制由 Go 执行；分享可撤销或说明限制；无回收站时不承诺恢复；大 PDF 有低内存打开路径 |
+| <a name="p1-02"></a>[ ] P1-02 部分 | 已接入目录索引与站点全局切换、按挂载查询容量、PDF 分段预览。剩余独立 WebDAV 站点、Go 只读限制、创建与撤销分享、四端大文档实测 | `Discovery.tsx`、`PDF.tsx`、`internal/index/remote.go`、`httpapi/browse.go` | 普通账号只能看到授权路径，失效结果可刷新。无配额返回时显示未知。只读时禁止所有写入口。分享可撤销或明确限制。无回收站时不承诺恢复。大 PDF 在低内存真机可翻页，退出后释放资源 |
 | <a name="p1-03"></a>[ ] P1-03 待开发 | Windows CFAPI。依赖 P0-05。优先复现旧版下载后释放空间不同步 | `frontend/src-tauri/src/` 增加 Windows 适配，Go 管理任务和状态；参考 Glass `OpenListDrive.CloudFiles` | 注册根、多挂载、占位、按需读取、固定离线、释放和外部编辑回传。释放后核对磁盘占用、系统状态与应用状态，脏文件拒绝释放，重启后仍一致 |
 | <a name="p1-04"></a>[ ] P1-04 待开发 | macOS Finder。依赖 P0-05。优先无付费签名的 WebDAV 或经检测可用的 rclone 路径 | Tauri macOS 适配、`internal/tools`、`internal/sync`；参考 Glass `WebDAVMountManager.swift` | 多卷挂载和卸载、Finder 拖入、外部编辑、离线恢复可复测。缺工具或权限能回退，默认不对局域网开放 |
 | <a name="p1-05"></a>[ ] P1-05 部分 | 任意授权目录、变化监听、递归上传下载、限速、批量控制、速度与 ETA。依赖 P0-05 | `Sync.tsx`、`Panels.tsx`、`internal/jobs`、`internal/transfer`、宿主目录授权 | 嵌套目录暂停续传、断电重试、重名和磁盘不足不丢原件。验证 Windows 大小写冲突、macOS 权限撤销及移动端挂起 |
@@ -98,7 +98,7 @@ P0 六项与 **P1-01（应用内后台扩展）** 的共享代码与自动化回
 
 ```text
 仓库为 fufh28ncf29/openlist_drive_new。P0 六项与 P1-01 共享代码与自动化回归已全部收口，剩余项均为真机、真实授权或生产站点验收。
-无设备时本轮转入 P1-02（独立 WebDAV 站点、远端全局搜索、容量、只读策略、分享与大文档），或按用户指定选择 P1 编号。
+无设备时继续 P1-02。先分离独立 WebDAV 站点与 OpenList 内的 WebDAV 挂载，再覆盖只读站点的文件操作、上传、同步及后台任务，最后对支持的驱动实现分享与撤销。
 先读取 AGENTS.md、PROGRESS.md、docs/GLASS_COMPARISON.md 和 docs/ROADMAP.md。
 核对最新 main 与本地未提交修改，确认已有测试和当前缺口。
 对照 backend/API_SPEC.md、backend/internal/files/、backend/internal/transport/httpapi/browse.go 及 frontend/src/FileBrowser.tsx、Media.tsx 实现本轮功能。
