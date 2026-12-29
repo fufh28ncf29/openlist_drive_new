@@ -350,6 +350,26 @@ export function subscribe(onStatus: (online: boolean) => void) {
             { queryKey: ["resource", "/nas/devices"] },
             { cancelRefetch: false },
           );
+        if (
+          scope === "sync" ||
+          scope === "files" ||
+          scope === "settings" ||
+          scope === "music" ||
+          scope === "books" ||
+          scope === "cinema" ||
+          scope === "media" ||
+          scope === "progress"
+        ) {
+          void cache.invalidateQueries(
+            { queryKey: ["resource", "/sync/metadata"] },
+            { cancelRefetch: false },
+          );
+          if (scope === "sync")
+            void cache.invalidateQueries(
+              { queryKey: ["resource", "/sync/peers"] },
+              { cancelRefetch: false },
+            );
+        }
         const keys: Record<string, string[]> = {
           job: ["jobs"],
           files: ["files", "favorites"],

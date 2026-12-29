@@ -97,14 +97,28 @@ func Replicate(ctx context.Context, db *store.Store, bus *events.Bus, c openlist
 			return err
 		}
 		seen[d.Device] = n
-		if changed && d.Scope == "preferences" {
-			settings, err := db.Settings(ctx)
-			if err != nil {
-				return err
+		if changed {
+			switch d.Scope {
+			case "preferences":
+				settings, err := db.Settings(ctx)
+				if err != nil {
+					return err
+				}
+				_ = bus.Publish("settings.changed", "", map[string]string{"id": "settings", "op": "upsert", "rev": settings.Rev})
+			case "playlists":
+				_ = bus.Publish("music.playlist.changed", "", map[string]string{"siteId": r.Root.Site})
+			case "highlights":
+				_ = bus.Publish("books.changed", "", map[string]string{"siteId": r.Root.Site})
+			case "watched":
+				_ = bus.Publish("cinema.changed", "", map[string]string{"siteId": r.Root.Site})
+			case "tags":
+				_ = bus.Publish("media.changed", "", map[string]string{"siteId": r.Root.Site})
+			case "progress":
+				_ = bus.Publish("progress.changed", "", map[string]string{"siteId": r.Root.Site})
+				_ = bus.Publish("files.changed", "", map[string]string{"siteId": r.Root.Site})
+			default:
+				_ = bus.Publish("files.changed", "", map[string]string{"siteId": r.Root.Site})
 			}
-			_ = bus.Publish("settings.changed", "", map[string]string{"id": "settings", "op": "upsert", "rev": settings.Rev})
-		} else if changed {
-			_ = bus.Publish("files.changed", "", map[string]string{"siteId": r.Root.Site})
 		}
 	}
 	pending, err := store.All[store.Delta](ctx, db, "out:"+cfg.Space)

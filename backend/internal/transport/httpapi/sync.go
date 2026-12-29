@@ -298,9 +298,22 @@ func (s *server) configureReplica(ctx context.Context, w response, r *http.Reque
 	}
 	owner := owners[in.Root.Site]
 	space := fmt.Sprintf("%x", sha256.Sum256([]byte(owner+"\x00"+in.Root.Path)))
-	if cfg.Public.Pending != "0" && (space != cfg.Space || cfg.Public.Device != in.Device) {
-		w.fail(409, "conflict")
-		return
+	if cfg.Public.Pending != "0" {
+		if space != cfg.Space || cfg.Public.Device != in.Device {
+			w.fail(409, "conflict")
+			return
+		}
+		pending, err := store.All[store.Delta](ctx, s.Store, "out:"+cfg.Space)
+		if err != nil {
+			workError(w, err)
+			return
+		}
+		for _, d := range pending {
+			if !syncer.One(d.Scope, in.Scopes...) {
+				w.fail(409, "conflict")
+				return
+			}
+		}
 	}
 	if space != cfg.Space {
 		cfg.Public.Last = nil

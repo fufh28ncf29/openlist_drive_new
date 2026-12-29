@@ -216,7 +216,7 @@ Peer = {deviceId:ID,appliedThrough:U,lastSeenAt:Time}
 
 迁移、配置导入与影院预览的 Job.plan 提供 planId 和 rev，逐项差异通过 results 获取。计划绑定来源快照和目标配置，30 分钟过期。提交成功后只允许同一幂等键重放。
 
-任务从 queued 进入 running，可 waiting 或 paused 后恢复，取消经 cancelling 到 cancelled。succeeded、failed、partial、cancelled 为终态。retry 创建关联原任务的新任务，仅重做未成功项。actions 表示当前支持的操作。分片使用 application/octet-stream、Content-Length 和 X-Chunk-SHA256（小写十六进制），offset 是从零起的 U，重复分片内容一致时返回现有进度，间隙或内容冲突返回 409。完整 checksum 同格式。intervalSec=0 表示手动。跨设备按 (deviceId,seq) 去重，删除保留墓碑至对端确认。scopes 仅接受 favorites、tags、progress、playlists、highlights、watched、preferences。
+任务从 queued 进入 running，可 waiting 或 paused 后恢复，取消经 cancelling 到 cancelled。succeeded、failed、partial、cancelled 为终态。retry 创建关联原任务的新任务，仅重做未成功项。actions 表示当前支持的操作。远端到本地的 Go 下载在响应具备强 ETag 与明确长度时，将目标目录 `.drive-dl-*.part` 的已落盘前缀偏移与前缀 SHA-256 持久化到 SQLite，支持暂停恢复及跨进程重启续传；续传前校验前缀哈希并截断未提交尾字节，前缀损坏或缺失时自动回退从 0 重下，远端 ETag/长度/区间失配时清除旧暂存并返回冲突（下次重试从 0 拉取）；任务显式取消时清理对应暂存与断点。分片上传使用 application/octet-stream、Content-Length 和 X-Chunk-SHA256（小写十六进制），offset 是从零起的 U，重复分片内容一致时返回现有进度，间隙或内容冲突返回 409；每片摘要持久化至 SQLite，进程重启后的首次断点查询/续传以及 complete 与上传执行前均复核已确认分片前缀哈希，损坏或短缺返回 409，未提交尾字节在下次追加或上传前截断。完整 checksum 同格式。intervalSec=0 表示手动。跨设备按 (deviceId,seq) 去重，删除保留墓碑至对端确认；本地待推送队列非空时禁止通过 PUT /sync/metadata 切换目录、设备 ID 或移除仍有待推送变更的 scope（返回 409）。回放变更按 scope 发布对应事件（settings.changed、files.changed、media.changed、progress.changed、music.playlist.changed、books.changed、cinema.changed）。scopes 仅接受 favorites、tags、progress、playlists、highlights、watched、preferences。
 
 ## 5. 媒体库与时光相册
 

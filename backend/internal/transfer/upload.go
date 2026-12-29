@@ -29,11 +29,17 @@ type Upload struct {
 	Max    int       `json:"maxChunkBytes"`
 	Expiry time.Time `json:"expiresAt"`
 }
+type ChunkDigest struct {
+	Offset int64  `json:"offset"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+}
 type Session struct {
 	Upload Upload
 	Input  UploadInput
 	Owner  string
 	Sealed bool
+	Chunks []ChunkDigest `json:"chunks,omitempty"`
 }
 
 func (s Session) File(dir string) string { return filepath.Join(dir, "upload-"+s.Upload.ID) }
@@ -41,12 +47,58 @@ func (s Session) Change() store.Change {
 	return store.Change{Bucket: "uploads", ID: s.Upload.ID, Value: s}
 }
 
+func (s Session) chunksCover(start int64) bool {
+	var pos int64
+	for _, c := range s.Chunks {
+		if c.Offset != pos || c.Size <= 0 || c.Size > MaxChunk || !HashOK(c.SHA256) {
+			return false
+		}
+		pos += c.Size
+	}
+	return pos == start
+}
+
+// VerifyPrefix re-hashes every previously acknowledged chunk in [0, offset) on
+// disk so post-crash / post-power-loss corruption or truncation is never mixed
+// with new chunks or uploaded to remote storage.
+func (s Session) VerifyPrefix(dir string) error {
+	start, e1 := strconv.ParseInt(s.Upload.Offset, 10, 64)
+	size, e2 := strconv.ParseInt(s.Upload.Size, 10, 64)
+	if e1 != nil || e2 != nil || start < 0 || size < start || !s.chunksCover(start) {
+		return jobs.Conflict
+	}
+	if start == 0 {
+		if st, err := os.Stat(s.File(dir)); err == nil && !st.Mode().IsRegular() {
+			return jobs.Conflict
+		}
+		return nil
+	}
+	f, err := os.Open(s.File(dir))
+	if err != nil {
+		return jobs.Conflict
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() || st.Size() < start {
+		return jobs.Conflict
+	}
+	h := sha256.New()
+	for _, c := range s.Chunks {
+		h.Reset()
+		n, err := io.CopyN(h, io.NewSectionReader(f, c.Offset, c.Size), c.Size)
+		if err != nil || n != c.Size || hex.EncodeToString(h.Sum(nil)) != c.SHA256 {
+			return jobs.Conflict
+		}
+	}
+	return nil
+}
+
 // Caller serializes operations per session. A crash before the offset commit
 // leaves an uncommitted suffix, overwritten at the next acknowledged offset.
 func (s *Session) Chunk(ctx context.Context, db *store.Store, dir string, offset int64, data []byte, hash string) error {
 	start, e1 := strconv.ParseInt(s.Upload.Offset, 10, 64)
 	size, e2 := strconv.ParseInt(s.Upload.Size, 10, 64)
-	if e1 != nil || e2 != nil || start < 0 || size < start {
+	if e1 != nil || e2 != nil || start < 0 || size < start || !s.chunksCover(start) {
 		return jobs.Conflict
 	}
 	n := int64(len(data))
@@ -87,6 +139,7 @@ func (s *Session) Chunk(ctx context.Context, db *store.Store, dir string, offset
 	}
 	next := *s
 	next.Upload.Offset = strconv.FormatInt(start+n, 10)
+	next.Chunks = append(append([]ChunkDigest(nil), s.Chunks...), ChunkDigest{Offset: start, Size: n, SHA256: hash})
 	if err := db.Batch(ctx, next.Change()); err != nil {
 		return err
 	}

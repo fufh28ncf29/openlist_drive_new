@@ -24,7 +24,7 @@ func (s *Store) Sites(ctx context.Context) ([]Site, error) {
 		return nil, err
 	}
 	defer func() { <-s.gate }()
-	rows, err := s.conn.QueryContext(ctx, "SELECT id,rev,name,base,account FROM sites ORDER BY name,id")
+	rows, err := s.query("SELECT id,rev,name,base,account FROM sites ORDER BY name,id")
 	if err != nil {
 		return nil, err
 	}

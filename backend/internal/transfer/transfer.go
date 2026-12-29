@@ -18,6 +18,7 @@ import (
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/files"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/jobs"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/openlist"
+	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/store"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/transport/events"
 )
 
@@ -49,6 +50,8 @@ type Env struct {
 	Clients map[string]openlist.Client
 	Temp    string
 	Verify  bool
+	Store   *store.Store
+	Owners  map[string]string
 }
 
 func ValidLocal(l Local) bool {
@@ -110,7 +113,7 @@ func (e Env) Read(ctx context.Context, t Target) (io.ReadCloser, int64, error) {
 		return nil, 0, err
 	}
 	tag := resp.Header.Get("ETag")
-	if resp.ContentLength > 0 && len(tag) > 2 && strings.HasPrefix(tag, "\"") && strings.HasSuffix(tag, "\"") {
+	if resp.ContentLength > 0 && strongETag(tag) {
 		return &resumable{body: resp.Body, size: resp.ContentLength, tag: tag, ctx: ctx, open: func(span string) (*http.Response, error) {
 			return c.Stream(ctx, t.Remote.Path, span)
 		}}, resp.ContentLength, nil
@@ -143,6 +146,9 @@ func (r *reader) Read(p []byte) (int, error) {
 func (e Env) Copy(ctx context.Context, req Request, report jobs.Report) error {
 	if !req.Valid() {
 		return os.ErrInvalid
+	}
+	if req.Source.Remote != nil && req.Destination.Local != nil && req.Engine != "rclone" && e.Store != nil {
+		return e.copyResumable(ctx, req, report)
 	}
 	src, size, err := e.Read(ctx, req.Source)
 	if err != nil {

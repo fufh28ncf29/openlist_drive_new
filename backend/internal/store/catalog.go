@@ -39,7 +39,7 @@ func (s *Store) Directory(ctx context.Context, site, dir string) (Directory, err
 		return d, err
 	}
 	defer func() { <-s.gate }()
-	err := s.conn.QueryRowContext(ctx, "SELECT snapshot,updated,count FROM directories WHERE site=? AND path=?", site, dir).Scan(&d.Snapshot, &d.Updated, &d.Count)
+	err := s.queryRow("SELECT snapshot,updated,count FROM directories WHERE site=? AND path=?", site, dir).Scan(&d.Snapshot, &d.Updated, &d.Count)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, nil
 	}
@@ -103,7 +103,7 @@ func (s *Store) File(ctx context.Context, id string) (File, error) {
 		return File{}, err
 	}
 	defer func() { <-s.gate }()
-	return readFile(s.conn.QueryRowContext(ctx, columns+"WHERE id=?", id))
+	return readFile(s.queryRow(columns+"WHERE id=?", id))
 }
 
 type Query struct {
@@ -121,7 +121,7 @@ func (s *Store) Query(ctx context.Context, q Query) ([]File, string, error) {
 	where := "WHERE site=? AND parent=?"
 	args := []any{q.Site, q.Dir}
 	if q.Search {
-		if err := s.conn.QueryRowContext(ctx, "SELECT catalog_rev FROM sites WHERE id=?", q.Site).Scan(&snapshot); err != nil {
+		if err := s.queryRow("SELECT catalog_rev FROM sites WHERE id=?", q.Site).Scan(&snapshot); err != nil {
 			return nil, "", err
 		}
 		where = "WHERE site=? AND instr(path,?)=1 AND instr(lower(name),lower(?))>0"
@@ -130,7 +130,7 @@ func (s *Store) Query(ctx context.Context, q Query) ([]File, string, error) {
 			where += " AND kind=?"
 			args = append(args, q.Kind)
 		}
-	} else if err := s.conn.QueryRowContext(ctx, "SELECT snapshot FROM directories WHERE site=? AND path=?", q.Site, q.Dir).Scan(&snapshot); err != nil {
+	} else if err := s.queryRow("SELECT snapshot FROM directories WHERE site=? AND path=?", q.Site, q.Dir).Scan(&snapshot); err != nil {
 		return nil, "", err
 	}
 	order := " ORDER BY "
@@ -148,7 +148,7 @@ func (s *Store) Query(ctx context.Context, q Query) ([]File, string, error) {
 	if q.Order == "desc" {
 		order += " DESC"
 	}
-	rows, err := s.conn.QueryContext(ctx, columns+where+order+",path ASC LIMIT ? OFFSET ?", append(args, q.Limit+1, q.Offset)...)
+	rows, err := s.query(columns+where+order+",path ASC LIMIT ? OFFSET ?", append(args, q.Limit+1, q.Offset)...)
 	if err != nil {
 		return nil, "", err
 	}
@@ -169,7 +169,7 @@ func (s *Store) ByPath(ctx context.Context, site, p string) (File, error) {
 		return File{}, err
 	}
 	defer func() { <-s.gate }()
-	return readFile(s.conn.QueryRowContext(ctx, columns+"WHERE site=? AND path=?", site, p))
+	return readFile(s.queryRow(columns+"WHERE site=? AND path=?", site, p))
 }
 
 // Renamed preserves the ID on same-directory renames and moves its favorite

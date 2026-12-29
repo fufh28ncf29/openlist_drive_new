@@ -11,7 +11,7 @@ func (s *Store) ProbeBytes(ctx context.Context) (int64, error) {
 	}
 	defer func() { <-s.gate }()
 	var n int64
-	err := s.conn.QueryRowContext(ctx, "SELECT COALESCE(SUM(length(body)),0) FROM records WHERE bucket='probe'").Scan(&n)
+	err := s.queryRow("SELECT COALESCE(SUM(length(body)),0) FROM records WHERE bucket='probe'").Scan(&n)
 	return n, err
 }
 func (s *Store) ClearDerived(ctx context.Context, thumbs, metadata bool) error {

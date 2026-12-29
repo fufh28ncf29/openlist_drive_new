@@ -2,7 +2,7 @@
 
 2026-12-29 · [先读项目要求](../AGENTS.md) · [逐项对照 Glass](GLASS_COMPARISON.md) · [现有构建与进度](../PROGRESS.md)
 
-P0 六项已推进到共享代码与自动化回归阶段。下方勾选表示该步有实现与对应证据，整项验收仍以最后一行的条件为准。先读 [验证记录](../PROGRESS.md) 和 [恢复手册](P0_RECOVERY.md)。P0-03 已完成可逆 EPUB CFI 映射、真实旧库字段变体、跨库重复范围与冲突撤回及断电 WAL 重启回归；无设备时下一步优先推进 P0-05 的跨进程下载续传与离线多范围冲突恢复，有设备时优先验 P0-01 与 P0-03 真实旧库。长期签名继续暂缓。
+P0 六项的共享代码与自动化回归已全部收口，剩余项均为真机、真实授权或真实旧库验收。下方勾选表示该步有实现与对应证据，整项验收仍以最后一行的条件为准。先读 [验证记录](../PROGRESS.md) 和 [恢复手册](P0_RECOVERY.md)。有设备时优先按 P0-01 → P0-03 → P0-02 → P0-04 → P0-05 → P0-06 完成实机验收；无设备时下一步进入 [P1-01](#p1-01)（按用户指定推进）。长期签名继续暂缓。
 
 | 阶段 | 交付目标 | 完成判据 |
 | --- | --- | --- |
@@ -28,8 +28,8 @@ P0 六项已推进到共享代码与自动化回归阶段。下方勾选表示�
 ### P0-02　官方备份、后台与挂载修复
 
 - [x] [导入页](../frontend/src/Restore.tsx) 识别缺失源盘、循环及多层依赖，区分重复、跳过、已加载、已保存未加载和待重试。Go 按最长匹配挂载检查源盘。重试只核对失败项。官方用户、元信息、全局设置和分享只做跳过提示。
-- [x] [配置更新](../backend/internal/openlist/restore.go) 单改缓存保留原凭据，改连接重填授权。更新失败后在独立时限内读回旧值与加载状态，区分回退成功和无法确认。参见 [故障样例](../backend/internal/openlist/recovery_test.go) 和 [真实内核联调](../frontend/tests/linked.spec.ts)。
-- [ ] **待真实授权验证**。WebDAV 与 Crypt 组合需核对错误密码零写入、连续导入不重复、失效授权修复、重启后仍能打开目录，覆盖手机窄屏与桌面。测试只能使用隔离数据。
+- [x] [配置更新](../backend/internal/openlist/restore.go) 单改缓存保留原凭据，改连接重填授权。新建或更新失败后在独立时限内读回旧值与加载状态，区分已保存未加载、回退成功和无法确认，防止失败后重复建盘。参见 [故障样例](../backend/internal/openlist/recovery_test.go) 和 [真实内核联调](../frontend/tests/linked.spec.ts)。
+- [ ] **待真实授权验证**。WebDAV 与 Crypt 组合需在真实授权环境下核对错误密码零写入、连续导入不重复、失效授权修复、重启后仍能打开目录，覆盖手机窄屏与桌面。测试只能使用隔离数据。
 
 <a name="p0-03"></a>
 
@@ -45,15 +45,17 @@ P0 六项已推进到共享代码与自动化回归阶段。下方勾选表示�
 ### P0-04　原生播放器进度、长视频与异常恢复
 
 - [x] [会话控制](../backend/internal/transport/httpapi/player.go) 和 [进度回写](../backend/internal/transport/httpapi/player_progress.go) 核对当前会话和文件版本。mpv 使用单向私有进度文件，Media3 和 AVPlayer 走原生事件。预览恢复时重读进度，六小时到期明确提示。桌面样片验证见 [播放器检查](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52514020656)。
-- [ ] **部分实现，待实机**。四端分别测从 10 分钟跳至 40 分钟、关闭重开偏差不超过 3 秒。覆盖 MKV、多音轨、字幕、HEVC、超过 2 GiB 原片、弱网及无 Range 源、横屏与前后台。确认换片、退出登录、到期后旧地址被拒绝，失败可回内置预览。
+- [x] [播放器生命周期与回退回归](../backend/internal/runtime/player_test.go) 覆盖 10 分钟跳至 40 分钟并跨重启续播（偏差 0ms ≤ 3s）、换片撤销旧流并忽略迟到进度、退出登录立即拒绝旧流、会话 TTL 到期报 `expired`、播放错误报 `playback` 并保持内置预览可用、文件变更返回 `410`，以及无 Range 源拒收分段（`416` 且不虚标 `Accept-Ranges: bytes`）而顺序流正常返回 `200`。
+- [ ] **待实机**。四端分别用真实硬件测 MKV、多音轨、字幕、HEVC、超过 2 GiB 原片、弱网、横屏与前后台切换，并复核实机 10 分钟跳至 40 分钟重开偏差不超过 3 秒。
 
 <a name="p0-05"></a>
 
 ### P0-05　同步、断点传输与跨设备一致性
 
-- [x] [同步计划](../backend/internal/sync/run.go) 在空侧或批量移除时先生成待确认冲突。使用目标端私有 .drive-trash，检查大小写和 Unicode 规范化碰撞。目录重页、缺页与超时返回错误。已确认的上传前缀不能补零重建。下载中断仅在强 ETag 和 206 区间、总长均吻合时续读，单次任务内最多两次。
-- [x] [存储映射](../backend/internal/store/portable.go) 按站点路径重建文件引用。两套配置经 HTTP 测试收藏、偏好、进度和媒体标签。不同文件 ID 的歌单、已看、书签另有存储层测试，覆盖重复序号、缺口、删除和不回传。
-- [ ] **部分实现**。跨进程下载续传、掉电后校验已确认分片、同一账号两台真实设备的全部范围离线冲突与恢复仍需验证。未匹配路径会阻止推进游标。媒体标签不含相册资产的独立标注。
+- [x] [同步计划](../backend/internal/sync/run.go) 在空侧或批量移除时先生成待确认冲突。使用目标端私有 .drive-trash，检查大小写和 Unicode 规范化碰撞。目录重页、缺页与超时返回错误。
+- [x] [跨进程下载续传与分片掉电校验](../backend/internal/transfer/resume.go) 在强 ETag + 明确长度下持久化 `.drive-dl-*.part` 偏移与前缀 SHA-256，支持暂停恢复与跨进程重启续读，自动截断未提交尾字节，前缀损坏自动从 0 重下，远端 ETag/区间失配清除旧暂存并返回冲突，显式取消自动清理暂存；[分片上传](../backend/internal/transfer/upload.go) 持久化每片 SHA-256，重启或掉电后首次查询、续传、完成与执行前均复核已确认前缀，拒绝损坏或短缺分片。参见 [传输断点测试](../backend/internal/transfer/resume_test.go) 与 [跨重启传输回归](../backend/internal/runtime/sync_test.go)。
+- [x] [全范围离线并发与冲突恢复](../backend/internal/sync/replica.go) 与 [接口守护](../backend/internal/transport/httpapi/sync.go) 支持全部 7 个 scope（收藏、偏好、标签、进度、歌单、已看、含可逆 EPUB CFI 的书签）双机不同文件 ID 映射、离线并发 LWW 收敛、墓碑删除传播、未索引路径阻止游标推进并在刷新索引后恢复、待推送期间禁止移除对应 scope（409），以及各中心与跨设备面板的实时事件刷新。参见 [双机全范围离线回归](../backend/internal/runtime/sync_test.go) 与 [浏览器 7 范围同步用例](../frontend/tests/drive.spec.ts)。媒体标签不含相册资产的独立标注。
+- [ ] **待实机**。使用同一真实云盘账号在两台物理设备上复测断网、弱网、杀进程与掉电后的大文件断点续传及全范围离线并发同步恢复。
 
 <a name="p0-06"></a>
 
@@ -95,11 +97,11 @@ P0 六项已推进到共享代码与自动化回归阶段。下方勾选表示�
 ## 可直接交给下一位 AI 的任务单
 
 ```text
-仓库为 fufh28ncf29/openlist_drive_new。本轮继续 P0-05 的跨进程断点续传、分片校验与全范围离线冲突恢复。
+仓库为 fufh28ncf29/openlist_drive_new。P0 六项共享代码与自动化回归已全部收口，剩余项均为真机或真实授权/旧库验收。
+无设备时本轮转入 P1-01（应用内后台扩展：用户与权限、元信息、站点设置、驱动字段与授权向导），或按用户指定选择 P1 编号。
 先读取 AGENTS.md、PROGRESS.md、docs/GLASS_COMPARISON.md 和 docs/ROADMAP.md。
 核对最新 main 与本地未提交修改，确认已有测试和当前缺口。
-先查 backend/internal/transfer/、backend/internal/sync/ 和 backend/internal/store/portable.go。
-实现下载任务的跨进程持久化偏移与强 ETag/长度校验，以及掉电后对已确认分片的前缀复核；补齐歌单、已看、书签（含 CFI）与偏好在双机离线并发编辑下的 HTTP/Runtime 回归。
+对照 backend/API_SPEC.md、backend/internal/openlist/、backend/internal/transport/httpapi/sites.go 及 frontend/src/Mounts.tsx、DriverForm.tsx 实现本轮功能。
 补 Go -race 和 Playwright 回归，按四端说明影响、证据与未验项，更新任务状态与文档。
 本轮只交付该任务的代码、测试与文档。未经另行明确要求不打包、不发 Release。
 ```
