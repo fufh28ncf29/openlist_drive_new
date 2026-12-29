@@ -1,7 +1,7 @@
 name: Platform adapters
 on:
   push:
-    paths: ['backend/internal/tools/**','backend/internal/media/**','backend/internal/secrets/**','backend/mobile/**','.github/workflows/platforms.yml']
+    paths: ['backend/internal/tools/**','backend/internal/media/**','backend/internal/secrets/**','backend/internal/kernel/ios/**','backend/mobile/**','.github/workflows/platforms.yml']
   workflow_dispatch:
 permissions:
   contents: read

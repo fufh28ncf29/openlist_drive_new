@@ -2,8 +2,10 @@ package ios
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -87,7 +89,20 @@ func TestLiveContainerResignedBundleRelocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	now, _ := os.ReadFile(file)
-	if bytes.Contains(now, []byte("OLD-UUID")) || !bytes.Contains(now, []byte("test.resign.lc/profile/OpenList/data.db")) {
-		t.Fatalf("LiveContainer resigned bundle relocation failed: %s", string(now))
+	var cfg struct {
+		Database struct {
+			DBFile string `json:"db_file"`
+		} `json:"database"`
+		TempDir string `json:"temp_dir"`
+	}
+	if err := json.Unmarshal(now, &cfg); err != nil {
+		t.Fatalf("invalid rewritten config.json: %v", err)
+	}
+	gotDB := filepath.ToSlash(cfg.Database.DBFile)
+	gotTmp := filepath.ToSlash(cfg.TempDir)
+	if bytes.Contains(now, []byte("OLD-UUID")) ||
+		!strings.HasSuffix(gotDB, "test.resign.lc/profile/OpenList/data.db") ||
+		!strings.HasSuffix(gotTmp, "test.resign.lc/profile/OpenList/temp") {
+		t.Fatalf("LiveContainer resigned bundle relocation failed: db=%q temp=%q", gotDB, gotTmp)
 	}
 }
