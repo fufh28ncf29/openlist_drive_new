@@ -14,7 +14,8 @@ export type Site = {
   rev: string;
   name: string;
   authenticated: boolean;
-  kind: "remote" | "embedded";
+  kind: "remote" | "embedded" | "webdav";
+  readOnlyPaths?: string;
   baseUrl?: string;
 };
 export type Kind =
@@ -185,6 +186,44 @@ export async function write<T = unknown>(
   return (await r.json()).data;
 }
 export const content = (id: string) => "/files/" + id + "/content";
+// PDF.js never receives the loopback token or the upstream URL.
+export async function pdfSegment(
+  id: string, begin: number, end: number, size: number, signal: AbortSignal,
+) {
+  if (begin < 0 || end <= begin || end > size || end - begin > 1024 * 1024)
+    throw Error("PDF 读取范围无效");
+  const r = await request(content(id), {
+    signal, headers: { Range: "bytes=" + begin + "-" + (end - 1) },
+  });
+  const range = "bytes " + begin + "-" + (end - 1) + "/" + size;
+  const n = end - begin;
+  if (r.status !== 206 || r.headers.get("Content-Range") !== range ||
+      (r.headers.has("Content-Length") && Number(r.headers.get("Content-Length")) !== n) ||
+      !r.body) {
+    await r.body?.cancel();
+    throw Error("文档大小或分段响应已变化，请刷新后重试");
+  }
+  const bytes = new Uint8Array(n);
+  const reader = r.body.getReader();
+  let offset = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (offset + value.length > n) {
+        await reader.cancel();
+        throw Error("文档分段超出预期");
+      }
+      bytes.set(value, offset);
+      offset += value.length;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (offset !== n) throw Error("文档分段不完整，请重试");
+  return { bytes, tag: r.headers.get("ETag") };
+}
+
 export async function blob(path: string, signal?: AbortSignal) {
   return (await request(path, { signal })).blob();
 }

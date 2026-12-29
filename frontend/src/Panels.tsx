@@ -41,7 +41,9 @@ export function Login({
 }) {
   const [site, pick] = useState<Site>();
   const [adding, add] = useState(!sites.length);
-  const [token, useToken] = useState(false);
+  const [dav, setDAV] = useState(false);
+  const isDAV = site ? site.kind === "webdav" : dav;
+  const [token, setToken] = useState(false);
   const [busy, lock] = useState(false),
     [err, warn] = useState("");
   async function submit(form: FormData) {
@@ -55,13 +57,14 @@ export function Login({
         const name = read("name").trim() || new URL(baseUrl).hostname;
         current = await write<Site>("/sites", {
           name,
-          kind: "remote",
+          kind: isDAV ? "webdav" : "remote",
+          readOnlyPaths: read("readOnly") ? "/" : "",
           baseUrl,
         });
         pick(current);
         add(false);
       }
-      const auth = token
+      const auth = !isDAV && token
         ? { token: read("token").trim() }
         : {
             username: read("username"),
@@ -88,34 +91,46 @@ export function Login({
         {adding && (
           <>
             <label>
+              站点类型
+              <select value={dav ? "webdav" : "remote"} onChange={e => {
+                setDAV(e.target.value === "webdav");
+                setToken(false);
+              }}>
+                <option value="remote">OpenList</option>
+                <option value="webdav">独立 WebDAV</option>
+              </select>
+            </label>
+            {isDAV && <small>填写完整的 HTTPS WebDAV 目录地址，使用账号和密码或应用专用密码直接连接。</small>}
+            <label>
               站点地址
               <input
                 name="baseUrl"
                 type="url"
                 autoCapitalize="none"
                 required
-                placeholder="https://drive.example.com"
+                placeholder={isDAV ? "https://drive.example.com/dav/" : "https://drive.example.com"}
               />
             </label>
+            <label><input type="checkbox" name="readOnly" /> 以只读方式连接</label>
             <label>
               显示名称
               <input name="name" placeholder="默认使用站点域名" />
             </label>
           </>
         )}
-        <div className="switch login-mode">
+        {!isDAV && <div className="switch login-mode">
           {[false, true].map((v) => (
             <button
               type="button"
               key={String(v)}
               aria-pressed={v === token}
-              onClick={() => useToken(v)}
+              onClick={() => setToken(v)}
             >
               {v ? "访问令牌" : "账号登录"}
             </button>
           ))}
-        </div>
-        {token ? (
+        </div>}
+        {!isDAV && token ? (
           <label>
             访问令牌
             <input required type="password" name="token" autoComplete="off" />
@@ -140,7 +155,7 @@ export function Login({
                 required
               />
             </label>
-            <label>
+            {!isDAV && <label>
               动态验证码
               <input
                 name="otp"
@@ -148,7 +163,7 @@ export function Login({
                 inputMode="numeric"
                 placeholder="可选"
               />
-            </label>
+            </label>}
           </>
         )}
         {err && <p role="alert">{err}</p>}
@@ -179,7 +194,10 @@ export function Login({
             className="action"
             key={s.id}
             disabled={s.kind === "embedded" && !s.authenticated}
-            onClick={() => (s.authenticated ? select(s.id) : pick(s))}
+            onClick={() => {
+              if (s.authenticated) select(s.id);
+              else { setToken(false); pick(s); }
+            }}
           >
             <HardDrive size={19} />
             <span className="truncate">{s.name}</span>
@@ -192,15 +210,18 @@ export function Login({
             </small>
           </button>
         ))}
-        <Action icon={Plus} onClick={() => add(true)}>
+        <Action icon={Plus} onClick={() => {setDAV(false); add(true);}}>
           添加 OpenList 站点
+        </Action>
+        <Action icon={Plus} onClick={() => {setDAV(true); setToken(false); add(true);}}>
+          添加 WebDAV 站点
         </Action>
       </div>
     );
   const title = site
     ? "登录 " + site.name
     : adding
-      ? "连接 OpenList"
+      ? (isDAV ? "连接 WebDAV" : "连接 OpenList")
       : "切换站点";
   return close ? (
     <Modal label={title} close={close}>

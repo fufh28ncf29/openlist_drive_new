@@ -220,6 +220,12 @@ func (s *server) syncRequest(w response, r *http.Request, p []string, key string
 			w.fail(403, "forbidden")
 			return
 		}
+		if v.Direction != "download" {
+			if err := s.writable(ctx, v.Remote.Site, v.Remote.Path); err != nil {
+				workError(w, err)
+				return
+			}
+		}
 		owners, err := s.owners(ctx, []string{v.Remote.Site})
 		if err != nil {
 			workError(w, err)
@@ -289,6 +295,10 @@ func (s *server) configureReplica(ctx context.Context, w response, r *http.Reque
 	var in store.ReplicaInput
 	if wire.Object(raw, &in) != nil || !syncer.ValidReplica(in) {
 		w.fail(422, "validation_failed")
+		return
+	}
+	if err := s.writable(ctx, in.Root.Site, in.Root.Path); err != nil {
+		workError(w, err)
 		return
 	}
 	owners, err := s.owners(ctx, []string{in.Root.Site})

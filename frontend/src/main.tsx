@@ -324,7 +324,7 @@ function Drive({
             onSubmit={(e) => {
               e.preventDefault();
               if (search.trim())
-                navigate({ path: place.path, search: search.trim() });
+                navigate({ path: place.path, search: search.trim(), scope: place.scope });
             }}
           >
             <Search size={17} />
@@ -369,7 +369,7 @@ function Drive({
           }
         >
           {place.view === "system" ? (
-            <System site={site.id} />
+            <System site={site.id} dav={site.kind === "webdav"} />
           ) : place.view === "nas" ? (
             <Nas site={site.id} />
           ) : place.view === "downloads" ? (
@@ -393,6 +393,7 @@ function Drive({
               key={at + place.view + place.path + place.search}
               {...{ place, navigate, open, notify, clipboard, clip, progress }}
               uploading={!!transfer}
+              policy={site}
               site={site.id}
             />
           )}

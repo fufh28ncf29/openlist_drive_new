@@ -2,7 +2,7 @@ import { Profile } from "./Profile";
 import { Mounts } from "./Mounts";
 import { useState } from "react";
 import { Activity, RefreshCw, Download } from "lucide-react";
-import { write, download, type Site, type Status } from "./api";
+import { cache as siteCache, write, download, type Site, type Status } from "./api";
 import { Modal, IconButton, Empty, bytes, date, Spinner } from "./ui";
 import {
   usePages,
@@ -101,6 +101,34 @@ function Resources({ config, close }: { config: Settings; close: () => void }) {
     </Modal>
   );
 }
+function AccessForm({ site, work, close }: {
+  site: Site; work: ReturnType<typeof useWork>; close: () => void;
+}) {
+  const [value, setValue] = useState(site.readOnlyPaths ?? "");
+  return (
+    <WorkForm busy={work.busy} label="保存只读策略" save={() =>
+      work.run(async () => {
+        const readOnlyPaths = value.split(/\r?\n/).filter(Boolean).join("\n");
+        const updated = await write<Site>("/sites/" + site.id, { readOnlyPaths }, "PATCH", site.rev);
+        if (updated.readOnlyPaths !== readOnlyPaths) throw Error("只读设置未生效，请刷新站点");
+        for (const queryKey of [["sites"], ["resource", "/sites"]]) {
+          await siteCache.cancelQueries({ queryKey, exact: true });
+          siteCache.setQueryData<Site[]>(queryKey, rows =>
+            rows?.map(item => item.id === site.id ? updated : item));
+        }
+        await siteCache.invalidateQueries({ queryKey: ["sites"], exact: true });
+        close();
+      })
+    }>
+      <label>只读目录
+        <textarea name="roots" rows={2} value={value} onChange={e => setValue(e.target.value)}
+          placeholder="例如 /照片，每行一个绝对路径" />
+      </label>
+      <small>填 / 保护全站，留空解除。会中止当前站点正在执行的请求。有只读目录时，客户端同时限制后台配置写入。此策略只在本客户端生效。</small>
+    </WorkForm>
+  );
+}
+
 function Sites({ close }: { close: () => void }) {
   const sites = useResource<Site[]>("/sites");
   const w = useWork();
@@ -112,6 +140,8 @@ function Sites({ close }: { close: () => void }) {
             <strong>
               {s.name} · {s.authenticated ? "已登录" : "未登录"}
             </strong>
+            {s.kind === "webdav" && <small>独立 WebDAV</small>}
+            <AccessForm key={s.rev} site={s} work={w} close={close} />
             {s.kind === "embedded" ? (
               <small>内嵌 OpenList</small>
             ) : (
@@ -224,7 +254,7 @@ function Logs({ audit, close }: { audit: boolean; close: () => void }) {
     </Modal>
   );
 }
-export function System({ site }: { site: string }) {
+export function System({ site, dav }: { site: string; dav: boolean }) {
   const health = useResource<StatusInfo>("/status"),
     config = useResource<Settings>("/settings"),
     cache = useResource<Cache>("/cache"),
@@ -284,7 +314,7 @@ export function System({ site }: { site: string }) {
                   管理站点
                 </button>
                 <button className="btn" onClick={() => show("profile")}>资料备份与恢复</button>
-                {site === "local" ? (
+                {dav ? <small>独立 WebDAV 站点使用目录索引，不提供 OpenList 后台或分享链接。</small> : site === "local" ? (
                   <button className="btn" onClick={() => show("mounts")}>
                     本机存储
                   </button>

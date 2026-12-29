@@ -1,13 +1,13 @@
 # OpenList Drive New 与 Glass 功能对照
 
-**2026-12-29 代码快照** · [项目要求](../AGENTS.md) · [按编号接手任务](ROADMAP.md) · [当前进度](../PROGRESS.md)
+**2026-12-30 代码快照** · [项目要求](../AGENTS.md) · [按编号接手任务](ROADMAP.md) · [当前进度](../PROGRESS.md)
 
 New 已将四端的页面、接口和主要业务集中到 React 与 Go。现在能从本机 OpenList、导入挂载一路走到浏览、预览和媒体中心。**仍不能完全替代 Glass**。如果日常依赖资源管理器占位符、Finder 挂载、群晖 Photos、后台音乐或带批注的电子书阅读，先保留旧版和旧数据。
 
 | 核对对象 | 基线 | 证据范围 |
 | --- | --- | --- |
-| New 源码 | [main · 4e3c047](https://github.com/fufh28ncf29/openlist_drive_new/tree/4e3c047)（及本轮 P1-01 扩展） | 覆盖 P0 全部共享代码与 P1-01 后台扩展（Go、React、平台播放桥、只读迁移工具及测试） |
-| New 实机包 | [v0.3.0-device.6](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.6) · [7b8d7d8](https://github.com/fufh28ncf29/openlist_drive_new/commit/7b8d7d87aeb48f110b141acb8da00262d7f281c4) | 四个附件均已发布，源码标识与校验清单一致。该包早于近期 P0 与 P1-01 变更，未包含下方新增能力 |
+| New 源码 | [main · 4789f39](https://github.com/fufh28ncf29/openlist_drive_new/tree/4789f39) 加本轮 P1-02 改动 | P0 共享代码、P1-01 后台及 P1-02 文件功能，验证环境见 [当前进度](../PROGRESS.md) |
+| New 实机包 | [v0.3.0-device.6](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.6) · [7b8d7d8](https://github.com/fufh28ncf29/openlist_drive_new/commit/7b8d7d87aeb48f110b141acb8da00262d7f281c4) | 四个附件均已发布，源码标识与校验清单一致。该包早于近期 P0、P1-01 与 P1-02 变更，未包含下方新增能力 |
 | Glass 源码 | [main · 5c914e6](https://github.com/fufh28ncf29/OpenListDrive-Glass/tree/5c914e6d1530fe77a739ac232c4418fc31abea41) | 对照 [原功能矩阵](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/docs/FEATURE_MATRIX.md)、[统一架构计划](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/docs/UNIFIED_ARCHITECTURE_PLAN.md) 和具体平台实现。未重做旧版真机验收 |
 
 **读表方法**　“已验”仅指表内写明的自动化场景。“已接入”表示存在调用链，实机表现仍需验证。“部分”表示列出的功能已存在，差距见同一行。“待补”表示没有找到对应产品路径。Glass 栏中的 Windows 或 macOS 特性不外推到其他端。任务编号对应 [ROADMAP.md](ROADMAP.md)，不把两个项目的规划算作完成量。
@@ -17,7 +17,7 @@ New 已将四端的页面、接口和主要业务集中到 React 与 Go。现在
 | 能力 | Glass 已有基础 | New 当前行为与边界 | 后续 |
 | --- | --- | --- | --- |
 | 四端维护 | WinUI 3、SwiftUI、Compose 等客户端，加 KMP、Go 和共享阅读模块，处在迁移期 | **已接入**。四端共享 [React 页面](../frontend/src) 和 [Go 服务](../backend/internal)，Rust 与少量平台代码负责宿主差异 | 保持 |
-| 本机服务与站点 | 桌面管理 OpenList 进程，移动端内嵌；桌面还支持独立 WebDAV 站点 | **已验**。真实内核可启动、列出“本机文件”、读取分段内容。可连接远端 OpenList，HTTPS WebDAV 可作为本机挂载。直接管理独立 WebDAV 站点仍有差距 | [P0-01](ROADMAP.md#p0-01)、[P1-02](ROADMAP.md#p1-02) |
+| 本机服务与站点 | 桌面管理 OpenList 进程，移动端内嵌；桌面还支持独立 WebDAV 站点 | **已验**。真实内核可启动、列出“本机文件”、读取分段内容。可连接远端 OpenList，HTTPS WebDAV 可作为本机挂载。也可以从站点切换器直接登录 [WebDAV](../backend/internal/openlist/webdav.go)，复用文件操作和预览。独立站点使用 Basic 和 PROPFIND，未支持自签证书例外和 Digest | [P0-01](ROADMAP.md#p0-01)、[P1-02](ROADMAP.md#p1-02) |
 | 内核与凭据 | 桌面有进程监控、更新与备份路径，移动端有容器适配 | **部分**。支持状态、日志、受保护的会话存储和不可用时的内存回退。进程内内核不可假设能热重启。iOS 目录换址已覆盖新配置路径，启动失败可导出阶段诊断。跨重启免登录与 LiveContainer 待实机 | [P0-01](ROADMAP.md#p0-01)、[P2-01](ROADMAP.md#p2-01) |
 | 应用内后台 | [macOS 管理页](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/Sources/OpenListDriveApp/Views/NativeAdminView.swift) 有存储、用户、元信息与设置；[Windows 管理页](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/windows/src/OpenListDrive.App/Views/NativeAdminPage.xaml.cs) 也有多类管理入口 | **已验（待实机）**。[后台控制台](../frontend/src/Mounts.tsx) 与 [扩展面板](../frontend/src/AdminPanels.tsx) 覆盖本机存储、用户与 16 位权限（保存前强制复查差异并硬防锁死管理员）、路径元信息（密码不回显、留空保留/显式清除）与站点设置（敏感项自动脱敏 + 安全白名单可写）。普通用户与访客经 Go `403` 与界面双拦截；本机与远端清晰区分，远端不作为默认管理目标且禁用本机挂载写入。生产远端站点与四端真机待实测 | [P0-02](ROADMAP.md#p0-02)、[P1-01](ROADMAP.md#p1-01) |
 | 官方 JSON 导入 | Glass 桌面有数据库备份与管理操作。数据库备份、官方 JSON、客户端资料是三类数据 | **已验**。[恢复页](../frontend/src/Restore.tsx) 可预览明文与加密样例、勾选、跳过重复路径、先建源盘再处理 Crypt。仅恢复允许的存储。失败可单独重试。单改缓存保留凭据，完整重配需要重填，回退后核验旧值 | [P0-02](ROADMAP.md#p0-02)、[P0-03](ROADMAP.md#p0-03) |
@@ -36,8 +36,8 @@ New 已将四端的页面、接口和主要业务集中到 React 与 Go。现在
 | 能力 | Glass 已有基础 | New 当前行为与边界 | 后续 |
 | --- | --- | --- | --- |
 | 文件浏览与操作 | 各平台独立目录缓存、浏览、预览和操作菜单 | **已验**。[文件页](../frontend/src/FileBrowser.tsx) 有列表、网格、排序、键鼠与长按菜单、多选、上传、新建、改名、复制、移动、删除和收藏。覆盖 254 项追加与返回定位等场景 | [P1-02](ROADMAP.md#p1-02) |
-| 搜索、容量、分享 | 桌面有本地与服务端搜索、分享、容量及只读保护等路径，受驱动支持限制 | **部分**。搜索当前目录下已索引内容，可重建索引。未见同等的全站远程搜索、容量汇总、分享管理和逐挂载只读策略。普通删除明确为永久删除 | [P1-02](ROADMAP.md#p1-02) |
-| 图片、PDF、文本 | macOS 有 Quick Look，Windows 有画廊和系统打开路径 | **已验**。[预览](../frontend/src/Media.tsx) 支持适应窗口、缩放、旋转、翻页和 PDF.js 内联阅读。文本预览限 4 MiB，PDF 等普通整文件预览限 128 MiB。未覆盖系统 Quick Look 与大型文档按需读取 | [P1-02](ROADMAP.md#p1-02) |
+| 搜索、容量、分享 | 桌面有本地与服务端搜索、分享、容量及只读保护等路径，受驱动支持限制 | **部分**。[文件搜索](../frontend/src/Discovery.tsx) 默认使用目录索引，可切换到当前账号可见的站点全局搜索，依赖服务端索引。打开命中项时重新核对父目录。容量按当前挂载查询，未知时不估算。支持 Go 站点及路径保护。远端 OpenList 可[创建与撤销限时分享](../frontend/src/Shares.tsx)。独立 DAV 和仅本机可见的内核不提供分享。不同挂载可能指向同一网盘，未相加为全站总量。普通删除明确为永久删除 | [P1-02](ROADMAP.md#p1-02) |
+| 图片、PDF、文本 | macOS 有 Quick Look，Windows 有画廊和系统打开路径 | **已验**。[预览](../frontend/src/Media.tsx) 支持适应窗口、缩放、旋转、翻页和 PDF.js 内联阅读。文本预览限 4 MiB。[PDF](../frontend/src/PDF.tsx) 在 4 MiB 以内整份打开，更大文件至 512 MiB 走单段 Range，翻页复用文档。服务端不支持分段时提示下载。系统 Quick Look、复杂扫描件及低内存真机仍待验 | [P1-02](ROADMAP.md#p1-02) |
 | Windows 资源管理器 | [CFAPI](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/windows/src/OpenListDrive.CloudFiles/CloudFilesProvider.cs) 有占位、下载与释放代码，另有虚拟盘和右键入口。旧版曾反馈释放状态不同步 | **待补**。没有注册同步根或接管系统文件事件。应用内下载、清缓存都不代表资源管理器已释放占用 | [P1-03](ROADMAP.md#p1-03) |
 | macOS Finder | [WebDAV 挂载](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/Sources/OpenListService/WebDAVMountManager.swift)、rclone、FSEvents；[旧版限制](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/docs/KNOWN_LIMITATIONS.md) 已明确移除 File Provider 扩展 | **待补**。当前本机挂载发生在 OpenList 内部，Finder 尚无对应系统卷。可选 rclone 传输路径也不提供 Finder 挂载 | [P1-04](ROADMAP.md#p1-04) |
 | 上传下载 | [桌面传输引擎](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/Sources/OpenListSyncEngine/TransferEngine.swift) 有递归队列、限速、历史和批量控制 | **部分**。有分块上传、直接下载、[单文件传输](../backend/internal/transfer)、持久任务和按任务显示的控制。分片上传记录每片摘要并在重启/完成前复核前缀，拒绝损坏或缺失前缀；Go 远端到本地下载支持强 ETag 跨进程断点续传、前缀哈希核验、远端变更冲突清理与取消自动清理。递归队列和限速仍有缺口 | [P0-05](ROADMAP.md#p0-05)、[P1-05](ROADMAP.md#p1-05) |
@@ -71,7 +71,7 @@ New 已将四端的页面、接口和主要业务集中到 React 与 Go。现在
 
 ## 5. 验证记录
 
-本轮 P0 的代码基线、工作流和未验项见 [项目交接](../PROGRESS.md)。以下为改动前的历史记录。
+P0 至本轮 P1-02 的代码基线、工作流和未验项见 [项目交接](../PROGRESS.md)。以下为改动前的历史记录。
 
 - [真实内核与浏览器](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52463895917) 通过内核集成测试和 2 + 16 项浏览器用例。查看 [真实内核用例](../frontend/tests/linked.spec.ts) 与 [界面用例](../frontend/tests/drive.spec.ts)，其中网盘和备份使用测试样例。
 - [桌面播放器](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52463895980) 验证本地解码与串流交接。[平台适配](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52464607950)、[四端原生检查](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52464607959)、[四端发布](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52462435247) 均已通过。检查修复晚于安装包，未更改客户端实现。

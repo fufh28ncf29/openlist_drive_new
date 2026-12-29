@@ -7,6 +7,42 @@ import { spawnSync } from "node:child_process";
 import { posix as path } from "node:path";
 import { randomUUID } from "node:crypto";
 
+// Small synthetic objects with a distant xref. Serve only requested slices,
+// so the fixture itself never needs a 140 MiB allocation.
+function sparsePDF() {
+  let head = "%PDF-1.4\n";
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 240 320] /Resources << >> >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 320 240] /Resources << >> >>",
+  ];
+  let table = "xref\n0 6\n0000000000 65535 f \n";
+  for (let i = 0; i < objects.length; i++) {
+    table += String(head.length).padStart(10, "0") + " 00000 n \n";
+    head += (i + 1) + " 0 obj\n" + objects[i] + "\nendobj\n";
+  }
+  // An unused binary stream can be skipped via the xref. Whitespace between
+  // objects would force the PDF lexer to scan every byte for its next token.
+  const payload = 140 * 1024 * 1024;
+  table += String(head.length).padStart(10, "0") + " 00000 n \n";
+  head += "5 0 obj\n<< /Length " + payload + " >>\nstream\n";
+  const at = head.length + payload;
+  const suffix = "\nendstream\nendobj\n";
+  const tail = suffix + table + "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n" +
+    (at + suffix.length) + "\n%%EOF\n";
+  return {
+    length: at + tail.length,
+    subarray(begin, end) {
+      if (end - begin > 1024 * 1024) return Buffer.alloc(0);
+      const part = Buffer.alloc(end - begin, 32);
+      if (begin < head.length) Buffer.from(head).copy(part, 0, begin);
+      if (end > at) Buffer.from(tail).copy(part, Math.max(0, at - begin), Math.max(0, begin - at));
+      return part;
+    },
+  };
+}
+
 const tones = [
   ["#2675bc", "#c8ecff", "#759bc2", "#345980", "#14354d", "#388d9e"],
   ["#c56450", "#ffdb90", "#e68955", "#ab5542", "#432e40", "#db8052"],
@@ -119,6 +155,7 @@ function seed() {
     pdf.endPage();
   }
   files.set("/文档资料/行程.pdf", Buffer.from(pdf.close()));
+  files.set("/电脑备份/大图册.pdf", sparsePDF());
   files.set(
     "/文档资料/旅行笔记.txt",
     Buffer.from("第一章 山间清晨\n出发去山谷。\n第二章 湖畔\n暮色中的帆船。"),
@@ -189,7 +226,9 @@ export async function upstream() {
     is_dir: files.get(k) === null,
     size: files.get(k)?.length ?? 0,
     modified: "2026-12-10T10:09:00Z",
+    mount_details: k === "/文档资料" ? {total_space: 1073741824, used_space: 268435456, free_space: 805306368} : undefined,
   });
+  const shares = new Map();
   const server = createServer(async (req, res) => {
     if (req.headers.authorization !== token) return res.writeHead(401).end();
     const u = new URL(req.url, "http://localhost");
@@ -258,6 +297,18 @@ export async function upstream() {
         }
     }
     switch (p) {
+      case "/api/share/list":
+        return send({ content: [...shares.values()], total: shares.size });
+      case "/api/share/create": {
+        const link = { id: "test-link", creator: users.get(1).username, files: v.files, expires: v.expires };
+        shares.set(link.id, link);
+        return send(link);
+      }
+      case "/api/share/get":
+        return send(shares.get(u.searchParams.get("id")));
+      case "/api/share/delete":
+        shares.delete(u.searchParams.get("id"));
+        return send({});
       case "/api/admin/user/create": {
         const id = nextUserId++;
         users.set(id, { ...v, id, role: 0, password: v.password || "" });
@@ -295,6 +346,15 @@ export async function upstream() {
         }
         return send({});
       }
+      case "/api/fs/search": {
+        const hits = [...files.keys()].filter(k => k.startsWith(v.parent) &&
+          path.basename(k).toLowerCase().includes(v.keywords.toLowerCase()));
+        return send({
+          total: hits.length,
+          content: hits.slice((v.page - 1) * v.per_page, v.page * v.per_page)
+            .map(k => ({ ...item(k), parent: path.dirname(k) })),
+        });
+      }
       case "/api/fs/list": {
         const list = [...files.keys()]
           .filter((k) => path.dirname(k) === v.path)
@@ -305,7 +365,7 @@ export async function upstream() {
         });
       }
       case "/api/fs/get":
-        return files.has(v.path)
+        return v.path === "/" ? send({name: "/", is_dir: true}) : files.has(v.path)
           ? send(item(v.path))
           : res.end(JSON.stringify({ code: 404, message: "not found" }));
       case "/api/fs/mkdir":

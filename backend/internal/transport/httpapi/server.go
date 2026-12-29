@@ -203,7 +203,7 @@ func (s *server) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	case "/v1/events/tickets":
 		s.idempotent(w, r)
 	case "/v1/status":
-		caps := map[string]bool{"persistentCredentials": s.vault.provider != nil, "localKernel": s.LocalKernel, "nativePlayer": NativeLaunch != nil || mpvPath() != "", "systemSQLite": runtime.GOOS == "ios", "range": true, "rclone": false, "ffmpeg": false, "ffprobe": false, "trash": false, "versions": false, "remoteLyrics": true, "bookSources": true, "nas": true}
+		caps := map[string]bool{"persistentCredentials": s.vault.provider != nil, "localKernel": s.LocalKernel, "nativePlayer": NativeLaunch != nil || mpvPath() != "", "systemSQLite": runtime.GOOS == "ios", "range": true, "rclone": false, "ffmpeg": false, "ffprobe": false, "trash": false, "versions": false, "webdav": true, "siteReadOnly": true, "openlistShares": true, "remoteLyrics": true, "bookSources": true, "nas": true}
 		for _, t := range tools.List() {
 			caps[t.Name] = t.Available
 		}

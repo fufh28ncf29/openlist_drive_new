@@ -32,7 +32,7 @@ func (s *server) restoreCredentials() {
 			if ctx.Err() != nil {
 				return
 			}
-			if v.Kind != "remote" || v.Account == "" {
+			if (v.Kind != "remote" && v.Kind != "webdav") || v.Account == "" {
 				continue
 			}
 			var enc []byte
@@ -43,7 +43,7 @@ func (s *server) restoreCredentials() {
 			if err != nil || len(token) == 0 {
 				continue
 			}
-			c := openlist.Client{Base: v.Base, Token: string(token)}
+			c := openlist.Client{Base: v.Base, Token: string(token), DAV: v.Kind == "webdav", Locked: v.Locked}
 			clear(token)
 			deadline, end := context.WithTimeout(ctx, 10*time.Second)
 			me, err := c.Me(deadline)

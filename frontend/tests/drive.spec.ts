@@ -1,3 +1,4 @@
+import { createServer } from "node:http";
 import { photoRows, uniqueItems } from "../src/photoRows";
 import { test, expect, type Page } from "@playwright/test";
 const button = (p: Page, name: string) =>
@@ -837,4 +838,143 @@ test("OpenList admin console blocks non-admin users in UI without firing admin r
   await expect(dialog.getByRole("tab")).toHaveCount(0);
   expect(adminHits).toEqual([]);
   await p.keyboard.press("Escape");
+});
+
+test("switch between indexed and station-wide results and resolve an unseen file", async ({ page: p }) => {
+  await entry(p, "文档资料").click();
+  await button(p, "查看挂载容量").click();
+  await expect(p.getByRole("dialog")).toContainText("可用 768 MB");
+  await p.keyboard.press("Escape");
+  const search = p.getByLabel("搜索文件");
+  await search.fill("IMG_");
+  await search.press("Enter");
+  await expect(button(p, "目录索引")).toHaveAttribute("aria-pressed", "true");
+  await expect(p.getByText("没有匹配的文件")).toBeVisible();
+  await button(p, "站点全局").click();
+  await expect(p.getByText(/已显示 60 \/ 254/)).toBeVisible();
+  await button(p, "更多站点结果").click();
+  await expect(p.getByText(/已显示 120 \/ 254/)).toBeVisible();
+  await p.setViewportSize({ width: 390, height: 844 });
+  await fits(p);
+  await button(p, "打开 /我的照片/IMG_1080.jpg").click();
+  await expect(p.locator(".preview img")).toBeVisible();
+  await button(p, "关闭预览").click();
+  await button(p, "目录索引").click();
+  await expect(p.getByText("没有匹配的文件")).toBeVisible();
+});
+
+test("140 MiB PDF uses bounded ranges and keeps a single document across page turns", async ({page: p}) => {
+  const ranges: string[] = [];
+  p.on("request", r => {
+    if (r.method() === "GET" && new URL(r.url()).pathname.endsWith("/content"))
+      ranges.push(r.headers().range ?? "full");
+  });
+  await entry(p, "电脑备份").click();
+  await entry(p, "大图册.pdf").click();
+  const canvas = p.locator(".pdf canvas");
+  try {
+    await expect(canvas).toBeVisible({ timeout: 15000 });
+  } finally {
+    console.log("PDF preview requests", ranges.length, ranges.slice(0, 8), ranges.slice(-2));
+  }
+  await expect(canvas).toHaveAttribute("width", "720");
+  await button(p, "下一页").click();
+  await expect(canvas).toHaveAttribute("width", "960");
+  await button(p, "上一页").click();
+  await expect(canvas).toHaveAttribute("width", "720");
+  expect(ranges.filter(r => r.startsWith("bytes=0-"))).toHaveLength(1);
+  expect(ranges.length).toBeGreaterThan(1);
+  expect(ranges.length).toBeLessThan(12);
+  for (const range of ranges) {
+    expect(range).toMatch(/^bytes=\d+-\d+$/);
+    const [a,b] = range.slice(6).split("-").map(Number);
+    expect(b-a+1).toBeLessThanOrEqual(256*1024);
+  }
+});
+
+test("a server ignoring PDF ranges stops preview without retrying a whole download", async ({ page: p }) => {
+  const requests: string[] = [];
+  await p.route(/\/content(?:\?.*)?$/, async route => {
+    requests.push(route.request().headers().range ?? "full");
+    await route.fulfill({ status: 200, contentType: "application/pdf", body: "%PDF-1.7" });
+  });
+  await entry(p, "电脑备份").click();
+  await entry(p, "大图册.pdf").click();
+  await expect(p.getByRole("alert").filter({ hasText: "文档读取失败" })).toBeVisible();
+  expect(requests).toEqual(["bytes=0-262143"]);
+  await expect(p.locator(".pdf canvas")).toHaveCount(0);
+});
+
+test("create a scoped link and revoke it without exposing the passcode", async ({ page: p }) => {
+  await entry(p, "文档资料").click();
+  await entry(p, "旅行笔记.txt").click({ button: "right" });
+  await button(p, "分享链接").click();
+  const dialog = p.getByRole("dialog", { name: "我的分享" });
+  await dialog.getByLabel("提取码", { exact: true }).fill("test-pass");
+  await dialog.getByRole("checkbox").check();
+  await button(p, "创建分享").click();
+  await expect(dialog.getByLabel("分享链接")).toHaveValue(/\/@s\/test-link$/);
+  await expect(dialog).not.toContainText("test-pass");
+  await button(p, "撤销分享").click();
+  await button(p, "确认撤销").click();
+  await expect(dialog.getByText("已撤销分享")).toBeVisible();
+  await expect(dialog.getByLabel("分享链接")).toHaveCount(0);
+});
+
+test("protect a folder and remove protection in site settings", async ({ page: p }) => {
+  for (const protect of [true, false]) {
+    await button(p, "服务与诊断").click();
+    await button(p, "管理站点").click();
+    const site = p.getByRole("dialog").locator(".work-block").filter({ hasText: "示例空间" });
+    const roots = site.getByLabel("只读目录");
+    await expect(roots).toHaveValue(protect ? "" : "/文档资料");
+    const value = protect ? "/文档资料" : "";
+    await roots.fill(value);
+    await expect(roots).toHaveValue(value);
+    const saved = p.waitForResponse(r => r.request().method() === "PATCH" && r.url().includes("/sites/"));
+    await site.getByRole("button", { name: "保存只读策略" }).click();
+    expect((await (await saved).json()).data.readOnlyPaths).toBe(value);
+    await expect(p.locator("dialog")).toHaveCount(0);
+    await button(p, "全部文件").click();
+    await entry(p, "文档资料").click();
+    if (protect) await expect(button(p, "新建文件夹")).toBeDisabled();
+    else await expect(button(p, "新建文件夹")).toBeEnabled();
+  }
+});
+
+test("direct WebDAV login and browsing do not require OpenList management", async ({ page: p }) => {
+  const dav = createServer((req, res) => {
+    if (req.method !== "PROPFIND" || req.url !== "/dav/" ||
+        req.headers.authorization !== "Basic " + Buffer.from("reader:fixture-pass").toString("base64")) {
+      res.writeHead(403).end();
+      return;
+    }
+    res.writeHead(207, { "Content-Type": "application/xml" });
+    res.write('<multistatus xmlns="DAV:"><response><href>/dav/</href><propstat><status>HTTP/1.1 200 OK</status><prop><resourcetype><collection/></resourcetype></prop></propstat></response>');
+    if (req.headers.depth === "1")
+      res.write('<response><href>/dav/standalone.txt</href><propstat><status>HTTP/1.1 200 OK</status><prop><resourcetype/><getcontentlength>24</getcontentlength></prop></propstat></response>');
+    res.end("</multistatus>");
+  });
+  await new Promise<void>(resolve => dav.listen(0, "127.0.0.1", resolve));
+  try {
+    const address = dav.address();
+    if (!address || typeof address === "string") throw Error("missing fixture endpoint");
+    await p.getByTitle("切换站点", { exact: true }).first().click();
+    await button(p, "添加 WebDAV 站点").click();
+    const dialog = p.getByRole("dialog", { name: "连接 WebDAV" });
+    await dialog.getByLabel("站点地址").fill("http://127.0.0.1:" + address.port + "/dav/");
+    await dialog.getByLabel("显示名称").fill("直接连接");
+    await dialog.getByLabel("用户名").fill("reader");
+    await dialog.getByLabel("密码", { exact: true }).fill("fixture-pass");
+    await dialog.getByLabel("以只读方式连接").check();
+    await button(p, "连接站点").click();
+    await expect(entry(p, "standalone.txt")).toBeVisible();
+    await expect(button(p, "新建文件夹")).toBeDisabled();
+    await p.locator("button.account").click();
+    await p.getByRole("dialog").getByText("示例空间", { exact: true }).click();
+    await expect(entry(p, "我的照片")).toBeVisible();
+  } finally {
+    dav.closeAllConnections();
+    dav.close();
+  }
 });

@@ -372,7 +372,7 @@ export function Mounts({
   const sites = useResource<Site[]>("/sites");
   const me = useResource<Account>(target ? "/sites/" + target + "/me" : "");
 
-  const authSites = (sites.data ?? []).filter((s) => s.authenticated);
+  const authSites = (sites.data ?? []).filter((s) => s.authenticated && s.kind !== "webdav");
   const currentSite = sites.data?.find((s) => s.id === target);
   const isLocal = target === "local";
   const siteLabel = isLocal

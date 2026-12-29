@@ -40,6 +40,17 @@ type opItem struct {
 	Destination *transfer.Path `json:"destination,omitempty"`
 }
 
+func (s *server) writable(ctx context.Context, site, p string) error {
+	v, _, err := s.lookup(ctx, site)
+	if err != nil {
+		return err
+	}
+	if (openlist.Client{Locked: v.Locked}).Blocks(p) {
+		return os.ErrPermission
+	}
+	return nil
+}
+
 func (s *server) prepare(ctx context.Context, parts []string, raw []byte) (jobs.Task, string, error) {
 	bad := func(err error) (jobs.Task, string, error) { return jobs.Task{}, "", err }
 	var kind string
@@ -56,6 +67,11 @@ func (s *server) prepare(ctx context.Context, parts []string, raw []byte) (jobs.
 		var v transfer.Request
 		if wire.Object(raw, &v) != nil || !v.Valid() {
 			return bad(os.ErrInvalid)
+		}
+		if d := v.Destination.Remote; d != nil {
+			if err := s.writable(ctx, d.Site, d.Path); err != nil {
+				return bad(err)
+			}
 		}
 		if v.Engine == "rclone" && !tools.Has("rclone") {
 			return bad(tools.ErrUnavailable)
@@ -76,6 +92,9 @@ func (s *server) prepare(ctx context.Context, parts []string, raw []byte) (jobs.
 			return bad(os.ErrInvalid)
 		}
 		if err := s.Store.Load(ctx, "uploads", parts[1], &u); err != nil {
+			return bad(err)
+		}
+		if err := s.writable(ctx, u.Input.Destination.Site, u.Input.Destination.Path); err != nil {
 			return bad(err)
 		}
 		if u.Sealed || time.Now().After(u.Upload.Expiry) || v.Size != u.Upload.Size || v.Size != u.Upload.Offset {
@@ -108,6 +127,11 @@ func (s *server) prepare(ctx context.Context, parts []string, raw []byte) (jobs.
 			if f.Rev != it.Source.Rev {
 				return bad(store.ErrRevision)
 			}
+			if v.Action != "copy" {
+				if err := s.writable(ctx, f.Site, f.Path); err != nil {
+					return bad(err)
+				}
+			}
 			ids = append(ids, f.Site)
 			if v.Action == "delete" {
 				if !v.Confirm || it.Destination != nil {
@@ -120,6 +144,9 @@ func (s *server) prepare(ctx context.Context, parts []string, raw []byte) (jobs.
 				}
 				if v.Action == "rename" && (d.Site != f.Site || path.Dir(d.Path) != path.Dir(f.Path)) {
 					return bad(os.ErrInvalid)
+				}
+				if err := s.writable(ctx, d.Site, d.Path); err != nil {
+					return bad(err)
 				}
 				ids = append(ids, d.Site)
 			}

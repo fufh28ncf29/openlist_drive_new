@@ -1,3 +1,5 @@
+import { Shares } from "./Shares";
+import { CapacityDialog, RemoteResults, Scope } from "./Discovery";
 import {
   useState,
   useRef,
@@ -14,10 +16,12 @@ import {
   ArrowDownWideNarrow,
   ArrowUpNarrowWide,
   CloudUpload,
+  Share2,
   FolderPlus,
   Check,
   Star,
   FolderOpen,
+  HardDrive,
   Download,
   Info as InfoIcon,
   Trash2,
@@ -41,6 +45,7 @@ import {
   waitJob,
   cache,
   type Page,
+  type Site,
   type Entry,
   type Job,
   download,
@@ -72,11 +77,13 @@ export type Place = {
   path: string;
   view: string;
   search: string;
+  scope?: "index" | "remote";
   scroll: number;
   focus?: string;
 };
 export type Clipboard = { items: Entry[]; action: "copy" | "move" };
 type Props = {
+  policy: Site;
   site: string;
   place: Place;
   navigate: (p: Partial<Place>) => void;
@@ -92,8 +99,15 @@ function point(e: MouseEvent | KeyboardEvent) {
   const r = e.currentTarget.getBoundingClientRect();
   return { x: r.left, y: r.bottom };
 }
-export function FileBrowser({
+export function FileBrowser(props: Props) {
+  if (props.place.search && props.place.scope === "remote")
+    return <RemoteResults {...props} />;
+  return <IndexedBrowser {...props} />;
+}
+
+function IndexedBrowser({
   site,
+  policy,
   place,
   navigate,
   open,
@@ -103,6 +117,12 @@ export function FileBrowser({
   progress,
   uploading,
 }: Props) {
+  const [share, manage] = useState<Entry | true>();
+  const roots = policy.readOnlyPaths?.split("\n").filter(Boolean) ?? [];
+  const locked = (p: string, tree = false) => roots.some(root =>
+    root === "/" || root === p || p.startsWith(root + "/") || (tree && root.startsWith(p + "/")));
+  const readOnly = locked(place.path);
+  const [capacity, showCapacity] = useState(false);
   const { path, view, search } = place,
     starred = view === "favorites",
     plain = !search && !starred;
@@ -389,7 +409,7 @@ export function FileBrowser({
     return waitJob(job);
   }
   async function put(all: File[]) {
-    if (!all.length || !plain || uploading) return;
+    if (!all.length || !plain || uploading || readOnly) return;
     const abort = new AbortController();
     try {
       for (const file of all) {
@@ -488,6 +508,7 @@ export function FileBrowser({
         ? "全部文件"
         : path.split("/").pop();
   const first = overlay?.items[0];
+  const protectedSelection = overlay?.items.some(f => locked(f.path, true));
   const confirm =
     overlay?.tool === "create"
       ? "新建文件夹"
@@ -520,7 +541,7 @@ export function FileBrowser({
       }}
       onDragOver={(e) => {
         e.preventDefault();
-        if (plain) dragging(true);
+        if (plain && !readOnly) dragging(true);
       }}
       onDragLeave={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node)) dragging(false);
@@ -531,11 +552,15 @@ export function FileBrowser({
         void put(Array.from(e.dataTransfer.files));
       }}
     >
+      {share && <Shares site={site} file={share === true ? undefined : share} close={() => manage(undefined)} />}
+      {capacity && <CapacityDialog site={site} path={path} close={() => showCapacity(false)} />}
       <section className="page-title">
-        <h1 className="truncate">{title}</h1>
+        <h1 className="truncate">{readOnly ? "只读 · " : ""}{title}</h1>
         <div className="flex items-center gap-2">
+          {search && policy.kind !== "webdav" && <Scope place={place} navigate={navigate} />}
           {plain && (
             <>
+              <IconButton icon={HardDrive} label="查看挂载容量" onClick={() => showCapacity(true)} />
               <input
                 type="file"
                 hidden
@@ -548,6 +573,7 @@ export function FileBrowser({
               />
               <button
                 className="btn create"
+                disabled={readOnly}
                 title="新建文件夹"
                 aria-label="新建文件夹"
                 onClick={(e) =>
@@ -559,7 +585,7 @@ export function FileBrowser({
               </button>
               <button
                 className="btn primary"
-                disabled={uploading}
+                disabled={uploading || readOnly}
                 onClick={() => input.current?.click()}
               >
                 <CloudUpload size={18} />
@@ -598,7 +624,7 @@ export function FileBrowser({
             <button
               className="plain accent"
               disabled={
-                busy ||
+                busy || readOnly ||
                 clipboard.items.some(
                   (f) =>
                     f.kind === "folder" &&
@@ -740,6 +766,7 @@ export function FileBrowser({
       )}
       {overlay?.tool === "sort" && (
         <Menu label="排序与显示" {...overlay} close={close}>
+          {policy.kind === "remote" && <Action icon={Share2} onClick={() => {close(); manage(true);}}>我的分享</Action>}
           {(Object.keys(sortNames) as Sort[]).map((k) => (
             <Action
               key={k}
@@ -814,16 +841,18 @@ export function FileBrowser({
                   下载
                 </Action>
               )}
-              <Action
+              {policy.kind === "remote" && !protectedSelection &&
+                <Action icon={Share2} onClick={() => {close(); manage(first);}}>分享链接</Action>}
+              {!protectedSelection && <Action
                 icon={PenLine}
                 onClick={() => show({ ...overlay, tool: "rename" })}
               >
                 重命名
-              </Action>
+              </Action>}
             </>
           )}
           <hr />
-          {(["copy", "move"] as const).map((action) => (
+          {(["copy", "move"] as const).filter(action => !protectedSelection || action === "copy").map((action) => (
             <Action
               key={action}
               icon={action === "copy" ? Copy : FolderInput}
@@ -847,13 +876,13 @@ export function FileBrowser({
             </Action>
           )}
           <hr />
-          <Action
+          {protectedSelection ? <small>只读保护已生效</small> : <Action
             icon={Trash2}
             danger
             onClick={() => show({ ...overlay, tool: "delete" })}
           >
             永久删除…
-          </Action>
+          </Action>}
           {error && <p role="alert">{error}</p>}
         </Menu>
       )}

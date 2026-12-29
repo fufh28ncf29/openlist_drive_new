@@ -1,3 +1,4 @@
+import { PDF } from "./PDF";
 import { Video } from "./Video";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -180,69 +181,6 @@ export function Thumb({ file, edge = 512 }: { file: Picture; edge?: number }) {
     </div>
   );
 }
-function PDF({ data }: { data: Blob }) {
-  const [page, setPage] = useState(1),
-    [count, total] = useState(0),
-    [error, setError] = useState(false);
-  const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    let cancelled = false,
-      cleanup = () => {};
-    void (async () => {
-      const [pdf, worker] = await Promise.all([
-        import("pdfjs-dist"),
-        import("pdfjs-dist/build/pdf.worker.min.mjs?url"),
-      ]);
-      pdf.GlobalWorkerOptions.workerSrc = worker.default;
-      const buf = await data.arrayBuffer();
-      if (cancelled) return;
-      const task = pdf.getDocument({ data: buf });
-      cleanup = () => {
-        void task.destroy();
-      };
-      const doc = await task.promise;
-      if (cancelled) return;
-      total(doc.numPages);
-      const sheet = await doc.getPage(page);
-      if (cancelled) return;
-      const el = canvas.current!,
-        box = sheet.getViewport({ scale: 1 });
-      const viewport = sheet.getViewport({
-        scale: Math.min(3, 3000 / Math.max(box.width, box.height)),
-      });
-      el.width = viewport.width;
-      el.height = viewport.height;
-      await sheet.render({ canvas: el, viewport }).promise;
-    })().catch(() => {
-      if (!cancelled) setError(true);
-    });
-    return () => {
-      cancelled = true;
-      cleanup();
-    };
-  }, [data, page]);
-  if (error) return <p>无法显示此 PDF，请检查文档是否加密。</p>;
-  return (
-    <div className="pdf">
-      <canvas ref={canvas} />
-      <div className="preview-controls">
-        <IconButton
-          label="上一页"
-          icon={ChevronLeft}
-          disabled={page === 1}
-          onClick={() => setPage(page - 1)}
-        />
-        {page} / {count}
-        <IconButton
-          label="下一页"
-          icon={ChevronRight}
-          disabled={page >= count}
-          onClick={() => setPage(page + 1)}
-        />
-      </div>
-    </div>
-  );
-}
 function TextFile({ data }: { data: Blob }) {
   const [text, set] = useState("");
   useEffect(() => {
@@ -303,7 +241,7 @@ function Slide({ file, next }: { file: Picture; next: (n: number) => void }) {
   };
   const pdf = /\.pdf$/i.test(name),
     text = /\.(md|txt|lrc|json|srt|log|nfo)$/i.test(name);
-  const readable = pdf || text || kind === "photo";
+  const readable = !pdf && (text || kind === "photo");
   const data = useQuery({
     queryKey: ["preview", id, file.rev],
     enabled: readable,
@@ -329,6 +267,7 @@ function Slide({ file, next }: { file: Picture; next: (n: number) => void }) {
         stop={() => setLive(false)}
       />
     );
+  if (pdf) return <PDF key={file.id + ":" + file.rev} file={file} />;
   if (!readable)
     return (
       <div className="preview-info">
@@ -338,7 +277,6 @@ function Slide({ file, next }: { file: Picture; next: (n: number) => void }) {
       </div>
     );
   if (!data.data || !url) return <Spinner />;
-  if (pdf) return <PDF data={data.data} />;
   if (text) return <TextFile data={data.data} />;
   return (
     <>

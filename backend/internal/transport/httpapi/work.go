@@ -332,6 +332,10 @@ func (s *server) onceWrite(w response, r *http.Request, key string, raw []byte) 
 			w.fail(422, "validation_failed")
 			return
 		}
+		if err := s.writable(ctx, in.Destination.Site, in.Destination.Path); err != nil {
+			workError(w, err)
+			return
+		}
 		owners, err := s.owners(ctx, []string{in.Destination.Site})
 		if err != nil {
 			workError(w, err)
@@ -398,6 +402,12 @@ func (s *server) chunk(w response, r *http.Request, parts []string) {
 		_ = os.Remove(u.File(s.work.temp))
 		w.send(200, "data", map[string]bool{"ok": true})
 		return
+	}
+	if r.Method == "PUT" {
+		if err := s.writable(ctx, u.Input.Destination.Site, u.Input.Destination.Path); err != nil {
+			workError(w, err)
+			return
+		}
 	}
 	if time.Now().After(u.Upload.Expiry) {
 		w.fail(410, "expired")
