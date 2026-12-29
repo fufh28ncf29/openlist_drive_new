@@ -22,7 +22,10 @@ import (
 
 var remoteMethods = map[string]string{
 	"restore": "POST", "drivers": "GET", "storages": "GET, POST", "storage": "GET, PUT, DELETE",
-	"sites": "GET, POST", "site": "GET, PATCH, DELETE", "login": "POST", "logout": "POST", "me": "GET",
+	"users": "GET, POST", "user": "GET, PUT, DELETE",
+	"metas": "GET, POST", "meta": "GET, PUT, DELETE",
+	"site-settings": "GET, PUT",
+	"sites":         "GET, POST", "site": "GET, PATCH, DELETE", "login": "POST", "logout": "POST", "me": "GET",
 	"files": "GET", "file": "GET", "content": "GET", "search": "GET", "status": "GET",
 }
 
@@ -45,11 +48,18 @@ func remoteRoute(path string) (string, string) {
 		if len(parts) == 2 {
 			return "site", parts[1]
 		}
-		if len(parts) == 3 && allowed("login, logout, me, drivers, storages, restore", parts[2]) {
+		if len(parts) == 3 && allowed("login, logout, me, drivers, storages, restore, users, metas, site-settings", parts[2]) {
 			return parts[2], parts[1]
 		}
-		if len(parts) == 4 && parts[2] == "storages" && parts[3] != "" {
-			return "storage", parts[1]
+		if len(parts) == 4 && parts[3] != "" {
+			switch parts[2] {
+			case "storages":
+				return "storage", parts[1]
+			case "users":
+				return "user", parts[1]
+			case "metas":
+				return "meta", parts[1]
+			}
 		}
 	case "files":
 		if len(parts) == 2 {
@@ -96,7 +106,7 @@ func (s *server) serveRemote(w response, r *http.Request, route, id string) {
 		s.browse(w, r, params, route, id)
 		return
 	}
-	if len(params) > 0 && !(route == "storages" && r.Method == "GET" && queryOK(params, "limit, cursor")) {
+	if len(params) > 0 && !(allowed("storages, users, metas", route) && r.Method == "GET" && queryOK(params, "limit, cursor")) {
 		w.fail(400, "invalid_request")
 		return
 	}
@@ -166,11 +176,17 @@ func (s *server) serveRemote(w response, r *http.Request, route, id string) {
 }
 
 func sendSite(w response, status int, v any) {
-	if m, ok := v.(openlist.Storage); ok {
-		w.Header().Set("ETag", strconv.Quote(m.Rev))
-	}
-	if site, ok := v.(store.Site); ok {
-		w.Header().Set("ETag", strconv.Quote(site.Rev))
+	switch item := v.(type) {
+	case openlist.Storage:
+		w.Header().Set("ETag", strconv.Quote(item.Rev))
+	case openlist.AdminUser:
+		w.Header().Set("ETag", strconv.Quote(item.Rev))
+	case openlist.AdminMeta:
+		w.Header().Set("ETag", strconv.Quote(item.Rev))
+	case openlist.SiteSettingsSnapshot:
+		w.Header().Set("ETag", strconv.Quote(item.Rev))
+	case store.Site:
+		w.Header().Set("ETag", strconv.Quote(item.Rev))
 	}
 	w.send(status, "data", v)
 }
@@ -242,7 +258,10 @@ func (s *server) siteRequest(w response, r *http.Request, route, id string, raw 
 		}
 	}
 	if allowed("storage, storages, drivers, restore", route) {
-		return s.mounts(w, r, route, id, current, raw)
+		return s.mounts(w, r, route, id, v, current, raw)
+	}
+	if allowed("users, user, metas, meta, site-settings", route) {
+		return s.adminRequest(w, r, route, id, v, current, raw)
 	}
 	if id == "local" && r.Method != "GET" {
 		w.fail(403, "forbidden")

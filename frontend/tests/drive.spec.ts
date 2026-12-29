@@ -702,3 +702,139 @@ test("cross-device metadata sync covers all 7 scopes, guards pending scopes and 
     entry(p, "drive-meta-browser-alpha-00000000000000000001.json"),
   ).toBeVisible({ timeout: 10000 });
 });
+
+test("OpenList admin console: remote distinction, driver guides, permission diff review, metas and site settings", async ({
+  page: p,
+}) => {
+  await button(p, "服务与诊断").click();
+  await button(p, "远端站点后台").click();
+
+  const dialog = p.getByRole("dialog", { name: "OpenList 后台管理" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('[data-scope="remote"]')).toBeVisible();
+  await expect(dialog).toContainText("远端站点 · 示例空间");
+
+  // Inspect driver guide & unsupported driver reasons on remote site.
+  await dialog.getByRole("tab", { name: "驱动与向导" }).click();
+  await expect(dialog).toContainText("仅限只读查看远端驱动与授权向导");
+  await expect(dialog).toContainText("授权与配置向导");
+  await dialog.getByLabel("查看驱动授权向导").selectOption("Quark");
+  await expect(dialog).toContainText("Quark 授权与配置向导");
+  await expect(dialog).toContainText("网页会话 Cookie");
+  await dialog.getByText(/未支持驱动及原因/).click();
+  await expect(dialog).toContainText("Local");
+  await expect(dialog).toContainText("/本机文件");
+  await expect(dialog).toContainText("ExperimentalCustom");
+
+  // Users & permissions: admin anti-lockout guard + create + permission diff review + delete.
+  await dialog.getByRole("tab", { name: "用户与权限" }).click();
+  await expect(dialog).toContainText("demo（当前登录）");
+  const adminCard = dialog.locator(".work-block", { hasText: "demo（当前登录）" });
+  await expect(adminCard.getByRole("button", { name: "删除用户" })).toHaveCount(0);
+  await adminCard.getByRole("button", { name: "编辑权限" }).click();
+  await expect(dialog).toContainText("为防止锁死管理员后台");
+  await expect(dialog.getByLabel("停用该账号")).toBeDisabled();
+  await expect(dialog.getByLabel("基础路径")).toHaveAttribute("readonly", "");
+  await dialog.getByRole("button", { name: "返回用户列表" }).click();
+
+  await dialog.getByRole("button", { name: "新建用户" }).click();
+  await dialog.getByLabel("用户名").fill("family-member");
+  await dialog.getByLabel("初始密码（至少 6 位）").fill("member-secret-99");
+  await dialog.getByLabel("基础路径").fill("/文档资料");
+  await dialog.getByRole("button", { name: "创建普通用户" }).click();
+  await expect(dialog).toContainText("family-member");
+  await expect(dialog).not.toContainText("member-secret-99");
+
+  const memberCard = dialog.locator(".work-block", { hasText: "family-member" });
+  await memberCard.getByRole("button", { name: "编辑权限" }).click();
+  await dialog.getByLabel("新建与上传").check();
+  await dialog.getByLabel("分享文件").check();
+  await dialog.getByRole("button", { name: "复查权限变更" }).click();
+  await expect(dialog).toContainText("权限变更复查");
+  await expect(dialog).toContainText("新增权限：新建与上传、分享文件");
+  await dialog.getByRole("button", { name: "确认保存变更" }).click();
+  await expect(dialog).toContainText("用户权限与配置已更新");
+  await expect(memberCard).toContainText("分享文件");
+
+  // Verify 390px mobile layout has zero horizontal overflow inside admin modal.
+  await p.setViewportSize({ width: 390, height: 844 });
+  await fits(p);
+  await p.setViewportSize({ width: 1200, height: 800 });
+
+  await memberCard.getByRole("button", { name: "删除用户" }).click();
+  await dialog.getByRole("button", { name: "确认删除用户" }).click();
+  await expect(dialog).toContainText("用户已删除");
+  await expect(dialog.locator(".work-block", { hasText: "family-member" })).toHaveCount(0);
+
+  // Path metadata CRUD without exposing passwords.
+  await dialog.getByRole("tab", { name: "路径元信息" }).click();
+  await expect(dialog).toContainText("/文档资料");
+  await expect(dialog).toContainText("已设密码");
+  await expect(dialog).not.toContainText("initial-meta-secret");
+  await dialog.getByRole("button", { name: "新建元信息" }).click();
+  await dialog.getByLabel("目标路径").fill("/共享笔记");
+  await dialog.getByLabel("访问密码（可选）").fill("notes-pass-123");
+  await dialog.getByLabel("目录说明 (README)").fill("请先阅读目录说明");
+  await dialog.getByRole("button", { name: "创建元信息" }).click();
+  await expect(dialog).toContainText("/共享笔记");
+  await expect(dialog).not.toContainText("notes-pass-123");
+  const noteCard = dialog.locator(".work-block", { hasText: "/共享笔记" });
+  await noteCard.getByRole("button", { name: "编辑元信息" }).click();
+  await dialog.getByLabel("清除已有访问密码").check();
+  await dialog.getByRole("button", { name: "保存元信息" }).click();
+  await expect(noteCard).toContainText("无密码");
+  await noteCard.getByRole("button", { name: "删除元信息" }).click();
+  await dialog.getByRole("button", { name: "确认删除元信息" }).click();
+  await expect(dialog.locator(".work-block", { hasText: "/共享笔记" })).toHaveCount(0);
+
+  // Site settings: secret redaction & safe allowlist write.
+  await dialog.getByRole("tab", { name: "站点设置" }).click();
+  await expect(dialog).not.toContainText("super-secret-upstream-token");
+  await expect(dialog).not.toContainText("<script>alert(1)</script>");
+  await dialog.getByText(/只读与脱敏保护项/).click();
+  await expect(dialog).toContainText("全局 API 令牌");
+  await expect(dialog).toContainText("已脱敏隐藏");
+  await dialog.getByLabel("站点标题").fill("我的家庭网盘");
+  await dialog.getByRole("button", { name: /保存站点设置/ }).click();
+  await expect(dialog).toContainText("站点设置已保存");
+  await expect(dialog.getByLabel("站点标题")).toHaveValue("我的家庭网盘");
+  await p.keyboard.press("Escape");
+});
+
+test("OpenList admin console blocks non-admin users in UI without firing admin requests", async ({
+  page: p,
+}) => {
+  const adminHits: string[] = [];
+  p.on("request", (req) => {
+    const pathname = new URL(req.url()).pathname;
+    if (/\/v1\/sites\/[^/]+\/(users|metas|site-settings|drivers|storages)/.test(pathname)) {
+      adminHits.push(pathname);
+    }
+  });
+  await p.route("**/v1/sites/*/me", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        requestId: "nonadmin-ui-check",
+        data: {
+          id: "3",
+          username: "viewer",
+          role: "general",
+          admin: false,
+          basePath: "/文档资料",
+          permissions: [],
+        },
+      }),
+    });
+  });
+
+  await button(p, "服务与诊断").click();
+  await button(p, "远端站点后台").click();
+  const dialog = p.getByRole("dialog", { name: "OpenList 后台管理" });
+  await expect(dialog).toContainText("普通用户无权操作 OpenList 后台");
+  await expect(dialog).toContainText("viewer（普通用户）");
+  await expect(dialog.getByRole("tab")).toHaveCount(0);
+  expect(adminHits).toEqual([]);
+  await p.keyboard.press("Escape");
+});

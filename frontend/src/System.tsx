@@ -284,9 +284,13 @@ export function System({ site }: { site: string }) {
                   管理站点
                 </button>
                 <button className="btn" onClick={() => show("profile")}>资料备份与恢复</button>
-                {site === "local" && (
+                {site === "local" ? (
                   <button className="btn" onClick={() => show("mounts")}>
                     本机存储
+                  </button>
+                ) : (
+                  <button className="btn" onClick={() => show("mounts")}>
+                    远端站点后台
                   </button>
                 )}
                 <button
@@ -392,7 +396,7 @@ export function System({ site }: { site: string }) {
       </div>
       {mode === "profile" && <Profile key={site} site={site} close={close} />}
       {mode === "sites" && <Sites close={close} />}
-      {mode === "mounts" && <Mounts close={close} />}
+      {mode === "mounts" && <Mounts siteId={site} close={close} />}
       {config.data && mode === "resources" && (
         <Resources config={config.data} close={close} />
       )}

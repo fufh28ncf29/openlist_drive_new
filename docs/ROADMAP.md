@@ -2,7 +2,7 @@
 
 2026-12-29 · [先读项目要求](../AGENTS.md) · [逐项对照 Glass](GLASS_COMPARISON.md) · [现有构建与进度](../PROGRESS.md)
 
-P0 六项的共享代码与自动化回归已全部收口，剩余项均为真机、真实授权或真实旧库验收。下方勾选表示该步有实现与对应证据，整项验收仍以最后一行的条件为准。先读 [验证记录](../PROGRESS.md) 和 [恢复手册](P0_RECOVERY.md)。有设备时优先按 P0-01 → P0-03 → P0-02 → P0-04 → P0-05 → P0-06 完成实机验收；无设备时下一步进入 [P1-01](#p1-01)（按用户指定推进）。长期签名继续暂缓。
+P0 六项与 **P1-01（应用内后台扩展）** 的共享代码与自动化回归均已收口，剩余项均为真机、真实授权或真实旧库/生产站点验收。下方勾选表示该步有实现与对应证据，整项验收仍以最后一行的条件为准。先读 [验证记录](../PROGRESS.md) 和 [恢复手册](P0_RECOVERY.md)。有设备时优先按 P0-01 → P0-03 → P0-02 → P0-04 → P0-05 → P0-06 → P1-01 完成实机验收；无设备时下一步进入 [P1-02](#p1-02)（按用户指定推进）。长期签名继续暂缓。
 
 | 阶段 | 交付目标 | 完成判据 |
 | --- | --- | --- |
@@ -71,7 +71,7 @@ P0 六项的共享代码与自动化回归已全部收口，剩余项均为真�
 
 | 状态与编号 | 任务与依赖 | 改动入口 | 最小验收 |
 | --- | --- | --- | --- |
-| <a name="p1-01"></a>[ ] P1-01 部分 | 后台扩展。依赖 P0-02。用户与权限、元信息、站点设置、驱动字段与授权向导 | `Mounts.tsx`、`DriverForm.tsx`、`internal/openlist`、`httpapi/sites.go` | 普通用户无权操作；本机与远端清晰区分；权限修改可复查，不锁死管理员；未支持驱动展示原因 |
+| <a name="p1-01"></a>[ ] P1-01 待实机 | 后台扩展。依赖 P0-02。用户与权限（含变更复查与防锁死）、路径元信息、站点设置脱敏与安全白名单、驱动字段帮助与授权向导、未支持驱动原因与本机/远端区分（共享代码与 Go `-race` / Playwright / 真实内嵌内核联调已就绪；四端实机与生产远端 OpenList 待验） | `Mounts.tsx`、`AdminPanels.tsx`、`DriverForm.tsx`、`System.tsx`、`internal/openlist/admin.go`、`httpapi/admin.go`、`httpapi/sites.go`、`httpapi/mounts.go` | 普通用户与访客 403 拦截且前端无写入口；本机与远端清晰区分且远端不成为默认目标；权限修改经复查确认且硬防锁死管理员；未支持驱动展示原因；站点敏感项脱敏 |
 | <a name="p1-02"></a>[ ] P1-02 部分 | 独立 WebDAV 站点、远端全局搜索、容量、只读策略、分享与大文档。先核实驱动能力 | `FileBrowser.tsx`、`Media.tsx`、`internal/files`、`httpapi/browse.go` | 索引与远程搜索切换清晰；只读限制由 Go 执行；分享可撤销或说明限制；无回收站时不承诺恢复；大 PDF 有低内存打开路径 |
 | <a name="p1-03"></a>[ ] P1-03 待开发 | Windows CFAPI。依赖 P0-05。优先复现旧版下载后释放空间不同步 | `frontend/src-tauri/src/` 增加 Windows 适配，Go 管理任务和状态；参考 Glass `OpenListDrive.CloudFiles` | 注册根、多挂载、占位、按需读取、固定离线、释放和外部编辑回传。释放后核对磁盘占用、系统状态与应用状态，脏文件拒绝释放，重启后仍一致 |
 | <a name="p1-04"></a>[ ] P1-04 待开发 | macOS Finder。依赖 P0-05。优先无付费签名的 WebDAV 或经检测可用的 rclone 路径 | Tauri macOS 适配、`internal/tools`、`internal/sync`；参考 Glass `WebDAVMountManager.swift` | 多卷挂载和卸载、Finder 拖入、外部编辑、离线恢复可复测。缺工具或权限能回退，默认不对局域网开放 |
@@ -97,11 +97,11 @@ P0 六项的共享代码与自动化回归已全部收口，剩余项均为真�
 ## 可直接交给下一位 AI 的任务单
 
 ```text
-仓库为 fufh28ncf29/openlist_drive_new。P0 六项共享代码与自动化回归已全部收口，剩余项均为真机或真实授权/旧库验收。
-无设备时本轮转入 P1-01（应用内后台扩展：用户与权限、元信息、站点设置、驱动字段与授权向导），或按用户指定选择 P1 编号。
+仓库为 fufh28ncf29/openlist_drive_new。P0 六项与 P1-01 共享代码与自动化回归已全部收口，剩余项均为真机、真实授权或生产站点验收。
+无设备时本轮转入 P1-02（独立 WebDAV 站点、远端全局搜索、容量、只读策略、分享与大文档），或按用户指定选择 P1 编号。
 先读取 AGENTS.md、PROGRESS.md、docs/GLASS_COMPARISON.md 和 docs/ROADMAP.md。
 核对最新 main 与本地未提交修改，确认已有测试和当前缺口。
-对照 backend/API_SPEC.md、backend/internal/openlist/、backend/internal/transport/httpapi/sites.go 及 frontend/src/Mounts.tsx、DriverForm.tsx 实现本轮功能。
+对照 backend/API_SPEC.md、backend/internal/files/、backend/internal/transport/httpapi/browse.go 及 frontend/src/FileBrowser.tsx、Media.tsx 实现本轮功能。
 补 Go -race 和 Playwright 回归，按四端说明影响、证据与未验项，更新任务状态与文档。
 本轮只交付该任务的代码、测试与文档。未经另行明确要求不打包、不发 Release。
 ```

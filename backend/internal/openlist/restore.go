@@ -70,6 +70,7 @@ type DriverField struct {
 	Type     string `json:"type"`
 	Default  string `json:"default"`
 	Options  string `json:"options"`
+	Help     string `json:"help,omitempty"`
 	Required bool   `json:"required"`
 }
 
