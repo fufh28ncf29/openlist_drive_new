@@ -222,6 +222,7 @@ func (s *server) walkLibrary(ctx context.Context, env transfer.Env, l photos.Lib
 	site := l.Root.Site
 	c := env.Clients[site]
 	dirs := []string{l.Root.Path}
+	seen := map[string]bool{l.Root.Path: true}
 
 	for i := 0; i < len(dirs); i++ {
 		if len(dirs) > 100000 {
@@ -229,6 +230,7 @@ func (s *server) walkLibrary(ctx context.Context, env transfer.Env, l photos.Lib
 		}
 		dir := dirs[i]
 		if err := s.refresh(ctx, c, site, dir, id); err != nil {
+			_ = report("enumerate", int64(i), int64(len(dirs)), "items", &jobs.Result{ID: id, Label: dir, Outcome: "failed"})
 			return err
 		}
 		files, err := s.members(ctx, site, dir)
@@ -240,6 +242,10 @@ func (s *server) walkLibrary(ctx context.Context, env transfer.Env, l photos.Lib
 				continue
 			}
 			if f.Kind == "folder" && l.Recursive {
+				if seen[f.Path] {
+					continue
+				}
+				seen[f.Path] = true
 				dirs = append(dirs, f.Path)
 			}
 			visit(f)

@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/media"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/store"
+	"strconv"
 	"testing"
 )
 
@@ -38,5 +39,25 @@ func TestQuickTime(t *testing.T) {
 	movie(b, &m)
 	if m.Duration != 3020 {
 		t.Fatal(m)
+	}
+}
+
+func TestLargeAlbumAcrossPages(t *testing.T) {
+	items := make([]Source, 10001)
+	for i := range items {
+		k := strconv.Itoa(i)
+		items[i].File = store.File{ID: k, Path: "/set/" + k + ".jpg", Name: k + ".jpg", Kind: "photo"}
+	}
+	items[99].File = store.File{ID: "still", Path: "/set/p.heic", Name: "p.heic", Kind: "photo"}
+	items[10000].File = store.File{ID: "mov", Path: "/set/P.MOV", Name: "P.MOV", Kind: "video"}
+	out := Pair("large", items, nil)
+	live := 0
+	for _, a := range out {
+		if a.Kind == "live" {
+			live++
+		}
+	}
+	if len(out) != 10000 || live != 1 {
+		t.Fatal(len(out), live)
 	}
 }

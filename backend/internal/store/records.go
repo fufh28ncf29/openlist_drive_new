@@ -71,7 +71,6 @@ func All[T any](ctx context.Context, s *Store, bucket string) ([]T, error) {
 	return list, rows.Err()
 }
 
-
 // LocalProgress checkpoints frequent player ticks between replicated updates.
 func (s *Store) LocalProgress(ctx context.Context, id string, v any) error {
 	return s.write(ctx, func(tx *sql.Tx) error {

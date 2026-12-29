@@ -154,7 +154,6 @@ func Execute(ctx context.Context, db *store.Store, bus *events.Bus, env transfer
 	return nil
 }
 
-
 func removal(action string, p pair) bool {
 	return One(action, "trashLocal", "trashRemote") || action == "local" && p.L.Hash == "" || action == "remote" && p.R.Hash == ""
 }

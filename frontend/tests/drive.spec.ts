@@ -1,3 +1,4 @@
+import { photoRows, uniqueItems } from "../src/photoRows";
 import { test, expect, type Page } from "@playwright/test";
 const button = (p: Page, name: string) =>
   p.getByRole("button", { name, exact: true });
@@ -466,4 +467,25 @@ test("seek, resume after reopen, and stream an optional compatibility copy", asy
     await button(p, "切回原片").click();
     await expect(video).toHaveAttribute("src", /\/media\/[a-f0-9]{64}$/);
   }
+});
+
+
+test.describe("photo layout", () => {
+  test("101 overlapping pages preserve all 10001 items across resizes", () => {
+    const source = Array.from({ length: 10001 }, (_, i) => ({
+      id: String(i), width: i % 2 ? 300 : 140, height: 200,
+    }));
+    const pages = Array.from({ length: 101 }, (_, i) => ({
+      items: source.slice(Math.max(0, i * 100 - 1), i * 100 + 100),
+    }));
+    const items = uniqueItems(pages);
+    expect(items.map(v => v.id)).toEqual(source.map(v => v.id));
+    const days = items.map((_, i) => String(Math.floor(i / 37)));
+    for (const w of [320, 780, 1440]) {
+      const rows = photoRows(items, days, w, 110);
+      expect(rows.every((r, i) => r.height > r.header &&
+        r.start === (rows[i - 1]?.end ?? 0) && days[r.start] === days[r.end - 1])).toBeTruthy();
+      expect(rows.at(-1)?.end).toBe(items.length);
+    }
+  });
 });

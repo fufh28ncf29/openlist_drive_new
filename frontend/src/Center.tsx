@@ -11,7 +11,9 @@ import {
   periodName,
 } from "./LibraryTools";
 import { FilmDetails, Organize } from "./Cinema";
-import { Fragment, useState } from "react";
+import { useState, useEffect, useMemo, useLayoutEffect, useRef } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { photoRatio, photoRows, uniqueItems } from "./photoRows";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { BookOpen, Film, Music, Plus, RefreshCw } from "lucide-react";
 import {
@@ -156,7 +158,7 @@ export function Center({
       ),
     getNextPageParam: (p) => p.next || undefined,
   });
-  const items = feed.data?.pages.flatMap((p) => p.items) ?? [];
+  const items = useMemo(() => uniqueItems<Item>(feed.data?.pages ?? []), [feed.data]);
   async function scan(form?: FormData) {
     if (busy) return;
     setBusy(true);
@@ -193,25 +195,6 @@ export function Center({
       void cache.invalidateQueries({ queryKey: ["center"] });
     }
   }
-  const days =
-    kind === "photos"
-      ? items.map((v) =>
-          v.takenAt
-            ? new Date(v.takenAt).toLocaleDateString("zh-CN", {
-                year: "numeric",
-                month: "long",
-                day: "numeric",
-              })
-            : "未标记日期",
-        )
-      : [];
-  const pictures: Picture[] = items.map((v) => ({
-    id: v.fileId!,
-    kind: v.kind === "video" ? "video" : "photo",
-    rev: v.rev,
-    name: v.takenAt ? new Date(v.takenAt).toLocaleString() : "照片",
-    motionFileId: v.motionFileId,
-  }));
   async function play(v: Item) {
     if (kind === "music") {
       player.play(items.slice(items.indexOf(v)).map((t) => t.id));
@@ -400,7 +383,7 @@ export function Center({
         />
       )}
       <div className="scroll" key={id + filter + query + (period?.start || "")}>
-        {libs.error || feed.error ? (
+        {libs.error || (feed.error && !items.length) ? (
           <Empty
             error={libs.error || feed.error}
             retry={() => (id ? feed.refetch() : libs.refetch())}
@@ -416,42 +399,16 @@ export function Center({
           <Empty>此目录暂时没有匹配的内容</Empty>
         ) : (
           <>
+            {kind === "photos" ? (
+              <PhotoGrid items={items} target={height} selection={selection}
+                click={(pictures, index) => picking ? toggle(items[index].id) : open(pictures, index)}
+                toggle={toggle}
+                more={feed.hasNextPage && !feed.isFetching && !feed.isFetchNextPageError}
+                next={() => void feed.fetchNextPage()}
+              />
+            ) : (
             <div className={"collection " + kind}>
-              {items.map((v, i) => {
-                if (kind === "photos") {
-                  const ratio =
-                    v.width && v.height
-                      ? Math.min(2, Math.max(0.55, v.width / v.height))
-                      : 1;
-                  return (
-                    <Fragment key={v.id}>
-                      {days[i] !== days[i - 1] && (
-                        <h2 className="photo-date">{days[i]}</h2>
-                      )}
-                      <button
-                        aria-label={pictures[i].name}
-                        style={{
-                          aspectRatio: ratio,
-                          maxHeight: height * 1.35,
-                          flexGrow: ratio,
-                          flexBasis: height * ratio,
-                          maxWidth: "100%",
-                        }}
-                        aria-pressed={selection.includes(v.id)}
-                        onContextMenu={(e) => {
-                          e.preventDefault();
-                          if (!selection.includes(v.id)) toggle(v.id);
-                        }}
-                        onClick={() =>
-                          picking ? toggle(v.id) : open(pictures, i)
-                        }
-                      >
-                        <LibraryThumb file={pictures[i]} />
-                        <PhotoMark v={v} active={selection.includes(v.id)} />
-                      </button>
-                    </Fragment>
-                  );
-                }
+              {items.map((v) => {
                 const cover = v.posterId || v.coverId,
                   name = v.name || v.title || "未命名";
                 return (
@@ -502,13 +459,14 @@ export function Center({
                 );
               })}
             </div>
+            )}
             {feed.hasNextPage && (
               <button
                 className="btn mx-auto my-4"
                 disabled={feed.isFetching}
                 onClick={() => feed.fetchNextPage()}
               >
-                加载更多
+                {feed.isFetchNextPageError ? "重试加载" : "加载更多"}
               </button>
             )}
           </>
@@ -554,6 +512,105 @@ export function Center({
         </Modal>
       )}
       {book && <Reader book={book} close={() => read(undefined)} />}
+    </div>
+  );
+}
+
+
+function PhotoGrid({ items, target, selection, click, toggle, more, next }: {
+  items: Item[];
+  target: number;
+  selection: string[];
+  click: (pictures: Picture[], index: number) => void;
+  toggle: (id: string) => void;
+  more: boolean;
+  next: () => void;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  const [width, resize] = useState(0);
+  const selected = useMemo(() => new Set(selection), [selection]);
+  const { days, pictures } = useMemo(() => {
+    const date = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "long", day: "numeric" });
+    const days = items.map((v) => v.takenAt ? date.format(new Date(v.takenAt)) : "未标记日期");
+    const pictures: Picture[] = items.map((v) => ({
+      id: v.fileId!, kind: v.kind === "video" ? "video" : "photo",
+      rev: v.rev, name: v.takenAt ? new Date(v.takenAt).toLocaleString() : "照片",
+      motionFileId: v.motionFileId,
+    }));
+    return { days, pictures };
+  }, [items]);
+  const rows = useMemo(() => photoRows(items, days, width, target), [items, days, width, target]);
+  const virtual = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => root.current?.parentElement ?? null,
+    estimateSize: (i) => rows[i].height,
+    overscan: 3,
+  });
+  useLayoutEffect(() => {
+    const el = root.current!;
+    const observer = new ResizeObserver(() => resize(el.clientWidth));
+    observer.observe(el);
+    resize(el.clientWidth);
+    return () => observer.disconnect();
+  }, []);
+  const previous = useRef(rows);
+  useLayoutEffect(() => {
+    const before = previous.current;
+    previous.current = rows;
+    const y = root.current!.parentElement!.scrollTop;
+    let offset = 0;
+    const anchor = before.find((r) => (offset += r.height) > y);
+    virtual.measure();
+    if (!anchor || !y) return;
+    let top = 0;
+    for (const row of rows) {
+      if (row.end > anchor.start) {
+        const scroll = top + Math.min(row.height - 1, y - offset + anchor.height);
+        if (Math.abs(scroll - y) > 1) virtual.scrollToOffset(scroll);
+        break;
+      }
+      top += row.height;
+    }
+  }, [virtual, rows]);
+  const visible = virtual.getVirtualItems();
+  const last = visible.at(-1)?.index ?? -1;
+  const requested = useRef(-1);
+  useEffect(() => {
+    if (more && last >= 0 && last >= rows.length - 2 && requested.current !== items.length) {
+      requested.current = items.length;
+      next();
+    }
+  }, [last, more, next, rows.length, items.length]);
+  return (
+    <div ref={root} className="collection photos"
+      style={{ display: "block", position: "relative", height: virtual.getTotalSize(), padding: 0 }}>
+      {visible.map((slot) => {
+        const r = rows[slot.index], h = r.height - r.header - 3;
+        return (
+          <div key={items[r.start].id}
+            style={{ position: "absolute", width: "100%", top: slot.start, height: r.height }}>
+            {!!r.header && <h2 className="photo-date" style={{ height: r.header }}>{days[r.start]}</h2>}
+            <div style={{ display: "flex", gap: 3, height: h }}>
+              {items.slice(r.start, r.end).map((v, n) => {
+                const i = r.start + n;
+                return (
+                  <button key={v.id} aria-label={pictures[i].name}
+                    style={{ width: photoRatio(v) * h, height: h }}
+                    aria-pressed={selected.has(v.id)}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      if (!selected.has(v.id)) toggle(v.id);
+                    }}
+                    onClick={() => click(pictures, i)}>
+                    <LibraryThumb file={pictures[i]} />
+                    <PhotoMark v={v} active={selected.has(v.id)} />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
