@@ -2,6 +2,10 @@
 
 阶段 3 使用单一 TypeScript、React、Tailwind CSS、Motion 前端，由 Tauri v2 承载。Windows、macOS、iOS（含 iPad 和 LiveContainer）、Android 共享组件、状态和数据请求。媒体识别、配对和时间分组均调用 Go。本文是实现与验收约定，2G 仅交付后端。
 
+## P0 实现记录
+
+[行布局](../frontend/src/photoRows.ts) 按可见宽度、日期和宽高比计算行高，间距 3 px。[相册页](../frontend/src/Center.tsx) 使用已有 TanStack Virtual，额外保留前后各 3 行。接近末尾自动请求下一页，失败保留已加载项并可重试。支持输入年月以及滑杆、双指调整目标高度。自动化覆盖布局与分页，实机捏合、文件请求取消、焦点恢复和性能指标待验证。下方仍为完整目标。
+
 ## 一个相册视图
 
 - 用 ResizeObserver 观察内容区，按实际宽度与照片宽高比凑行。最后一行左对齐，维持目标高度。未知比例先用方形占位，解码后保持可见照片的滚动锚点。按行虚拟化，预取前后各一屏，不能用固定两列或固定卡片宽度。

@@ -2,7 +2,7 @@
 
 2026-12-29 · [先读项目要求](../AGENTS.md) · [逐项对照 Glass](GLASS_COMPARISON.md) · [现有构建与进度](../PROGRESS.md)
 
-本表是根据当前差距建议的执行顺序。**下一项建议先做 P0-02 的第一步**，即让官方备份中的每个挂载都能说明为什么成功、被跳过或无法加载。能获得 iOS 设备时优先并行采集 P0-01 证据。已有客户端可继续使用，以下任务无需等待长期签名。
+P0 六项已推进到共享代码与自动化回归阶段。下方勾选表示该步有实现与对应证据，整项验收仍以最后一行的条件为准。先读 [验证记录](../PROGRESS.md) 和 [恢复手册](P0_RECOVERY.md)。下一步优先补 P0-03 旧书签与迁移故障恢复；设备可用时先验 P0-01。长期签名继续暂缓。
 
 | 阶段 | 交付目标 | 完成判据 |
 | --- | --- | --- |
@@ -19,56 +19,48 @@
 
 ### P0-01　移动端独立运行与启动恢复
 
-- [ ] **待实机，含故障修复**。入口为 `backend/internal/kernel/ios/`、`backend/mobile/cbridge/`、`frontend/src-tauri/src/host.rs`、`native/mobile.py`。沿用完整本机内核。
-- 步骤一　记录首次安装、第二次冷启动、进后台再恢复、进程被杀后的启动阶段。分开观察 API 已监听、内核已就绪、私有目录可列出。记录平台、系统版本、容器、峰值内存和脱敏失败阶段。
-- 步骤二　在隔离配置模拟数据目录换址、旧路径不可写、凭据存储不可用。失败后允许导出诊断和连接远端；不重复初始化、不覆盖原库。验证 Android 临时包与旧包同时存在且数据互不污染。
-- 验收　Android ARM64、iPhone/iPad 侧载和 LiveContainer 分列结果。无桌面、无 NAS 时能访问本机文件；恢复后能重开已保存挂载，登录失效有提示。无法取得设备的路径不标通过。
+- [x] [iOS 目录预检](../backend/internal/kernel/ios/guard.go) 识别 Tauri 正式和开发配置的 OpenList 数据目录，拒绝空库和异常链接。完整本机内核继续保留。
+- [x] [Runtime](../backend/internal/runtime/runtime.go) 记录 API、内核状态、挂起和恢复阶段及 Go 堆采样，最多保留 32 条。启动失败时可在登录页导出诊断或连接远端。接口自身尚未启动时仍需系统日志。
+- [ ] **待实机**。分别记录 Android ARM64、iPhone、iPad、LiveContainer 的首次启动、二次冷启动、切后台和杀进程恢复。核对私有根目录与挂载可读、凭据失效提示、系统峰值内存、容器换址与旧版数据隔离。独立运行时断开电脑与 NAS。
 
 <a name="p0-02"></a>
 
 ### P0-02　官方备份、后台与挂载修复
 
-- [ ] **部分实现**。入口为 [Restore.tsx](../frontend/src/Restore.tsx)、[DriverForm.tsx](../frontend/src/DriverForm.tsx)、[挂载路由](../backend/internal/transport/httpapi/mounts.go)、[OpenList 恢复适配](../backend/internal/openlist/restore.go)。已有明文、加密、重复项、重配用例，保留原入口。
-- 步骤一　用合成备份构造 WebDAV + Crypt、混合停用项、源盘缺失、多层依赖、冲突路径、未注册驱动和失效授权。让“跳过、已保存未加载、已加载、无法确认、已回退”分开显示，给出下一步。优先重试失败项，不重复创建已成功项。
-- 步骤二　补可编辑的非敏感字段和凭据保留规则。身份或服务地址改变时必须重新授权。更新失败要读回确认回退结果，不能只依赖旧配置写入请求已发出。
-- 验收　同一文件连导两次不重复；错误密码零写入；源盘未就绪时不误报 Crypt 可用；修改失败后原挂载可读或明确标记待修复。用 [linked.spec.ts](../frontend/tests/linked.spec.ts) 覆盖窄屏与桌面，再用授权测试站点验证重启后列目录。不要索取含真实凭据的原始备份。
+- [x] [导入页](../frontend/src/Restore.tsx) 识别缺失源盘、循环及多层依赖，区分重复、跳过、已加载、已保存未加载和待重试。Go 按最长匹配挂载检查源盘。重试只核对失败项。官方用户、元信息、全局设置和分享只做跳过提示。
+- [x] [配置更新](../backend/internal/openlist/restore.go) 单改缓存保留原凭据，改连接重填授权。更新失败后在独立时限内读回旧值与加载状态，区分回退成功和无法确认。参见 [故障样例](../backend/internal/openlist/recovery_test.go) 和 [真实内核联调](../frontend/tests/linked.spec.ts)。
+- [ ] **待真实授权验证**。WebDAV 与 Crypt 组合需核对错误密码零写入、连续导入不重复、失效授权修复、重启后仍能打开目录，覆盖手机窄屏与桌面。测试只能使用隔离数据。
 
 <a name="p0-03"></a>
 
 ### P0-03　配置备份、恢复与 Glass 数据迁移
 
-- [ ] **待开发**。先完成 P0-02 的状态和错误分类。入口为 `backend/internal/store/`、`backend/internal/runtime/`、`frontend/src/System.tsx`。按三个可分别交付的步骤实施。
-- 步骤一　定义带格式版本的 New 备份，区分站点、挂载、偏好和个人资料。默认排除会话与凭据，敏感配置另行选择并加密。恢复前列出新增、冲突、跳过和需要重新登录的项目，写前制作一致快照。
-- 步骤二　单独评估官方 JSON 的用户、元信息和设置映射。逐类预览并明确授权。保留本机管理员、回环监听、私有文件根和认证策略。不能安全映射的项明确跳过，不能直接覆盖 OpenList 数据库。
-- 步骤三　只读探测 Glass 的 `metadata.db`、`glass-engine.db` 与 WAL，先迁移站点映射和收藏，再迁移媒体范围、已看、进度、歌单和书签。按来源指纹、表、旧主键记录结果，不直接把旧文件 ID 当新 ID。来源不明的条目进入冲突报告。
-- 验收　空库、已有库、损坏备份、缺 WAL、重复执行、中途断电均有测试。比较迁移前后数量与抽样关联，验证失败可回退、旧库未被写入。迁移期间保留旧客户端。
+- [x] [New 资料备份](../frontend/src/Profile.tsx) 按当前站点加密导出，挂载凭据单独选择。恢复预览绑定目标站点与计划。已有数据优先，写入与最近一次撤销记录同事务，后续修改触发整笔撤销保护。挂载独立确认和恢复。
+- [x] [Glass 离线转换](../packaging/glass_profile.py) 只读处理两类库和 WAL 副本，输出来源指纹、旧键和逐条报告。支持收藏、可识别目录、时间进度、有明确字段的已看和路径歌单。参见 [数据映射与限制](P0_RECOVERY.md)。
+- [ ] **部分实现**。补 CFI 到章节的可逆映射、真实旧库字段变体、跨库重复范围核对和断电重启测试。当前需先登录目标站点。官方账户与全局认证设置维持跳过策略。验收时比较迁移前后数量和路径，保留旧客户端。
 
 <a name="p0-04"></a>
 
 ### P0-04　原生播放器进度、长视频与异常恢复
 
-- [ ] **部分实现**。入口为 `frontend/src/Video.tsx`、`backend/internal/transport/httpapi/{player,media_state,browse}.go`、`native/player/NativePlayer.java`、`backend/mobile/cbridge/player_ios.m`、`packaging/probe_stream.py`。
-- 步骤一　为每次播放分配会话身份。桌面使用受控 mpv IPC，Android 和 iOS 使用播放器事件。统一上报当前时间、时长、结束和失败。Go 按文件版本和会话归属写进度，旧播放器迟到事件不得覆盖新进度。关闭后释放资源，预览立即显示新进度。
-- 步骤二　检查 Range、连续拖动取消旧请求、弱网重试、切前后台、字幕音轨、横屏安全区、窗口置前和六小时限时地址的续期或明确结束。移动端先检测系统支持，再决定是否引入额外解码库。保留原片和内置预览回退。
-- 验收　用合成 MP4、MKV、多音轨、HEVC、超过 2 GiB 的原片和不支持 Range 的测试源；从 10 分钟跳到 40 分钟并关闭重开，建议续播偏差不超过 3 秒。验证播放结束、断网、退出登录和换片后旧串流不能继续取数。四端分别记录结果。
+- [x] [会话控制](../backend/internal/transport/httpapi/player.go) 和 [进度回写](../backend/internal/transport/httpapi/player_progress.go) 核对当前会话和文件版本。mpv 使用单向私有进度文件，Media3 和 AVPlayer 走原生事件。预览恢复时重读进度，六小时到期明确提示。桌面样片验证见 [播放器检查](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52514020656)。
+- [ ] **部分实现，待实机**。四端分别测从 10 分钟跳至 40 分钟、关闭重开偏差不超过 3 秒。覆盖 MKV、多音轨、字幕、HEVC、超过 2 GiB 原片、弱网及无 Range 源、横屏与前后台。确认换片、退出登录、到期后旧地址被拒绝，失败可回内置预览。
 
 <a name="p0-05"></a>
 
 ### P0-05　同步、断点传输与跨设备一致性
 
-- [ ] **部分实现**。入口为 `backend/internal/{sync,transfer,jobs,store}/`、`backend/internal/transport/httpapi/sync.go` 和 `frontend/src/Sync.tsx`。
-- 步骤一　对照真实能力修正删除选项。检查两侧同时修改、空目录、挂载掉线、远端少一页、批量删除及目标根变更。快照不完整时不传播删除。传输恢复重新核对版本、长度、Range 和可用校验值。
-- 步骤二　建立两个独立配置连接同一测试站点，分别验证收藏、进度、歌单、书签、已看、标签、偏好从产生增量到另一台设备实际可见。检查不同文件 ID 的映射、重复序号、缺序号、离线冲突和删除。未贯通的范围先标明限制。
-- 验收　中断重启后无重复提交或损坏文件；预演无写入；未上传修改不被清理；重复回放结果一致，旧 Glass 日志不被改写；账号与站点之间无串数据。用 `backend/internal/runtime/sync_test.go`、`backend/internal/runtime/work_test.go` 扩展失败用例。
+- [x] [同步计划](../backend/internal/sync/run.go) 在空侧或批量移除时先生成待确认冲突。使用目标端私有 .drive-trash，检查大小写和 Unicode 规范化碰撞。目录重页、缺页与超时返回错误。已确认的上传前缀不能补零重建。下载中断仅在强 ETag 和 206 区间、总长均吻合时续读，单次任务内最多两次。
+- [x] [存储映射](../backend/internal/store/portable.go) 按站点路径重建文件引用。两套配置经 HTTP 测试收藏、偏好、进度和媒体标签。不同文件 ID 的歌单、已看、书签另有存储层测试，覆盖重复序号、缺口、删除和不回传。
+- [ ] **部分实现**。跨进程下载续传、掉电后校验已确认分片、同一账号两台真实设备的全部范围离线冲突与恢复仍需验证。未匹配路径会阻止推进游标。媒体标签不含相册资产的独立标注。
 
 <a name="p0-06"></a>
 
 ### P0-06　大目录、时光相册与折叠屏回归
 
-- [ ] **部分实现，待实机**。入口为 `frontend/src/{FileBrowser,Center,LibraryTools,Media}.tsx`、`backend/internal/transport/httpapi/photo_scan.go` 和 `backend/internal/media/photos/`。细则见 [相册约定](PHOTO_UX.md)。
-- 步骤一　在现有 254 项用例上增加跨 100 项分页、超过 30 页、万项混排、扫描超时、重复目录、跨页 HEIC + MOV 和同名歧义样本。保留上次完整快照，报告失败目录并可重试。
-- 步骤二　把按比例换行补成按行虚拟化，取消离屏请求，加入年月快速定位。验证预览返回、键鼠、滑动与捏合、iPad 搜索点击、折叠屏内外屏切换、Android 横屏与 Windows 图片适配。
-- 验收　与样本清单核对总量、顺序和实况配对；翻页不插队、不重复；断网不使相册退化为最后一页；返回原照片且不丢选中项。记录首屏耗时、峰值内存、滚动掉帧和缓存占用。移动相册全程不写远端。
+- [x] [相册布局](../frontend/src/Center.tsx) 按日期与比例分行，按可见行渲染，接近末尾预取、追加去重、保留已加载页。可输入年月和双指调整缩略图。覆盖 101 页 10,001 项布局、跨页 HEIC + MOV、同名歧义和浏览器滚动回顶。
+- [x] [扫描](../backend/internal/transport/httpapi/photo_scan.go) 避免重复遍历并标记失败目录，目录访问失败时保留上次相册结果。见 [超时与重试测试](../backend/internal/runtime/media_photos_test.go)。
+- [ ] **待实机**。按 [相册约定](PHOTO_UX.md) 测量万项混排的首屏、内存峰值、掉帧和缓存。验证离屏取消、返回焦点和多选、iPad 搜索、折叠屏内外屏、Android 横屏、Windows 图片适配和实况样片。移动相册保持只查看。
 
 ## P1　补齐常用功能
 
@@ -102,11 +94,11 @@
 ## 可直接交给下一位 AI 的任务单
 
 ```text
-仓库为 fufh28ncf29/openlist_drive_new。本轮仅做 P0-02 步骤一。
+仓库为 fufh28ncf29/openlist_drive_new。本轮继续 P0-03 的旧书签兼容和恢复可靠性。
 先读取 AGENTS.md、PROGRESS.md、docs/GLASS_COMPARISON.md 和 docs/ROADMAP.md。
 核对最新 main 与本地未提交修改，确认已有测试和当前缺口。
-用合成的官方 JSON 复现源盘失败、Crypt 依赖缺失、重复项和授权失效。
-在共享 React 前端及 Go 后端完善逐项状态、重试与脱敏原因。保留既有成功路径。
+先读 docs/P0_RECOVERY.md。用合成 Glass 库覆盖 WAL、书签、重复键与中断恢复。
+扩展离线转换器与 Go 的资料映射，未确认的章节或文件关联只进报告，不能猜测写入。
 补 Go 和 Playwright 回归，按四端说明影响、证据与未验项，更新任务状态。
 本轮只交付该任务的代码、测试与文档。未经另行明确要求不打包、不发 Release。
 ```

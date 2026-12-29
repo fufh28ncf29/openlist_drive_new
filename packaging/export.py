@@ -140,7 +140,11 @@ def checksums():
     if len(artifacts)!=1:
         raise ValueError("expected exactly one device artifact")
     with artifacts[0].open("rb") as source:
-        digest=hashlib.file_digest(source,"sha256").hexdigest()
+        # Keep the validation suite usable with the Python supplied by macOS.
+        checksum = hashlib.sha256()
+        for block in iter(lambda: source.read(1024 * 1024), b""):
+            checksum.update(block)
+        digest = checksum.hexdigest()
     (OUT/"SHA256SUMS.txt").write_text(f"{digest}  {artifacts[0].name}\n",encoding="utf-8")
     (OUT/"SOURCE.txt").write_text(os.environ["GITHUB_SHA"]+"\n",encoding="utf-8")
 
