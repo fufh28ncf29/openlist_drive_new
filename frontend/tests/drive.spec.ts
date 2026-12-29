@@ -871,7 +871,11 @@ test("140 MiB PDF uses bounded ranges and keeps a single document across page tu
   await entry(p, "电脑备份").click();
   await entry(p, "大图册.pdf").click();
   const canvas = p.locator(".pdf canvas");
-  await expect(canvas).toBeVisible({ timeout: 15000 });
+  try {
+    await expect(canvas).toBeVisible({ timeout: 15000 });
+  } finally {
+    console.log("PDF preview requests", ranges.length, ranges.slice(0, 8), ranges.slice(-2));
+  }
   await expect(canvas).toHaveAttribute("width", "720");
   await button(p, "下一页").click();
   await expect(canvas).toHaveAttribute("width", "960");

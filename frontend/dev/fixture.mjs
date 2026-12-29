@@ -17,13 +17,20 @@ function sparsePDF() {
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 240 320] /Resources << >> >>",
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 320 240] /Resources << >> >>",
   ];
-  let table = "xref\n0 5\n0000000000 65535 f \n";
+  let table = "xref\n0 6\n0000000000 65535 f \n";
   for (let i = 0; i < objects.length; i++) {
     table += String(head.length).padStart(10, "0") + " 00000 n \n";
     head += (i + 1) + " 0 obj\n" + objects[i] + "\nendobj\n";
   }
-  const at = 140 * 1024 * 1024;
-  const tail = table + "trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n" + at + "\n%%EOF\n";
+  // An unused binary stream can be skipped via the xref. Whitespace between
+  // objects would force the PDF lexer to scan every byte for its next token.
+  const payload = 140 * 1024 * 1024;
+  table += String(head.length).padStart(10, "0") + " 00000 n \n";
+  head += "5 0 obj\n<< /Length " + payload + " >>\nstream\n";
+  const at = head.length + payload;
+  const suffix = "\nendstream\nendobj\n";
+  const tail = suffix + table + "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n" +
+    (at + suffix.length) + "\n%%EOF\n";
   return {
     length: at + tail.length,
     subarray(begin, end) {
