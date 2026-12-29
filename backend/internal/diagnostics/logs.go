@@ -42,6 +42,17 @@ type Snapshot struct {
 
 func Read(ctx context.Context, db *store.Store, since *time.Time, job, level string) (Snapshot, error) {
 	out := Snapshot{[]Log{}, []Audit{}}
+	if job == "" && (level == "" || level == "info") {
+		rows, err := store.All[Log](ctx, db, "runtime-log")
+		if err != nil {
+			return out, err
+		}
+		for _, row := range rows {
+			if since == nil || !row.At.Before(*since) {
+				out.Logs = append(out.Logs, row)
+			}
+		}
+	}
 	direct, err := store.All[Audit](ctx, db, "audit")
 	if err != nil {
 		return out, err

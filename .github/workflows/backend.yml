@@ -31,7 +31,7 @@ jobs:
       - name: Check formatting
         run: |
           gofmt -l . | tee "$RUNNER_TEMP/unformatted"
-          test ! -s "$RUNNER_TEMP/unformatted"
+          if test -s "$RUNNER_TEMP/unformatted"; then gofmt -d .; exit 1; fi
       - name: Unit and race tests
         if: hashFiles('backend/**/*.go') != ''
         run: |

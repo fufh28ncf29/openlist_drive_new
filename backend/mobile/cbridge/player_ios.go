@@ -22,3 +22,8 @@ func init() {
 		return C.drivePresent(str, C.longlong(ms)) != 0
 	}
 }
+
+//export DrivePlayerProgress
+func DrivePlayerProgress(url *C.char, ms, duration C.longlong, end C.int) {
+	httpapi.NativeProgress(C.GoString(url), int64(ms), int64(duration), int(end))
+}

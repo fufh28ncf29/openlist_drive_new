@@ -45,7 +45,7 @@ export type Job = {
 };
 export type Status = {
   ready: boolean;
-  kernel: { state: string };
+  kernel: { state: string; stage?: string };
   capabilities: Record<string, boolean>;
 };
 export const cache = new QueryClient({

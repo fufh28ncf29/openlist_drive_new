@@ -46,6 +46,12 @@ static inline int playVideo(playback *p, const char *url, jlong ms) {
  if (attached) (*p->vm)->DetachCurrentThread(p->vm);
  return result;
 }
+static inline const char *playURL(JNIEnv *env, jstring url) {
+ return (*env)->GetStringUTFChars(env,url,NULL);
+}
+static inline void freePlayURL(JNIEnv *env, jstring url, const char *s) {
+ (*env)->ReleaseStringUTFChars(env,url,s);
+}
 */
 import "C"
 
@@ -71,4 +77,13 @@ func Java_drive_host_NativePlayer_bind(env *C.JNIEnv, class C.jclass) {
 			return C.playVideo(p, str, C.jlong(ms)) != 0
 		}
 	})
+}
+
+//export Java_drive_host_NativePlayer_progress
+func Java_drive_host_NativePlayer_progress(env *C.JNIEnv, class C.jclass, url C.jstring, ms, duration C.jlong, end C.jint) {
+	p := C.playURL(env, url)
+	if p != nil {
+		httpapi.NativeProgress(C.GoString(p), int64(ms), int64(duration), int(end))
+		C.freePlayURL(env, url, p)
+	}
 }

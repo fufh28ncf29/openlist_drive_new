@@ -520,7 +520,7 @@ function App() {
   const kernel = useQuery({
     queryKey: ["startup-kernel"],
     enabled: !!boot.data?.capabilities.localKernel,
-    queryFn: () => get<{ state: string }>("/kernel"),
+    queryFn: () => get<{ state: string; stage?: string }>("/kernel"),
     refetchInterval: (q) => (q.state.data?.state === "starting" ? 600 : false),
   });
   const [skipLocal, skip] = useState(false);
@@ -552,6 +552,7 @@ function App() {
       <div className="empty" role="status">
         <Spinner />
         <h2>正在启动本机 OpenList</h2>
+        <small>本地接口已连接 · {kernel.data?.stage || "正在检查配置"}</small>
         <Action icon={Cloud} onClick={() => skip(true)}>
           先连接远程站点
         </Action>
@@ -573,7 +574,9 @@ function App() {
       <>
         {(kernel.data?.state === "failed" || kernel.error) && (
           <p role="alert" className="toast">
-            本机内核启动失败，请重启应用或连接远程站点
+            {kernel.data?.stage === "profile_preflight"
+              ? "本机目录或数据库检查失败，已保留原配置。请检查容器数据目录和写权限。"
+              : "本机内核启动失败，请重启应用或连接远程站点"}
           </p>
         )}
         <Login sites={sites.data} select={switchSite} />

@@ -11,12 +11,15 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/diagnostics"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/kernel"
+	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/kernel/ios"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/store"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/transport/events"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/transport/httpapi"
@@ -88,6 +91,7 @@ func load(dir string) (config, error) {
 }
 
 type Runtime struct {
+	phase       atomic.Uint32
 	Info        Bootstrap
 	lock        *os.File
 	db          *store.Store
@@ -166,6 +170,7 @@ func StartWith(dir string, e kernel.Engine) (*Runtime, error) {
 	ok = true
 	go func() {
 		defer close(r.booted)
+		r.note("api_listening")
 		report := func(h kernel.Health) {
 			if ctx.Err() != nil {
 				return
@@ -179,10 +184,15 @@ func StartWith(dir string, e kernel.Engine) (*Runtime, error) {
 				}
 			}
 			r.health.Store(h)
+			r.note(h.State + "/" + h.Stage)
 			_ = r.bus.Publish("kernel.changed", "", h)
 		}
 		if err := e.Start(ctx, coreDir, report); err != nil {
-			report(kernel.Health{State: "failed", Stage: "initialization_failed"})
+			stage := "initialization_failed"
+			if errors.Is(err, ios.ErrPrepare) {
+				stage = "profile_preflight"
+			}
+			report(kernel.Health{State: "failed", Stage: stage})
 		}
 	}()
 	go func() {
@@ -194,8 +204,31 @@ func StartWith(dir string, e kernel.Engine) (*Runtime, error) {
 }
 
 func (r *Runtime) Health() kernel.Health { return r.health.Load().(kernel.Health) }
-func (r *Runtime) Suspend()              { r.suspended.Store(true) }
-func (r *Runtime) Resume()               { r.suspended.Store(false) }
+
+func (r *Runtime) note(stage string) {
+	if r.db == nil {
+		return
+	}
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+	defer cancel()
+	entry := diagnostics.Log{At: time.Now().UTC(), Level: "info", Module: "runtime", Message: fmt.Sprintf("%s %s heap=%dKiB", runtime.GOOS, stage, m.Alloc/1024)}
+	id := fmt.Sprint(r.phase.Add(1) % 32)
+	_ = r.db.Batch(ctx, store.Change{Bucket: "runtime-log", ID: id, Value: entry})
+}
+
+func (r *Runtime) Suspend() {
+	if !r.suspended.Swap(true) {
+		r.note("suspend")
+	}
+}
+
+func (r *Runtime) Resume() {
+	if r.suspended.Swap(false) {
+		r.note("resume")
+	}
+}
 
 func (r *Runtime) Stop() error {
 	r.once.Do(func() {

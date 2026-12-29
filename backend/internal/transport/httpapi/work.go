@@ -70,6 +70,7 @@ func (s *server) startWorkers() error {
 	return err
 }
 func (s *server) Close() {
+	s.player.replace(nil)
 	s.work.watchCancel()
 	<-s.work.watchDone
 	s.vault.stop()

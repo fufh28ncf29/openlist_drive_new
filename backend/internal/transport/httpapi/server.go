@@ -98,7 +98,7 @@ func (w response) fail(status int, code string) {
 }
 
 var routes = map[string]string{
-	"/v1/player": "POST, DELETE", "/v1/status": "GET", "/v1/roots": "GET", "/v1/kernel": "GET",
+	"/v1/player": "GET, POST, DELETE", "/v1/status": "GET", "/v1/roots": "GET", "/v1/kernel": "GET",
 	"/v1/settings": "GET, PATCH", "/v1/events/tickets": "POST", "/v1/events": "GET",
 }
 

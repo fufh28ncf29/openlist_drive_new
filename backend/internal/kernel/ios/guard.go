@@ -14,6 +14,22 @@ import (
 	"sync"
 )
 
+var ErrPrepare = errors.New("profile_preflight")
+
+func generated(old, dir, tail string) bool {
+	const base = "/Library/Application Support/"
+	if strings.HasSuffix(old, base+"OpenList/"+tail) {
+		return true
+	}
+	for _, profile := range []string{"profile", "profile-dev"} {
+		suffix := base + "app.openlist.drive.unified/" + profile + "/OpenList"
+		if strings.HasSuffix(old, suffix+"/"+tail) && strings.HasSuffix(dir, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
 // Repair only generated paths from a previous iOS sandbox. Never substitute a
 // missing database with an empty one or change a custom storage location.
 func drivePrepare(dir string) error {
@@ -55,11 +71,11 @@ func drivePrepare(dir string) error {
 		var old string
 		dst := filepath.Join(dir, key.tail)
 		if json.Unmarshal(target[key.name], &old) != nil || !path.IsAbs(old) ||
-			!strings.HasSuffix(old, "/Library/Application Support/OpenList/"+key.tail) || old == dst {
+			!generated(old, dir, key.tail) || old == dst {
 			continue
 		}
 		if key.group == "database" {
-			if info, err := os.Stat(dst); err != nil || !info.Mode().IsRegular() {
+			if info, err := os.Lstat(dst); err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
 				return errors.New("检测到容器路径改变，当前目录没有原 data.db，已保留原配置")
 			}
 		}
@@ -104,7 +120,7 @@ func Guard(dir string, install func(func(int)) func(bool), initCore func() error
 		return errors.New("restart_required")
 	}
 	if err = drivePrepare(dir); err != nil {
-		return err
+		return errors.Join(ErrPrepare, err)
 	}
 	boot.attempted = true
 	if runtime.GOOS == "ios" {

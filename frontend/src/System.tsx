@@ -261,10 +261,11 @@ export function System({ site }: { site: string }) {
                 <strong>内嵌 OpenList</strong>
                 <small>
                   {v.capabilities.localKernel
-                    ? v.kernel.state
+                    ? [v.kernel.state, v.kernel.stage].filter(Boolean).join(" · ")
                     : "未链接 · 远端站点模式"}
                 </small>
               </div>
+              {!v.capabilities.persistentCredentials && <p role="status">安全存储不可用，远程站点会话仅本次有效。</p>}
               {v.tools?.map((t) => (
                 <div className="work-row" key={t.name}>
                   <strong>{t.name}</strong>

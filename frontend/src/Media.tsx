@@ -322,6 +322,7 @@ function Slide({ file, next }: { file: Picture; next: (n: number) => void }) {
   if (kind === "video" || live)
     return (
       <Video
+        key={live ? file.motionFileId! : id}
         id={live ? file.motionFileId! : id}
         size={file.size}
         live={live}

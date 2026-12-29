@@ -1,6 +1,7 @@
 """Check the player's actual stdin handoff and loopback streaming, offline."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import os
 import platform
 import re
 import subprocess
@@ -49,14 +50,19 @@ with tempfile.TemporaryDirectory() as tmp:
         try:
             playlist = f"#EXTM3U\nhttp://127.0.0.1:{server.server_port}/stream/test/video.mkv\n"
             log = Path(tmp)/"player.log"
+            monitor = Path(__file__).resolve().parents[1]/"backend/internal/transport/httpapi/position.lua"
+            state = Path(tmp)/"progress"
             args = [mpv, "--no-config", "--no-terminal", "--no-ytdl", "--no-resume-playback",
                     "--player-operation-mode=cplayer", "--idle=no", "--keep-open=no",
                     "--force-window=no", "--vo=null", "--ao=null", "--hwdec=auto-safe",
                     "--cache=yes", "--demuxer-max-bytes=96MiB", "--demuxer-max-back-bytes=24MiB",
                     "--network-timeout=20", "--title=OpenList Drive", "--start=1.234",
-                    "--frames=2", "--log-file="+str(log), "--playlist=-"]
+                    "--script="+str(monitor), "--log-file="+str(log), "--playlist=-"]
             try:
-                subprocess.run(args, input=playlist.encode(), timeout=35, check=True)
+                subprocess.run(args, input=playlist.encode(), env=dict(os.environ, DRIVE_PLAYBACK_STATE=str(state)), timeout=35, check=True)
+                rows = [list(map(int, line.split())) for line in state.read_text().splitlines()]
+                if not any(p >= 1200 and length > 0 for p,length,end in rows) or rows[-1][2] != 2:
+                    raise RuntimeError("invalid mpv progress or EOF: " + str(rows))
                 if not served.is_set():
                     raise RuntimeError("mpv did not request video data")
             except Exception:

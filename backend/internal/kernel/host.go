@@ -18,10 +18,15 @@ type Host interface {
 type Embedded struct{ Host }
 
 func (e Embedded) Start(ctx context.Context, dir string, report func(Health)) error {
+	report(Health{State: "starting", Stage: "configure"})
 	if err := e.Configure(dir); err != nil {
 		return err
 	}
-	initCore := func() error { return e.Init(ctx, report) }
+	report(Health{State: "starting", Stage: "profile_preflight"})
+	initCore := func() error {
+		report(Health{State: "starting", Stage: "kernel_init"})
+		return e.Init(ctx, report)
+	}
 	return ios.Guard(dir, e.InstallExitGuard, initCore)
 }
 

@@ -117,5 +117,6 @@ jobs:
           nm -D gen/android/app/src/main/jniLibs/arm64-v8a/libdrive.so > "$RUNNER_TEMP/symbols"
           grep ' T Java_drive_host_AndroidVault_bind$' "$RUNNER_TEMP/symbols"
           grep ' T Java_drive_host_NativePlayer_bind$' "$RUNNER_TEMP/symbols"
+          grep ' T Java_drive_host_NativePlayer_progress$' "$RUNNER_TEMP/symbols"
           jar="$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)"
           javac -classpath "$jar" -d "$RUNNER_TEMP/vault" gen/android/app/src/main/java/drive/host/AndroidVault.java

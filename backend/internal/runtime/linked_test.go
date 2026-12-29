@@ -113,7 +113,10 @@ func TestLinkedCore(t *testing.T) {
 		}
 		return data
 	}
-	change("POST", "/player", `{"fileId":"`+page.Data.Items[0].ID+`","positionMs":1234}`, "", 200)
+	var ticket struct{ Data struct{ ID string } }
+	if err := json.Unmarshal(change("POST", "/player", `{"fileId":"`+page.Data.Items[0].ID+`","positionMs":1234}`, "", 200), &ticket); err != nil || ticket.Data.ID == "" {
+		t.Fatal("missing player session")
+	}
 	link := <-playback
 	if !strings.HasPrefix(link, strings.TrimSuffix(r.Info.BaseURL, "/v1")+"/stream/") || strings.Contains(link, r.Info.Token) {
 		t.Fatal("invalid player link")
@@ -133,7 +136,17 @@ func TestLinkedCore(t *testing.T) {
 		}
 	}
 	checkStream(206)
-	change("DELETE", "/player", "", "", 200)
+	change("DELETE", "/player", "", "stale", 412)
+	httpapi.NativeProgress(link, 42000, 90000, 0)
+	prog := "/media/" + page.Data.Items[0].ID + "/progress"
+	for i := 0; i < 100 && !strings.Contains(string(read(prog, "", 200)), `"positionMs":42000`); i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	change("DELETE", "/player", "", ticket.Data.ID, 200)
+	httpapi.NativeProgress(link, 50000, 90000, 1)
+	if !strings.Contains(string(read(prog, "", 200)), `"positionMs":42000`) {
+		t.Fatal("missing or stale native position")
+	}
 	checkStream(403)
 	var mounted struct {
 		Data struct {

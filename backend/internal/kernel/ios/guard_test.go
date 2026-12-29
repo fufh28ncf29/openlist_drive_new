@@ -21,7 +21,7 @@ func TestContainerRelocation(t *testing.T) {
 	if !bytes.Equal(got, raw) {
 		t.Fatal("overwrote original")
 	}
-	if err := os.WriteFile(filepath.Join(dir, "data.db"), nil, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "data.db"), []byte("existing"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := drivePrepare(dir); err != nil {
@@ -43,5 +43,29 @@ func TestSynchronousFatal(t *testing.T) {
 	}, func() error { exit(1); return nil })
 	if err == nil || !restored {
 		t.Fatal("exit was not guarded")
+	}
+}
+
+func TestProfileRelocation(t *testing.T) {
+	const suffix = "/Library/Application Support/app.openlist.drive.unified/profile/OpenList"
+	dir := t.TempDir() + suffix
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "config.json")
+	raw := []byte(`{"database":{"db_file":"/old` + suffix + `/data.db"},"log":{"name":"/custom/log/log.log"}}`)
+	if err := os.WriteFile(file, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	db := filepath.Join(dir, "data.db")
+	if os.WriteFile(db, nil, 0600) != nil || drivePrepare(dir) == nil {
+		t.Fatal("accepted empty relocated database")
+	}
+	if os.WriteFile(db, []byte("existing"), 0600) != nil || drivePrepare(dir) != nil || drivePrepare(dir) != nil {
+		t.Fatal("profile relocation failed")
+	}
+	now, _ := os.ReadFile(file)
+	if bytes.Contains(now, []byte("/old/")) || !bytes.Contains(now, []byte("/custom/log/log.log")) {
+		t.Fatal("unexpected profile rewrite")
 	}
 }

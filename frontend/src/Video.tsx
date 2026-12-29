@@ -37,7 +37,9 @@ export function Video({
     [confirm, ask] = useState(false);
   const [job, setJob] = useState<Job>();
   const [busy, lock] = useState(false);
-  const [external, markExternal] = useState(false);
+  const [external, markExternal] = useState("");
+  const native = useRef("");
+  const mounted = useRef(true);
   const [rate, speed] = useState(1);
   const [retry, reload] = useState(0);
   const status = useQuery({
@@ -50,28 +52,73 @@ export function Video({
   const src = mediaURL(artifact ? "compat-" + artifact : id);
 
   async function nativePlay() {
-    if (busy) return;
+    if (busy || native.current) return;
     const v = node.current;
     v?.pause();
+    native.current = "launching";
     lock(true);
     try {
       const seconds = v && !v.error && v.currentTime > 0 ? v.currentTime : position.current;
-      await write("/player", {fileId: id, positionMs: Math.round(seconds * 1000)});
-      markExternal(true);
+      await pending.current;
+      if (!mounted.current) return;
+      const launch = await write<{id: string}>("/player", {fileId: id, positionMs: Math.round(seconds * 1000)});
+      if (!mounted.current) {
+        await write("/player", undefined, "DELETE", launch.id);
+        return;
+      }
+      native.current = launch.id;
+      markExternal(launch.id);
       tell("原生播放器已启动");
     } catch {
+      native.current = "";
       tell("原生播放器启动失败，可重试或使用内置预览");
     } finally {
       lock(false);
     }
   }
   useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      const session = native.current;
+      if (session && session !== "launching")
+        void write("/player", undefined, "DELETE", session).catch(() => {});
+    };
+  }, [id]);
+  useEffect(() => {
     if (!external) return;
-    return () => { void write("/player", undefined, "DELETE").catch(() => {}); };
-  }, [external, id]);
+    const ac = new AbortController();
+    let timer = 0;
+    async function poll() {
+      try {
+        const state = await get<{id?: string; active: boolean; issue?: string}>("/player", ac.signal);
+        if (state.id !== external || !state.active) {
+          const saved = await get<Position>(path, ac.signal);
+          if (ac.signal.aborted || native.current !== external) return;
+          revision.current = saved.rev;
+          last.current = "";
+          position.current = saved.completed ? 0 : (saved.positionMs || 0) / 1000;
+          resume.current = false;
+          native.current = "";
+          markExternal("");
+          reload(n => n + 1);
+          tell(state.issue === "expired" ? "串流已到期，请从当前位置重新播放" :
+            state.issue ? "播放或进度保存异常，请检查后重试" : "已返回内置预览");
+          return;
+        }
+      } catch {
+        if (ac.signal.aborted) return;
+        tell("正在重新连接播放器");
+      }
+      if (!ac.signal.aborted) timer = window.setTimeout(poll, 1200);
+    }
+    void poll();
+    return () => { ac.abort(); clearTimeout(timer); };
+  }, [external, path]);
   function save(v: HTMLVideoElement, finished = false) {
     if (
       live ||
+      native.current ||
       !revision.current ||
       !Number.isFinite(v.duration) ||
       v.duration <= 0 ||
@@ -130,9 +177,9 @@ export function Video({
       clearInterval(timer);
       clearTimeout(watch.current);
       document.removeEventListener("visibilitychange", hide);
-      save(v);
+      if (!external) save(v);
     };
-  }, [ready, src, retry]);
+  }, [ready, src, retry, external]);
   useEffect(() => {
     if (!job) return;
     const ac = new AbortController();
@@ -238,7 +285,7 @@ export function Video({
         <video
           ref={node}
           key={src + retry}
-          controls
+          controls={!external}
           playsInline
           src={src}
           onLoadedMetadata={({ currentTarget: v }) => {
@@ -247,7 +294,8 @@ export function Video({
               v.currentTime = position.current;
             if (resume.current) void v.play().catch(() => {});
           }}
-          onPlay={() => {
+          onPlay={({currentTarget: v}) => {
+            if (native.current) { v.pause(); return; }
             resume.current = true;
           }}
           onPause={({ currentTarget: v }) => {
@@ -357,7 +405,7 @@ export function Video({
               }}
             />
           ) : (
-            supported && (
+            supported && !external && (
               <button disabled={busy} onClick={() => ask(true)}>
                 <Film size={16} /> 兼容播放
               </button>
@@ -365,7 +413,7 @@ export function Video({
           )}
           {status.data?.capabilities.nativePlayer && (
             external ? <button onClick={() => {
-              markExternal(false); tell("");
+              void write("/player", undefined, "DELETE", external).catch(() => tell("请重试结束串流"));
             }}>结束串流</button> : <button disabled={busy} onClick={nativePlay}>原生播放</button>
           )}
           <IconButton label="全屏播放" icon={Maximize} onClick={fullscreen} />

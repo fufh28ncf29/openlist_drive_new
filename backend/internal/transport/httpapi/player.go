@@ -23,6 +23,9 @@ var NativeLaunch func(string, int64) bool
 
 type playTicket struct {
 	path, file, rev string
+	id              string
+	issue           string
+	updates         chan sample
 	session         *session
 	ctx             context.Context
 	cancel          context.CancelFunc
@@ -53,9 +56,30 @@ func mpvPath() string {
 }
 
 func (s *server) play(w response, r *http.Request) {
-	if r.Method == "DELETE" {
-		s.player.replace(nil)
-		w.send(200, "data", true)
+	if r.Method != "POST" {
+		s.player.Lock()
+		defer s.player.Unlock()
+		t := s.player.current
+		if r.Method == "DELETE" {
+			if t != nil && r.Header.Get("If-Match") == strconv.Quote(t.id) {
+				t.cancel()
+			} else if t != nil {
+				w.fail(412, "revision_mismatch")
+				return
+			}
+			w.send(200, "data", true)
+			return
+		}
+		state := map[string]any{"active": false}
+		if t != nil {
+			state["id"] = t.id
+			state["active"] = t.ctx.Err() == nil
+			state["issue"] = t.issue
+			if t.ctx.Err() == context.DeadlineExceeded {
+				state["issue"] = "expired"
+			}
+		}
+		w.send(200, "data", state)
 		return
 	}
 	var in struct {
@@ -81,11 +105,14 @@ func (s *server) play(w response, r *http.Request) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(a.ctx, 6*time.Hour)
-	t := &playTicket{"/stream/" + events.ID() + "/video" + strings.ToLower(path.Ext(f.Name)), in.ID, f.Rev, a, ctx, cancel}
+	t := &playTicket{path: "/stream/" + events.ID() + "/video" + strings.ToLower(path.Ext(f.Name)), file: in.ID, rev: f.Rev, id: events.ID(), session: a, ctx: ctx, cancel: cancel, updates: make(chan sample, 8)}
 	s.player.replace(t)
 	address := "http://" + s.Host + t.path
 	started := false
 	if NativeLaunch != nil {
+		mobilePlayers.Store(address, t)
+		context.AfterFunc(ctx, func() { mobilePlayers.Delete(address) })
+		go s.consume(t)
 		started = NativeLaunch(address, in.Ms)
 	} else if exe := mpvPath(); exe != "" {
 		cmd := exec.CommandContext(ctx, exe, "--no-config", "--no-terminal", "--no-ytdl", "--no-resume-playback",
@@ -93,20 +120,14 @@ func (s *server) play(w response, r *http.Request) {
 			"--demuxer-max-back-bytes=24MiB", "--network-timeout=20", "--title=OpenList Drive",
 			"--start="+strconv.FormatFloat(float64(in.Ms)/1000, 'f', 3, 64), "--playlist=-")
 		cmd.Stdin = strings.NewReader("#EXTM3U\n" + address + "\n")
-		if cmd.Start() == nil {
-			started = true
-			go func() {
-				_ = cmd.Wait()
-				cancel()
-			}()
-		}
+		started = s.startMPV(t, cmd)
 	}
 	if !started {
 		cancel()
 		w.fail(422, "capability_unavailable")
 		return
 	}
-	w.send(200, "data", true)
+	w.send(200, "data", map[string]string{"id": t.id})
 }
 
 // A single short-lived, file-specific loopback capability. No redirects,

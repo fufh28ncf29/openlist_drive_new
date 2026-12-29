@@ -1,7 +1,7 @@
 name: Verify packaged media tools
 on:
   push:
-    paths: ['packaging/media_bundle.py','packaging/probe_stream.py','packaging/media-lock.json','.github/workflows/media-pack.yml']
+    paths: ['backend/internal/transport/httpapi/position.lua','packaging/media_bundle.py','packaging/probe_stream.py','packaging/media-lock.json','.github/workflows/media-pack.yml']
   workflow_dispatch:
 permissions:
   contents: read
