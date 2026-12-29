@@ -20,7 +20,7 @@
 - [后端](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52517699557) · `b2217e7`。Go 格式、单元与竞态、静态检查和入口验证均通过。覆盖回退结果不可信、目录第 32 页超时或重页、扫描失败后重试、两套配置互传和撤销冲突。
 - [真实内核与浏览器](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52517699565) · `b2217e7`。TestLinkedCore、TypeScript、3 项联调、17 项浏览器回归通过。加密挂载导出后移除再导入，预览检查不返回 addition。测试使用合成备份和隔离站点。
 - [媒体集成](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52517699832) · `b2217e7`。[桌面播放工具](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52514020656) · `7d32cab`，覆盖 Windows 与 macOS 样片。[平台适配](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52515517100) · `29f0b23`。
-- [原生宿主](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52514020708) · `7d32cab`。Windows、macOS、Android 通过，iOS 检查运行中。该任务验证对应提交的桥接与宿主，不覆盖最新代码的四端安装。Android 原生检查覆盖 JNI 符号，Media3 Java 的完整应用编译需单独验证。
+- [原生宿主](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52514020708) · `7d32cab`。Windows、macOS、Android 和 iOS 四项原生宿主检查全部通过。该任务验证对应提交的桥接与宿主，不覆盖最新代码的四端安装。Android 原生检查覆盖 JNI 符号，Media3 Java 的完整应用编译需单独验证。
 - 本地 Python 3.9.6 运行 `python3 -m unittest discover -s packaging`，7 项通过。含新旧数据库快照与 WAL 样例，以及按块计算 SHA-256 的兼容修正。没有改动签名策略。
 
 ### 可复现检查
