@@ -25,6 +25,7 @@ type playTicket struct {
 	path, file, rev string
 	id              string
 	issue           string
+	lastPush        time.Time
 	updates         chan sample
 	session         *session
 	ctx             context.Context

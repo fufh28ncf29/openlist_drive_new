@@ -67,6 +67,7 @@ func Execute(ctx context.Context, db *store.Store, bus *events.Bus, env transfer
 		ordered = append(ordered, k)
 	}
 	sort.Strings(ordered)
+	guard := unsafeDeletes(r, old, now)
 	var changes []store.Change
 	modified := map[string]pair{}
 	eventsToSend := []map[string]string{}
@@ -76,13 +77,17 @@ func Execute(ctx context.Context, db *store.Store, bus *events.Bus, env transfer
 		}
 		p := now[k]
 		action := decide(r, old[k], p)
+		reason := "both_changed"
 		if run.Resolve != nil {
 			action = run.Choice
+		} else if removal(action, p) && (guard || r.Delete != "trash" || pending[k].Reason == "delete_review") {
+			action = "ask"
+			reason = "delete_review"
 		}
 		tag := conflictKey(r.ID, k)
 		if action == "ask" {
 			if !run.Dry {
-				conflict := Conflict{tag, events.ID(), r.ID, k, ptr(p.L.Hash), ptr(p.R.Hash), "both_changed"}
+				conflict := Conflict{tag, events.ID(), r.ID, k, ptr(p.L.Hash), ptr(p.R.Hash), reason}
 				changes = append(changes, store.Change{Bucket: "conflicts", ID: tag, Value: conflict})
 				eventsToSend = append(eventsToSend, map[string]string{"id": tag, "op": "upsert", "rev": conflict.Rev})
 			}
@@ -147,4 +152,27 @@ func Execute(ctx context.Context, db *store.Store, bus *events.Bus, env transfer
 	}
 	_ = bus.Publish("sync.rule.changed", "", map[string]string{"id": r.ID, "rev": r.Rev, "op": "upsert"})
 	return nil
+}
+
+
+func removal(action string, p pair) bool {
+	return One(action, "trashLocal", "trashRemote") || action == "local" && p.L.Hash == "" || action == "remote" && p.R.Hash == ""
+}
+
+// Treat empty sources and large batches as suspicious even after a successful
+// listing. Keep each pending deletion under review across subsequent runs.
+func unsafeDeletes(r Rule, old, now baseline) bool {
+	left, right, moves := 0, 0, 0
+	for k, p := range now {
+		if !One(p.L.Hash, "", "dir") {
+			left++
+		}
+		if !One(p.R.Hash, "", "dir") {
+			right++
+		}
+		if removal(decide(r, old[k], p), p) {
+			moves++
+		}
+	}
+	return moves >= 10 || moves > 0 && (left == 0 || right == 0)
 }

@@ -15,6 +15,9 @@ type Change struct {
 func (s *Store) Batch(ctx context.Context, changes ...Change) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		for _, c := range changes {
+			if err := publishEdit(tx, c); err != nil {
+				return err
+			}
 			if c.Value == nil {
 				if _, err := tx.Exec("DELETE FROM records WHERE bucket=? AND id=?", c.Bucket, c.ID); err != nil {
 					return err
@@ -66,4 +69,12 @@ func All[T any](ctx context.Context, s *Store, bucket string) ([]T, error) {
 		list = append(list, v)
 	}
 	return list, rows.Err()
+}
+
+
+// LocalProgress checkpoints frequent player ticks between replicated updates.
+func (s *Store) LocalProgress(ctx context.Context, id string, v any) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		return putValue(tx, "media:progress", id, v)
+	})
 }

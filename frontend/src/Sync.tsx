@@ -235,8 +235,9 @@ function RuleEditor({
                   defaultValue={rule?.deletePolicy || "never"}
                 >
                   <option value="never">不传播删除</option>
-                  <option value="trash">移入回收站</option>
+                  <option value="trash">移到目标端 .drive-trash</option>
                 </select>
+                <small>一侧没有文件或一次移除至少 10 项时，先逐项确认冲突。</small>
               </label>
               <label>
                 忽略规则，每行一条
@@ -281,7 +282,7 @@ function Conflicts({ rule, close }: { rule: Rule; close: () => void }) {
         {list.items.map((c) => (
           <div className="work-block" key={c.id}>
             <strong>{c.relative}</strong>
-            <small>{c.reason}</small>
+            <small>{c.reason === "delete_review" ? "删除保护，请确认保留哪一端" : c.reason}</small>
             <div className="work-actions">
               {Object.entries({
                 keepBoth: "保留两份",
@@ -507,7 +508,7 @@ export function Sync({
                 {v.lastSuccessAt
                   ? "上次同步 " + date(v.lastSuccessAt)
                   : "尚未同步"}{" "}
-                · {v.deletePolicy === "never" ? "不传播删除" : "移入回收站"}
+                · {v.deletePolicy === "never" ? "不传播删除" : "移到目标端 .drive-trash"}
               </small>
               <div className="work-actions">
                 <button

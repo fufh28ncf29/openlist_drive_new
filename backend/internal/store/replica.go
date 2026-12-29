@@ -158,12 +158,18 @@ func (s *Store) Replay(ctx context.Context, cfg ReplicaConfig, d Delta) (bool, e
 				return err
 			}
 		} else {
-			bucket := "data:" + cfg.Public.Root.Site + ":" + d.Scope
+			c, err := localEntry(tx, cfg.Public.Root.Site, Entry{d.Scope, d.Key, d.Value}, d.Deleted)
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrRevision
+			}
+			if err != nil {
+				return err
+			}
 			if d.Deleted {
-				if _, err = tx.Exec("DELETE FROM records WHERE bucket=? AND id=?", bucket, d.Key); err != nil {
+				if _, err = tx.Exec("DELETE FROM records WHERE bucket=? AND id=?", c.Bucket, c.ID); err != nil {
 					return err
 				}
-			} else if err = putValue(tx, bucket, d.Key, d.Value); err != nil {
+			} else if err = putValue(tx, c.Bucket, c.ID, c.Value); err != nil {
 				return err
 			}
 		}

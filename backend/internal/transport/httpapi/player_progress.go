@@ -89,7 +89,15 @@ func (s *server) record(t *playTicket, v sample) {
 	n, _ := strconv.Atoi(old.Rev)
 	rev := strconv.Itoa(n + 1)
 	progress := map[string]any{"positionMs": min(v.ms, v.duration), "durationMs": v.duration, "completed": v.end == 2, "rev": rev, "updatedAt": time.Now().UTC()}
-	if err = s.Store.Batch(t.ctx, store.Change{Bucket: "media:progress", ID: f.ID, Value: progress}); err != nil {
+	if v.end != 0 || time.Since(t.lastPush) >= time.Minute {
+		err = s.Store.Batch(t.ctx, store.Change{Bucket: "media:progress", ID: f.ID, Value: progress})
+		if err == nil {
+			t.lastPush = time.Now()
+		}
+	} else {
+		err = s.Store.LocalProgress(t.ctx, f.ID, progress)
+	}
+	if err != nil {
 		t.issue = "save"
 		return
 	}
