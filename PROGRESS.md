@@ -2,15 +2,15 @@
 
 2026-12-30 · [项目要求](AGENTS.md) · [P0 到 P2 待办与验收](docs/ROADMAP.md) · [Glass 功能对照](docs/GLASS_COMPARISON.md) · [备份、恢复与故障处理](docs/P0_RECOVERY.md)
 
-**P1-02 已部分实现。** 本轮从 [main · 4789f39](https://github.com/fufh28ncf29/openlist_drive_new/tree/4789f39) 接手。[#1](https://github.com/fufh28ncf29/openlist_drive_new/pull/1) 的阅读与旧库恢复、[#2](https://github.com/fufh28ncf29/openlist_drive_new/pull/2) 的传输、同步与播放、[#3](https://github.com/fufh28ncf29/openlist_drive_new/pull/3) 的应用内后台均已合并。[主线后端](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52548144058) 与 [主线内核联调](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52548144000) 均通过。P0 与 P1-01 仍需真机、真实旧库与生产站点验收。
+**[PR #4](https://github.com/fufh28ncf29/openlist_drive_new/pull/4) 完成 P1-02 共享代码和自动化回归。四端实机、生产站点仍待验收。** 本轮从 [main · 4789f39](https://github.com/fufh28ncf29/openlist_drive_new/tree/4789f39) 接手。[#1](https://github.com/fufh28ncf29/openlist_drive_new/pull/1) 的阅读与旧库恢复、[#2](https://github.com/fufh28ncf29/openlist_drive_new/pull/2) 的传输、同步与播放、[#3](https://github.com/fufh28ncf29/openlist_drive_new/pull/3) 的应用内后台均已合并。[主线后端](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52548144058) 与 [主线内核联调](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52548144000) 均通过。P0 与 P1-01 仍需真机、真实旧库与生产站点验收。
 
-现有四端测试包 [v0.3.0-device.6](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.6) 来自 `7b8d7d8`，不含近期 P0、P1-01 与本轮 P1-02 改动。本轮未打包、未发布 Release，Android 长期签名继续暂缓。
+上次四端测试包 [v0.3.0-device.6](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.6) 来自 `7b8d7d8`，不含近期 P0、P1-01 与本轮 P1-02 改动。本轮按要求触发四端 [测试版发布](https://github.com/fufh28ncf29/openlist_drive_new/releases)。以同一标签下四份 SOURCE、SHA256SUMS 和安装包齐全为准。Android 长期签名暂缓，iOS 仍需自行签名。
 
 ## 各阶段实现和待验项
 
 | 编号 | 可以核对的行为 | 下一项验收 |
 | --- | --- | --- |
-| [P1-02](docs/ROADMAP.md#p1-02) | 文件搜索可切换目录索引与站点全局。搜索结果只带账号内路径，打开时刷新父目录再取真实 ID。文件页按需读取当前挂载容量。大 PDF 通过分段请求打开，翻页复用 PDF.js 文档 | 验证真实站点索引、权限、配额及四端复杂 PDF 峰值内存。继续独立 WebDAV、只读策略与分享 |
+| [P1-02](docs/ROADMAP.md#p1-02) | 文件搜索可切换目录索引与站点全局。搜索结果只带账号内路径，打开时刷新父目录再取真实 ID。文件页按需读取当前挂载容量。大 PDF 通过分段请求打开，翻页复用 PDF.js 文档 | 独立 WebDAV 可直连，Go 可限制整站或目录写入，远端 OpenList 支持限时分享和撤销。仍需验证真实索引、权限、配额、外部访问及复杂 PDF 峰值内存 |
 | [P1-01](docs/ROADMAP.md#p1-01) | 服务端实时校验 `/api/me` 角色并拦截非管理员（`403`），前端非管理员展示无权提示且不触发后台请求；侧栏默认管理本机内嵌 `local`，远端站点需显式进入并展示远端警示且禁用本地挂载写入；用户编辑先经「权限变更复查」确认差异，硬防停用/删除管理员或当前账号及缩窄管理员基础路径；元信息不回显密码且支持留空保留/显式清除；站点设置自动脱敏私钥/令牌并仅开放白名单可写项；驱动表单展示字段 `help`、授权步骤向导及未支持驱动原因（含 `Local` 沙盒边界） | 四端实机与生产远端 OpenList 站点核对管理员/普通用户切换、真实多用户权限与站点设置持久化 |
 | [P0-01](docs/ROADMAP.md#p0-01) | iOS 新旧沙盒路径预检、坏库保护、启动阶段与 Go 堆采样、登录前诊断导出 | Android、iPhone、iPad、LiveContainer 无外部服务器冷启动和恢复，采集系统峰值 |
 | [P0-02](docs/ROADMAP.md#p0-02) | 官方 JSON 导入按源盘依赖排序，检查已加载状态；失败项独立重试；初始化失败读回已存行防重复；单改缓存保留原凭据，配置回退后读回核验 | 真实授权过期、WebDAV 与 Crypt 重启后列目录 |
@@ -21,6 +21,15 @@
 
 ## 回归证据
 
+### P1-02 独立站点、只读保护和分享
+
+- [Go 检查](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52573448007) 在 `2665c50` 通过依赖、格式、单测、竞态、vet 和入口编译。新增 TestStandaloneDAV、TestWebDAVSiteLifecycle 及 TestRemoteBrowseAndRecovery 分享和保护用例。
+- [真实内核和浏览器](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52574391236) 在 `b9165f7` 通过 TestLinkedCore、TypeScript 检查、3 项真实内核浏览器用例和 27 项模拟场景。新增模拟站点覆盖独立 DAV 登录浏览、分享创建与撤销、目录保护及解除。首次回归发现解除保护后按钮仍禁用，已同步设置与文件页的站点缓存，并校验保存响应和界面状态。
+- 切换站点 → 添加 WebDAV 站点。输入完整的 HTTPS 目录地址和账号密码。Go 标准库 net/http 与 encoding/xml 实现 RFC 4918 的目录、内容与文件操作子集和 RFC 4331 配额。复用现有目录缓存、单段 Range、凭据库及任务系统，不经过本机 OpenList。仅回环地址允许 HTTP，不跟随重定向。系统凭据库不可用时仅保持当前会话。单个目录响应上限 16 MiB 和 10 万项，读取失败不替换旧快照。
+- 服务与诊断 → 管理站点 → 只读目录。每行填写一个路径，`/` 保护全部。策略作用于当前客户端的当前站点，含上传、文件操作、离线下载目标、同步和分享创建。改策略会取消原会话，已到达上游的请求可能已经生效，先刷新核对。受保护时禁止后台配置写入。服务端仍须配置账号权限。
+- 远端 OpenList 在文件菜单选择「分享链接」，支持 1 至 30 天、可选提取码和目录分享。从「排序与显示 → 我的分享」管理本人链接。撤销会删除分享，不删除文件。参考固定 [OpenList 的 sharing.go](https://github.com/OpenListTeam/OpenList/blob/4df9d8dbb9023b534bb9a8763a6da35a6e0e03a9/server/handles/sharing.go) 与 [官方链接模板](https://github.com/OpenListTeam/OpenList/blob/4df9d8dbb9023b534bb9a8763a6da35a6e0e03a9/internal/bootstrap/data/setting.go)，仅调用 AGPL-3.0 上游接口。独立 DAV 和本机内核不生成外链。
+- 回退前先撤销不再需要的分享、暂停写入任务并解绑独立 DAV。新策略使用现有 records 表，未变更表结构。旧版不会执行此策略，回退前请先在服务器收紧权限，旧库保留副本。
+
 ### P1-02 搜索、容量与 PDF
 
 - [后端检查](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52569507739) 在 `d014f41` 通过依赖、格式、Go 单元与竞态测试、`go vet` 和 Linux、Windows x64、macOS arm64 的 sidecar 编译。
@@ -29,7 +38,7 @@
 - 在 `backend` 运行 `go test -run TestRemoteBrowseAndRecovery ./internal/runtime`。模拟带 `/private` 基础路径的账号，检查越界路径、分页失效、结果删除、登出与容量返回值。远端检索不写入目录快照，打开时才按现有逻辑更新父目录。
 - 在 `frontend` 按下方浏览器步骤运行 `npm test`。切换搜索范围，翻到第二页并打开尚未浏览的文件，检查窄屏和容量对话框。约 140 MiB 的稀疏两页样本验证前后翻页、首段只取一次、每次至多 256 KiB。另测忽略 Range 时停止预览。样本只验证请求行为，PDF.js 仍可能分配较大内存。未实测高分辨率扫描件或四端内存峰值。
 - 依赖沿用 [OpenList 固定提交](https://github.com/OpenListTeam/OpenList/tree/4df9d8dbb9023b534bb9a8763a6da35a6e0e03a9) 的 `server/handles/search.go` 和 `fsread.go`（AGPL-3.0，仅调用接口），以及 [PDF.js 5.7.284](https://github.com/mozilla/pdf.js/blob/v5.7.284/src/display/api.js)（Apache-2.0，使用 `PDFDataRangeTransport`）。未引入新二进制或变更数据库结构。
-- 站点搜索不可用时切回目录索引，分段不支持时下载原件。回退整个增量可恢复本轮前的代码，保留原有数据库。没有生成新安装包。
+- 站点搜索不可用时切回目录索引，分段不支持时下载原件。回退整个增量可恢复本轮前的代码，保留原有数据库。此阶段的分段读取测试使用模拟站点。
 
 ### P1-01 本地验证（Linux x64，基于 `4e3c047` 之上的本轮改动）
 
@@ -61,6 +70,6 @@ python3 -m unittest discover -s packaging -v
 
 ## 接手顺序
 
-先核对 main 和本地修改，按 [恢复手册](docs/P0_RECOVERY.md) 建隔离样例。没有设备时继续 **P1-02**，先实现独立 WebDAV 站点，再从 Go 层统一限制只读写入，核实驱动支持的分享与撤销能力。有设备时优先 **P0-01**，随后验证 **P0-03** 真实旧库、**P0-02 / P0-04 / P0-05 / P0-06** 及 **P1-01** 实机项。保留上次稳定客户端和原始数据库。需要回退时先撤销未修改的新增资料，挂载单独核对，迁移报告与旧库保存在本机。不要用旧版应用的数据目录做破坏性测试。
+先核对 main 和本地修改，按 [恢复手册](docs/P0_RECOVERY.md) 建隔离样例。无设备时继续 **P1-03** 的 Windows CFAPI。实机补验 P1-02 时按上方场景记录。设备验收优先 **P0-01**，随后验证 **P0-03** 真实旧库、**P0-02 / P0-04 / P0-05 / P0-06** 及 **P1-01** 实机项。保留上次稳定客户端和原始数据库。需要回退时先撤销未修改的新增资料，挂载单独核对，迁移报告与旧库保存在本机。不要用旧版应用的数据目录做破坏性测试。
 
 架构、第三方复用和交付约束见 [AGENTS.md](AGENTS.md)。运行接口变化见 [API_SPEC.md](backend/API_SPEC.md)，原生联调方式见 [NATIVE.md](docs/NATIVE.md)。
