@@ -495,3 +495,148 @@ test.describe("photo layout", () => {
     }
   });
 });
+
+function sampleEpub() {
+  const crcTable = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    crcTable[i] = c >>> 0;
+  }
+  const crc32 = (b: Buffer) => {
+    let c = 0xffffffff;
+    for (let i = 0; i < b.length; i++) c = crcTable[(c ^ b[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const files: [string, string][] = [
+    ["META-INF/container.xml", `<container><rootfiles><rootfile full-path="OPS/content.opf"/></rootfiles></container>`],
+    ["OPS/content.opf", `<package><metadata><title>旅途书稿</title><creator>测试</creator></metadata><manifest><item id="c1" href="ch1.xhtml"/><item id="c2" href="ch2.xhtml"/></manifest><spine><itemref id="sp1" idref="c1"/><itemref id="sp2" idref="c2"/></spine></package>`],
+    ["OPS/ch1.xhtml", `<html><head><title>第一章</title></head><body><h1>第一章 启程</h1><p>清晨出发。</p></body></html>`],
+    ["OPS/ch2.xhtml", `<html><head><title>第二章</title></head><body><h2>第二章 湖畔</h2><p id="intro">山谷里的风吹过湖面，夜色渐浓。</p></body></html>`],
+  ];
+  const localParts: Buffer[] = [];
+  const centralParts: Buffer[] = [];
+  let offset = 0;
+  for (const [name, content] of files) {
+    const nameBuf = Buffer.from(name, "utf8");
+    const dataBuf = Buffer.from(content, "utf8");
+    const crc = crc32(dataBuf);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(dataBuf.length, 18);
+    local.writeUInt32LE(dataBuf.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26);
+    localParts.push(local, nameBuf, dataBuf);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(dataBuf.length, 20);
+    central.writeUInt32LE(dataBuf.length, 24);
+    central.writeUInt16LE(nameBuf.length, 28);
+    central.writeUInt32LE(offset, 42);
+    centralParts.push(central, nameBuf);
+    offset += local.length + nameBuf.length + dataBuf.length;
+  }
+  const centralSize = centralParts.reduce((s, b) => s + b.length, 0);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(files.length, 8);
+  eocd.writeUInt16LE(files.length, 10);
+  eocd.writeUInt32LE(centralSize, 12);
+  eocd.writeUInt32LE(offset, 16);
+  return Buffer.concat([...localParts, ...centralParts, eocd]);
+}
+
+test("Glass EPUB CFI bookmarks, duplicate scope check, reader restore and atomic undo", async ({
+  page: p,
+}) => {
+  await entry(p, "工作项目").click();
+  await p.locator("input[type=file]").setInputFiles({
+    name: "旅途.epub",
+    mimeType: "application/epub+zip",
+    buffer: sampleEpub(),
+  });
+  await expect(entry(p, "旅途.epub")).toBeVisible({ timeout: 15000 });
+
+  await button(p, "图书中心").click();
+  await button(p, "添加目录").click();
+  await p.getByPlaceholder("/我的照片").fill("/工作项目");
+  await button(p, "添加并扫描").click();
+  await expect(p.getByText("旅途书稿", { exact: true })).toBeVisible({ timeout: 16000 });
+
+  await button(p, "服务与诊断").click();
+  await button(p, "资料备份与恢复").click();
+  const payload = {
+    format: "glass-profile-v1",
+    profile: {
+      source: "Glass legacy",
+      skipped: 1,
+      entries: [
+        {
+          scope: "progress",
+          key: "/工作项目/旅途.epub",
+          value: { cfi: "epubcfi(/6/4[sp2]!/4/4[intro]/1:5)", completed: false },
+        },
+        {
+          scope: "highlights",
+          key: "glassbm1:/工作项目/旅途.epub",
+          value: {
+            cfi: "epubcfi(/6/4[sp2]!/4/4[intro],/1:0,/1:9)",
+            quote: "山谷里的风吹过湖面",
+            note: "来自Glass的旧书签",
+            color: "yellow",
+          },
+        },
+        {
+          scope: "highlights",
+          key: "badbm:/工作项目/旅途.epub",
+          value: { cfi: "epubcfi(/6/198!/4/2/1:0)", note: "不应写入" },
+        },
+        {
+          scope: "libraries",
+          key: "dupbooksscope",
+          value: { kind: "books", root: { path: "/工作项目" }, recursive: true, exclude: [] },
+        },
+        {
+          scope: "tags",
+          key: "/未索引文件.jpg",
+          value: { values: ["x"] },
+        },
+      ],
+    },
+  };
+  await p.locator("dialog input[type=file]").setInputFiles({
+    name: "glass-profile.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(payload)),
+  });
+  await button(p, "预览资料").click();
+  await expect(
+    p.getByText(/新增 2 项，保留已有或重复 1 项，跳过无效或未索引 2 项，来源未转换 1 项/),
+  ).toBeVisible();
+  await expect(p.getByText("未写入明细：CFI 未确认章节 · 1")).toBeVisible();
+  await expect(p.getByText("未写入明细：文件未索引 · 1")).toBeVisible();
+  await expect(p.getByText("未写入明细：重复媒体目录 · 1")).toBeVisible();
+  await button(p, "确认恢复到当前站点").click();
+  await expect(p.getByText("已恢复资料，新增 2 项。")).toBeVisible();
+  await p.keyboard.press("Escape");
+
+  await button(p, "图书中心").click();
+  await p.getByText("旅途书稿", { exact: true }).click();
+  await expect(p.locator(".reader")).toContainText("山谷里的风吹过湖面");
+  await button(p, "书签").click();
+  await expect(button(p, "来自Glass的旧书签")).toBeVisible();
+  await expect(p.getByText("不应写入")).toHaveCount(0);
+  await p.keyboard.press("Escape");
+
+  await button(p, "服务与诊断").click();
+  await button(p, "资料备份与恢复").click();
+  p.once("dialog", (d) => d.accept());
+  await button(p, "撤销最近一次资料恢复").click();
+  await expect(p.getByText("已撤销最近一次资料恢复。")).toBeVisible();
+  await p.keyboard.press("Escape");
+});

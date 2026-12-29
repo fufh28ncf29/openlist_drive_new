@@ -101,8 +101,8 @@ capabilities 固定键包含 localKernel、systemSQLite、range、rclone、ffmpe
 | 接口 | 输入 | 成功响应 data 与约束 |
 | --- | --- | --- |
 | POST /profile/export | {siteId,password,includeMounts?} | {archive,entries,mounts,skipped}。含挂载只限本机，默认关闭。明文负载至多 11 MiB |
-| POST /profile/preview | ProfileInput | {source,target,mounts,omitted,preferences,plan}。plan 含 added、conflicts、skipped、counts、token。最多 50000 条。无写入 |
-| POST /profile/restore | ProfileInput 加 token | 事务内重新生成相同计划并核验摘要，返回结构同预览。只插入缺失项，不向其他设备重发。响应丢失时重新预览 |
+| POST /profile/preview | ProfileInput | {source,target,mounts,omitted,preferences,plan}。plan 含 added、conflicts、skipped、counts、reasons?、token。最多 50000 条。含待确认 EPUB CFI 时仅按当前已索引 EPUB 核验章节与 DOM 偏移，未确认仅计入 skipped 与 reasons；同 `(kind, root.path)` 媒体目录计入 conflicts（duplicate_scope）。无写入 |
+| POST /profile/restore | ProfileInput 加 token | 事务内重新生成相同计划并核验摘要（含引用的 EPUB 文件版本），返回结构同预览。只插入缺失项，不向其他设备重发。响应丢失时重新预览 |
 | POST /profile/undo | {siteId} | true。仅撤销该站点最近一次有变动的资料恢复，检查全部新增记录和曾覆盖的偏好，无法还原时整笔回滚 |
 | POST /profile/mounts | {siteId,archive,password} | 数组，每项只有 index、driver、mount_path、source。不会返回 addition |
 | POST /profile/mount | 上一行输入加 index | 201 Storage。要求本机内核，解密后重新校验已有路径、驱动和依赖。重试前读取现有挂载 |
@@ -248,7 +248,7 @@ Media = {file:File,durationMs:int?,width:int?,height:int?,tracks:Track[],sidecar
 Track = {id:ID,kind:"audio/subtitle/video",language?:str,codec:str,recommended:bool,fileId?:ID}
 Sidecar = {kind:"nfo/poster/thumb/subtitle/lyrics",fileId:ID}
 Tags = {values:str[],rev?:Rev}
-PositionInput = {positionMs?:int,durationMs?:int,chapterId?:ID,page?:int,offset?:int,completed:bool}
+PositionInput = {positionMs?:int,durationMs?:int,chapterId?:ID,page?:int,offset?:int,cfi?:str,completed:bool}
 Position = PositionInput & {rev:Rev,updatedAt:Time?}
 SkipInput = {introEndMs:int,creditsStartMs:int?}
 Skip = SkipInput & {rev:Rev}
@@ -352,7 +352,7 @@ BookQ = PageQ & {libraryId:ID,q?:str,author?:str}
 Book = Ref & {title:str,author?:str,format:str,fileId?:ID,sourceId?:ID,coverId?:ID}
 Chapter = {id:ID,title:str,ordinal:int}
 ChapterText = {chapterId:ID,text:str}
-HighlightInput = {chapterId?:ID,page?:int,start:int,end:int,quote?:str,note?:str,color?:str}
+HighlightInput = {chapterId?:ID,page?:int,start:int,end:int,quote?:str,note?:str,color?:str,cfi?:str}
 Highlight = Ref & HighlightInput
 SourceImport = {source:Local,replace:bool} or {content:JSON,replace:bool} (JSON object or array, 1 MiB request limit)
 SourceInput = {name:str,baseUrl:str,enabled:bool,rules:Map<str>}

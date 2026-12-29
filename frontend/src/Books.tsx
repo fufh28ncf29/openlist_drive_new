@@ -19,8 +19,10 @@ type Mark = {
   start: number;
   note: string;
   quote: string;
+  color?: string;
+  cfi?: string;
 };
-type Progress = { rev: string; chapterId?: string; offset?: number };
+type Progress = { rev: string; chapterId?: string; offset?: number; cfi?: string };
 type Source = {
   id: string;
   name: string;
@@ -357,7 +359,7 @@ export function Reader({ book, close }: { book: Item; close: () => void }) {
                     className="truncate flex-1 text-left"
                     onClick={() => move(m.chapterId, m.start)}
                   >
-                    {m.note || m.quote}
+                    {m.note || m.quote || "第 " + m.chapterId + " 章"}
                   </button>
                   <IconButton
                     label="删除书签"

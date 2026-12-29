@@ -36,23 +36,31 @@ func (s *server) getBook(ctx context.Context, id string) (b.Record, store.File, 
 	}
 	return *item.Book, f, nil
 }
-func (s *server) bookParts(ctx context.Context, v b.Record, f store.File) ([]b.Part, error) {
+func (s *server) bookPartsAndIndex(ctx context.Context, v b.Record, f store.File) ([]b.Part, *b.EPUBIndex, error) {
 	if v.Source != "" {
-		return v.Parts, nil
+		return v.Parts, nil, nil
 	}
 	switch v.Format {
 	case "txt", "md", "epub":
 		raw, e := s.fileBytes(ctx, f, 32<<20, false)
 		if e != nil {
-			return nil, e
+			return nil, nil, e
 		}
 		if v.Format == "epub" {
 			_, parts, e := b.EPUB(raw)
-			return parts, e
+			if e != nil {
+				return nil, nil, e
+			}
+			idx, _ := b.ParseEPUBIndex(raw)
+			return parts, idx, nil
 		}
-		return b.Plain(raw, v.Title), nil
+		return b.Plain(raw, v.Title), nil, nil
 	}
-	return []b.Part{}, nil
+	return []b.Part{}, nil, nil
+}
+func (s *server) bookParts(ctx context.Context, v b.Record, f store.File) ([]b.Part, error) {
+	parts, _, err := s.bookPartsAndIndex(ctx, v, f)
+	return parts, err
 }
 func (s *server) bookRequest(w response, r *http.Request, p []string, key string) {
 	ctx := r.Context()
@@ -172,8 +180,9 @@ func (s *server) bookRequest(w response, r *http.Request, p []string, key string
 			return
 		}
 		var parts []b.Part
+		var idx *b.EPUBIndex
 		if in.Chapter != "" {
-			parts, e = s.bookParts(ctx, v, f)
+			parts, idx, e = s.bookPartsAndIndex(ctx, v, f)
 			if e != nil {
 				workError(w, e)
 				return
@@ -182,6 +191,18 @@ func (s *server) bookRequest(w response, r *http.Request, p []string, key string
 		if !in.Valid(parts) {
 			workError(w, os.ErrInvalid)
 			return
+		}
+		if idx != nil && in.Chapter != "" {
+			if in.CFI != "" {
+				loc, err := idx.ResolveCFI(in.CFI)
+				if err != nil || loc.ChapterID != in.Chapter || loc.Start != *in.Start || loc.End != *in.End {
+					workError(w, os.ErrInvalid)
+					return
+				}
+				in.CFI = loc.CanonicalCFI
+			} else if cfi, err := idx.ChapterToCFI(in.Chapter, *in.Start, *in.End); err == nil {
+				in.CFI = cfi
+			}
 		}
 	}
 	var mark b.Highlight
