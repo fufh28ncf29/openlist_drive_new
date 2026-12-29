@@ -228,6 +228,7 @@ export async function upstream() {
     modified: "2026-12-10T10:09:00Z",
     mount_details: k === "/文档资料" ? {total_space: 1073741824, used_space: 268435456, free_space: 805306368} : undefined,
   });
+  const shares = new Map();
   const server = createServer(async (req, res) => {
     if (req.headers.authorization !== token) return res.writeHead(401).end();
     const u = new URL(req.url, "http://localhost");
@@ -296,6 +297,18 @@ export async function upstream() {
         }
     }
     switch (p) {
+      case "/api/share/list":
+        return send({ content: [...shares.values()], total: shares.size });
+      case "/api/share/create": {
+        const link = { id: "test-link", creator: users.get(1).username, files: v.files, expires: v.expires };
+        shares.set(link.id, link);
+        return send(link);
+      }
+      case "/api/share/get":
+        return send(shares.get(u.searchParams.get("id")));
+      case "/api/share/delete":
+        shares.delete(u.searchParams.get("id"));
+        return send({});
       case "/api/admin/user/create": {
         const id = nextUserId++;
         users.set(id, { ...v, id, role: 0, password: v.password || "" });

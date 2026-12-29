@@ -112,6 +112,21 @@ function Sites({ close }: { close: () => void }) {
             <strong>
               {s.name} · {s.authenticated ? "已登录" : "未登录"}
             </strong>
+            {s.kind === "webdav" && <small>独立 WebDAV</small>}
+            <WorkForm busy={w.busy} label="保存只读策略" save={d =>
+              w.run(async () => {
+                const readOnlyPaths = String(d.get("roots") ?? "").split(/\r?\n/).filter(Boolean).join("\n");
+                await write("/sites/" + s.id, { readOnlyPaths }, "PATCH", s.rev);
+                refresh("sites", "resource");
+                close();
+              })
+            }>
+              <label>只读目录
+                <textarea name="roots" rows={2} defaultValue={s.readOnlyPaths ?? ""}
+                  placeholder="例如 /照片，每行一个绝对路径" />
+              </label>
+              <small>填 / 保护全站，留空解除。会中止当前站点正在执行的请求。有只读目录时，客户端同时限制后台配置写入。此策略只在本客户端生效。</small>
+            </WorkForm>
             {s.kind === "embedded" ? (
               <small>内嵌 OpenList</small>
             ) : (

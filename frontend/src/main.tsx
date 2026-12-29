@@ -393,6 +393,7 @@ function Drive({
               key={at + place.view + place.path + place.search}
               {...{ place, navigate, open, notify, clipboard, clip, progress }}
               uploading={!!transfer}
+              policy={site}
               site={site.id}
             />
           )}

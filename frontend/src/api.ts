@@ -14,7 +14,8 @@ export type Site = {
   rev: string;
   name: string;
   authenticated: boolean;
-  kind: "remote" | "embedded";
+  kind: "remote" | "embedded" | "webdav";
+  readOnlyPaths?: string;
   baseUrl?: string;
 };
 export type Kind =

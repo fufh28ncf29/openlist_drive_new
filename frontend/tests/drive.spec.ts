@@ -903,3 +903,34 @@ test("a server ignoring PDF ranges stops preview without retrying a whole downlo
   expect(requests).toEqual(["bytes=0-262143"]);
   await expect(p.locator(".pdf canvas")).toHaveCount(0);
 });
+
+test("create a scoped link and revoke it without exposing the passcode", async ({ page: p }) => {
+  await entry(p, "文档资料").click();
+  await entry(p, "旅行笔记.txt").click({ button: "right" });
+  await button(p, "分享链接").click();
+  const dialog = p.getByRole("dialog", { name: "我的分享" });
+  await dialog.getByLabel("提取码", { exact: true }).fill("test-pass");
+  await dialog.getByRole("checkbox").check();
+  await button(p, "创建分享").click();
+  await expect(dialog.getByLabel("分享链接")).toHaveValue(/\/@s\/test-link$/);
+  await expect(dialog).not.toContainText("test-pass");
+  await button(p, "撤销分享").click();
+  await button(p, "确认撤销").click();
+  await expect(dialog.getByText("已撤销分享")).toBeVisible();
+  await expect(dialog.getByLabel("分享链接")).toHaveCount(0);
+});
+
+test("protect a folder and remove protection in site settings", async ({ page: p }) => {
+  for (const protect of [true, false]) {
+    await button(p, "服务与诊断").click();
+    await button(p, "管理站点").click();
+    const site = p.getByRole("dialog").locator(".work-block").filter({ hasText: "示例空间" });
+    await site.getByLabel("只读目录").fill(protect ? "/文档资料" : "");
+    await site.getByRole("button", { name: "保存只读策略" }).click();
+    await expect(p.locator("dialog")).toHaveCount(0);
+    await button(p, "全部文件").click();
+    await entry(p, "文档资料").click();
+    if (protect) await expect(button(p, "新建文件夹")).toBeDisabled();
+    else await expect(button(p, "新建文件夹")).toBeEnabled();
+  }
+});
