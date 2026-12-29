@@ -582,7 +582,7 @@ function PhotoGrid({ items, target, selection, click, toggle, more, next }: {
     }
   }, [last, more, next, rows.length, items.length]);
   return (
-    <div ref={root} className="collection photos"
+    <div ref={root} className="collection photos" data-count={items.length}
       style={{ display: "block", position: "relative", height: virtual.getTotalSize(), padding: 0 }}>
       {visible.map((slot) => {
         const r = rows[slot.index], h = r.height - r.header - 3;
@@ -594,7 +594,7 @@ function PhotoGrid({ items, target, selection, click, toggle, more, next }: {
               {items.slice(r.start, r.end).map((v, n) => {
                 const i = r.start + n;
                 return (
-                  <button key={v.id} aria-label={pictures[i].name}
+                  <button key={v.id} data-photo={v.id} aria-label={pictures[i].name}
                     style={{ width: photoRatio(v) * h, height: h }}
                     aria-pressed={selected.has(v.id)}
                     onContextMenu={(e) => {

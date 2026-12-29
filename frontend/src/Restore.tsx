@@ -16,6 +16,7 @@ type Row = {
   enable_sign?: boolean;
   proxy_range?: boolean;
 };
+type Sealed = { siteId: string; archive: unknown; password: string };
 type Item = {
   row: Row;
   reason: string;
@@ -23,6 +24,7 @@ type Item = {
   result?: string;
   source?: string;
   retry?: boolean;
+  sealedIndex?: number;
 };
 const route = "/sites/local/";
 const fields = [
@@ -30,7 +32,7 @@ const fields = [
   "order_by", "order_direction", "extract_folder", "disable_index", "enable_sign", "proxy_range",
 ];
 
-async function decode(file: File, password: string): Promise<Row[]> {
+async function decode(file: File, password: string, summary: (s: string) => void): Promise<{ rows: Row[]; sealed?: Sealed }> {
   if (!file.size || file.size > 16 * 1024 * 1024)
     throw Error("请选择 16 MiB 以内的 OpenList JSON 备份。");
   let data;
@@ -39,6 +41,18 @@ async function decode(file: File, password: string): Promise<Row[]> {
   } catch {
     throw Error("文件无法读取或 JSON 格式不正确。");
   }
+  if (data?.format === "openlist-drive-sealed-v1") {
+    const sealed = {siteId: "local", archive: data, password};
+    const rows = await write<{driver: string; mount_path: string; source: string}[]>("/profile/mounts", sealed);
+    if (!rows.length) throw Error("这份 New 备份没有挂载，请在资料备份与恢复中导入个人资料。");
+    return {sealed, rows: rows.map(v => ({
+      driver: v.driver, mount_path: v.mount_path,
+      addition: JSON.stringify({remote_path: v.source}),
+    }))};
+  }
+  const excluded = [["用户", "users"], ["元信息", "metas"], ["全局设置", "settings"], ["分享", "shares"]]
+    .map(([title, k]) => title + " " + (Array.isArray(data?.[k]) ? data[k].length : data?.[k] ? "有" : "0"));
+  summary("以下项目跳过，保留本机认证与服务配置 · " + excluded.join(" · "));
   if (!Array.isArray(data?.storages) || !data.storages.length)
     throw Error("未找到存储记录。请从 OpenList 后台的「备份与恢复」导出包含存储的 JSON。");
   if (data.storages.length > 1000) throw Error("单次最多可检查 1000 个挂载。");
@@ -56,16 +70,16 @@ async function decode(file: File, password: string): Promise<Row[]> {
     };
     if (read(data.encrypted) !== "encrypted") throw Error("备份密码不正确。");
   }
-  return data.storages.map((raw: Record<string, unknown>) => {
+  return { rows: data.storages.map((raw: Record<string, unknown>) => {
     const row: Record<string, unknown> = {};
     for (const k of fields) if (raw && Object.prototype.hasOwnProperty.call(raw, k)) row[k] = read(raw[k]);
     if (typeof row.addition === "object") row.addition = JSON.stringify(row.addition);
     for (const k of ["driver", "mount_path", "addition"]) if (typeof row[k] !== "string") row[k] = "";
     return row as Row;
-  });
+  }) };
 }
 
-function skip(row: Row, drivers: Set<string>, paths: Set<string>) {
+function skip(row: Row, drivers: Set<string>, paths: Set<string>, sealed = false) {
   const path = row.mount_path;
   if (path.trim() !== path || path.includes("\\") || (path.length > 1 && path.endsWith("/"))) return "路径无效";
   if (!path.startsWith("/") || path.includes("//") || path.split("/").some((s) => s === ".." || s === "."))
@@ -74,6 +88,7 @@ function skip(row: Row, drivers: Set<string>, paths: Set<string>) {
   if (paths.has(path)) return "挂载路径重复，保留原配置";
   if (row.disabled) return "原挂载已停用";
   if (!drivers.has(row.driver)) return "当前内核不支持此驱动";
+  if (sealed) { paths.add(path); return ""; }
   try {
     const a = JSON.parse(row.addition);
     if (!a || typeof a !== "object" || Array.isArray(a) || !Object.keys(a).length)
@@ -151,6 +166,8 @@ export function Restore({ back, busy, setBusy }: {
   busy: boolean;
   setBusy: (v: boolean) => void;
 }) {
+  const [bundle, keep] = useState<Sealed>();
+  const [excluded, summary] = useState("");
   const [items, setItems] = useState<Item[]>([]);
   const [error, warn] = useState("");
   const [progress, report] = useState("");
@@ -162,15 +179,17 @@ export function Restore({ back, busy, setBusy }: {
     warn("");
     setBusy(true);
     try {
-      const rows = await decode(d.get("backup") as File, String(d.get("password") || ""));
+      summary("");
+      const { rows, sealed } = await decode(d.get("backup") as File, String(d.get("password") || ""), summary);
       const drivers = await get<{ name: string; restorable: boolean }[]>(route + "drivers");
       const names = new Set(drivers.filter((d) => d.restorable).map((d) => d.name));
       const existing = await inventory();
       const paths = new Set(existing.keys());
-      const list = rows.map((row) => {
-        const reason = skip(row, names, paths);
-        return {row, reason, selected: !reason};
+      const list = rows.map((row, index) => {
+        const reason = skip(row, names, paths, !!sealed);
+        return {row, reason, selected: !reason, sealedIndex: sealed ? index : undefined};
       });
+      keep(sealed);
       setItems(order(list, paths));
       form.reset();
     } catch (e) {
@@ -208,7 +227,8 @@ export function Restore({ back, busy, setBusy }: {
           }
         }
         try {
-          const saved = await write<Existing>(route + "restore", {...item.row, disabled: undefined});
+          const saved = bundle ? await write<Existing>("/profile/mount", {...bundle, index: item.sealedIndex})
+            : await write<Existing>(route + "restore", {...item.row, disabled: undefined});
           existing.set(path, saved);
           item.retry = false;
           item.result = saved.status === "loaded" ? "已加载" : "已保存未加载，请返回列表重新配置授权";
@@ -222,6 +242,7 @@ export function Restore({ back, busy, setBusy }: {
       const retry = next.filter(i => i.retry).length;
       report("已加载 " + ok + "，待检查 " + (count-ok-retry) + "，待重试 " + retry + "，跳过 " + (items.length-count));
       refresh("pages", "files", "resource", "search");
+      if (!retry) keep(undefined);
       finish(true);
     } catch {
       report("");
@@ -236,7 +257,7 @@ export function Restore({ back, busy, setBusy }: {
     <h3>导入 OpenList 备份</h3>
     {!items.length ? (
       <form onSubmit={(e) => { e.preventDefault(); void preview(e.currentTarget); }}>
-        <p>选择官方后台导出的 JSON。只恢复存储挂载，不导入用户、全局设置、元信息或分享。已有挂载保持不变。</p>
+        <p>选择官方后台导出的 JSON 或包含挂载的 New 加密备份。只恢复存储挂载，不导入用户、全局设置、元信息或分享。已有挂载保持不变。</p>
         <label>备份文件<input required type="file" name="backup" accept=".json,application/json" disabled={busy} /></label>
         <label>备份密码（仅加密备份需要）<input type="password" autoComplete="off" name="password" disabled={busy} /></label>
         <footer><button className="btn primary" disabled={busy}>{busy ? "正在检查…" : "预览备份"}</button></footer>
@@ -260,9 +281,10 @@ export function Restore({ back, busy, setBusy }: {
         </div>
         {!finished && <button className="btn primary" disabled={busy || !count} onClick={apply}>确认导入 {count} 项</button>}
         {finished && items.some(i => i.retry) && <button disabled={busy} className="btn primary" onClick={apply}>核对并仅重试失败项</button>}
-        {!busy && <button className="btn" onClick={() => {setItems([]); finish(false); report("");}}>重新选择文件</button>}
+        {!busy && <button className="btn" onClick={() => {setItems([]); keep(undefined); summary(""); finish(false); report("");}}>重新选择文件</button>}
       </>
     )}
+    {excluded && <p>{excluded}</p>}
     {error && <p role="alert">{error}</p>}
   </>;
 }

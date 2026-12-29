@@ -208,9 +208,15 @@ for (const [title, path] of [
     await expect(first).toBeVisible({ timeout: 16000 });
     if (title === "时光相册") {
       await expect(first.locator("img")).toBeVisible();
-      await expect(p.locator(".collection button")).toHaveCount(100);
-      await button(p, "加载更多").click();
-      await expect(p.locator(".collection button")).toHaveCount(200);
+      const grid = p.locator(".collection.photos");
+      await expect(grid).toHaveAttribute("data-count", "100");
+      const initial = await first.getAttribute("data-photo");
+      expect(await grid.locator("button").count()).toBeLessThan(100);
+      await grid.evaluate(el => el.parentElement!.scrollTop = el.scrollHeight);
+      await expect(grid).toHaveAttribute("data-count", "200");
+      await expect(first).not.toHaveAttribute("data-photo", initial!);
+      await grid.evaluate(el => el.parentElement!.scrollTop = 0);
+      await expect(first).toHaveAttribute("data-photo", initial!);
       expect(
         (await p.locator(".collection button").nth(4).boundingBox())!.y,
       ).toEqual((await first.boundingBox())!.y);

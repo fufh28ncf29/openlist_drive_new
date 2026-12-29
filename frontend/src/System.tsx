@@ -1,3 +1,4 @@
+import { Profile } from "./Profile";
 import { Mounts } from "./Mounts";
 import { useState } from "react";
 import { Activity, RefreshCw, Download } from "lucide-react";
@@ -282,6 +283,7 @@ export function System({ site }: { site: string }) {
                 <button className="btn" onClick={() => show("sites")}>
                   管理站点
                 </button>
+                <button className="btn" onClick={() => show("profile")}>资料备份与恢复</button>
                 {site === "local" && (
                   <button className="btn" onClick={() => show("mounts")}>
                     本机存储
@@ -388,6 +390,7 @@ export function System({ site }: { site: string }) {
           )}
         </div>
       </div>
+      {mode === "profile" && <Profile key={site} site={site} close={close} />}
       {mode === "sites" && <Sites close={close} />}
       {mode === "mounts" && <Mounts close={close} />}
       {config.data && mode === "resources" && (

@@ -126,3 +126,44 @@ test("OpenList official JSON preview, encrypted files, restore and conflict hand
   await button("确认移除").click();
   await expect(page.getByText("/备份测试", {exact:true})).toHaveCount(0);
 });
+
+
+test("sealed backup, Glass preview, repeat and atomic undo", async ({ page }) => {
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.goto("/");
+  await expect(page.locator('.entry[aria-label="本机文件"]')).toBeVisible({timeout: 15000});
+  await button("服务与诊断").click();
+  await button("资料备份与恢复").click();
+  await page.getByLabel("导出密码", {exact:true}).fill("fixture-only-1234");
+  await page.getByLabel("重复导出密码").fill("fixture-only-1234");
+  const download = page.waitForEvent("download");
+  await button("导出加密备份").click();
+  const file = page.locator("dialog input[type=file]");
+  await file.setInputFiles(await (await download).path());
+  await page.getByLabel(/解密密码/).fill("fixture-only-1234");
+  await button("预览资料").click();
+  await expect(page.getByText("恢复预览")).toBeVisible();
+  await button("取消预览").click();
+  const inspect = async () => {
+    await file.setInputFiles({
+      name: "fixture.json", mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify({ format: "glass-profile-v1", profile: {
+        source: "fixture", skipped: 0, entries: [
+          { scope: "favorites", key: "/example", value: "/example" },
+          { scope: "tags", key: "/not-indexed", value: { values: ["x"] } },
+        ],
+      }})),
+    });
+    await button("预览资料").click();
+  };
+  await inspect();
+  await expect(page.getByText(/新增 1 项，保留已有或重复 0 项，跳过无效或未索引 1 项/)).toBeVisible();
+  await button("确认恢复到当前站点").click();
+  await expect(page.getByText(/已恢复资料/)).toBeVisible();
+  await inspect();
+  await expect(button("确认恢复到当前站点")).toBeDisabled();
+  await button("取消预览").click();
+  page.once("dialog", d => d.accept());
+  await button("撤销最近一次资料恢复").click();
+  await expect(page.getByText("已撤销最近一次资料恢复。")).toBeVisible();
+});
