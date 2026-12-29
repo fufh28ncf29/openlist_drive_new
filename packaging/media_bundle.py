@@ -55,7 +55,9 @@ def verify(folder):
         sample = Path(tmp)/"check.mkv"
         ff = folder/"ffmpeg.exe" if WIN else local/"ffmpeg"
         run(ff,"-v","error","-f","lavfi","-i","color=s=160x90:d=1","-c:v","libx264",sample)
-        run(player,"--no-config","--vo=null","--ao=null","--frames=2",sample)
+        subprocess.run([player,"--no-config","--player-operation-mode=cplayer","--idle=no",
+                        "--keep-open=no","--force-window=no","--vo=null","--ao=null","--frames=2",sample],
+                       stdin=subprocess.DEVNULL,timeout=40,check=True)
 
 
 def stage():
