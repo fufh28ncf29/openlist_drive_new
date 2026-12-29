@@ -22,6 +22,7 @@ import (
 )
 
 var remoteMethods = map[string]string{
+	"shares": "GET, POST", "share": "DELETE",
 	"restore": "POST", "drivers": "GET", "storages": "GET, POST", "storage": "GET, PUT, DELETE",
 	"users": "GET, POST", "user": "GET, PUT, DELETE",
 	"metas": "GET, POST", "meta": "GET, PUT, DELETE",
@@ -55,11 +56,13 @@ func remoteRoute(path string) (string, string) {
 		if len(parts) == 2 {
 			return "site", parts[1]
 		}
-		if len(parts) == 3 && allowed("login, logout, me, drivers, storages, restore, users, metas, site-settings", parts[2]) {
+		if len(parts) == 3 && allowed("login, logout, me, shares, drivers, storages, restore, users, metas, site-settings", parts[2]) {
 			return parts[2], parts[1]
 		}
 		if len(parts) == 4 && parts[3] != "" {
 			switch parts[2] {
+			case "shares":
+				return "share", parts[1]
 			case "storages":
 				return "storage", parts[1]
 			case "users":
@@ -113,7 +116,7 @@ func (s *server) serveRemote(w response, r *http.Request, route, id string) {
 		s.browse(w, r, params, route, id)
 		return
 	}
-	if len(params) > 0 && !(allowed("storages, users, metas", route) && r.Method == "GET" && queryOK(params, "limit, cursor")) {
+	if len(params) > 0 && !(route == "shares" && r.Method == "GET" && queryOK(params, "page")) && !(allowed("storages, users, metas", route) && r.Method == "GET" && queryOK(params, "limit, cursor")) {
 		w.fail(400, "invalid_request")
 		return
 	}
@@ -280,6 +283,9 @@ func (s *server) siteRequest(w response, r *http.Request, route, id string, raw 
 			remoteError(w, err)
 			return 0, nil
 		}
+	}
+	if route == "shares" || route == "share" {
+		return s.shares(w, r, v, current, raw)
 	}
 	if allowed("storage, storages, drivers, restore, users, user, metas, meta, site-settings", route) {
 		if v.Kind == "webdav" {

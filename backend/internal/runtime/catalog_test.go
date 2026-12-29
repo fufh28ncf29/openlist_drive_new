@@ -36,6 +36,28 @@ func TestRemoteBrowseAndRecovery(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/me":
 			fmt.Fprint(w, `{"code":200,"data":{"id":7,"username":"viewer","permission":1,"base_path":"/private"}}`)
+		case "/api/share/create":
+			var in struct {
+				Files []string
+				Pwd   string
+			}
+			if json.NewDecoder(r.Body).Decode(&in) != nil || len(in.Files) != 1 || in.Files[0] != "/private/Demo 1.mp4" || in.Pwd != "hide-me" {
+				t.Error("bad share request")
+			}
+			fmt.Fprint(w, `{"code":200,"data":{"creator":"viewer","id":"sample","pwd":"hide-me","files":["/private/Demo 1.mp4"]}}`)
+		case "/api/share/list":
+			fmt.Fprint(w, `{"code":200,"data":{"total":2,"content":[{"creator":"viewer","id":"sample","pwd":"hide-me"},{"creator":"another","id":"not-ours"}]}}`)
+		case "/api/share/get":
+			if r.URL.Query().Get("id") == "sample" {
+				fmt.Fprint(w, `{"code":200,"data":{"id":"sample","creator":"viewer"}}`)
+			} else {
+				fmt.Fprint(w, `{"code":200,"data":{"id":"not-ours","creator":"another"}}`)
+			}
+		case "/api/share/delete":
+			if r.Method != "POST" || r.URL.Query().Get("id") != "sample" {
+				t.Error("wrong revoke")
+			}
+			fmt.Fprint(w, `{"code":200}`)
 		case "/api/fs/search":
 			var in struct {
 				Parent, Keywords string
@@ -210,6 +232,24 @@ func TestRemoteBrowseAndRecovery(t *testing.T) {
 	if !strings.Contains(string(quota), `"freeBytes":"65"`) || strings.Contains(string(quota), "never-send") {
 		t.Fatal("bad capacity")
 	}
+	share := root + "/shares"
+	request := fmt.Sprintf(`{"fileId":%q,"rev":%q,"password":"hide-me","days":7,"confirm":true}`, opened.ID, opened.Rev)
+	created := post(share, "share", request, 201)
+	links, _ := check(t, req(b, "GET", share, ""), 200)
+	for _, data := range []json.RawMessage{created, links} {
+		if !strings.Contains(string(data), "/@s/sample") || strings.Contains(string(data), "hide-me") || strings.Contains(string(data), "not-ours") || strings.Contains(string(data), "/private") {
+			t.Fatal("incorrect share redaction")
+		}
+	}
+	_, meta := check(t, req(b, "GET", root, ""), 200)
+	lock := req(b, "PATCH", root, `{"readOnlyPaths":"/"}`)
+	lock.Header.Set("If-Match", meta.Get("ETag"))
+	check(t, lock, 200)
+	check(t, req(b, "GET", detail, ""), 200)
+	post("/directories", "mkdir-locked", fmt.Sprintf(`{"siteId":%q,"path":"/new"}`, site.ID), 403)
+	post(share, "protected", request, 403)
+	check(t, req(b, "DELETE", share+"/not-ours", ""), 403)
+	check(t, req(b, "DELETE", share+"/sample", ""), 200)
 	post(root+"/logout", "out", "", 200)
 	check(t, req(b, "GET", remote+"Demo", ""), 403)
 	check(t, req(b, "GET", "/capacity"+dir+"Album", ""), 403)
