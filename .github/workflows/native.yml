@@ -66,7 +66,11 @@ jobs:
           if [[ -n "${{ matrix.target }}" ]]; then rustup target add "${{ matrix.target }}"; fi
           if [[ "${{ matrix.host }}" == ios ]]; then
             echo "IPHONEOS_DEPLOYMENT_TARGET=15.0" >> "$GITHUB_ENV"
-            command -v xcodegen || brew install xcodegen
+            curl -fLsS --retry 4 --retry-all-errors -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+            echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+            unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+            "$RUNNER_TEMP/xcodegen/bin/xcodegen" --version
+            echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
             command -v pod || brew install cocoapods
           elif [[ "${{ matrix.host }}" == android ]]; then
             echo "NDK_HOME=$ANDROID_NDK_HOME" >> "$GITHUB_ENV"
@@ -110,9 +114,8 @@ jobs:
         run: |
           cd frontend/src-tauri
           readelf -d target/aarch64-linux-android/debug/libdrive_shell.so | grep 'Shared library: \[libdrive.so\]'
-          nm -D gen/android/app/src/main/jniLibs/arm64-v8a/libdrive.so | grep ' T Java_drive_host_AndroidVault_bind$'
-          nm -D gen/android/app/src/main/jniLibs/arm64-v8a/libdrive.so | grep ' T Java_drive_host_NativePlayer_bind"$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)"
-          javac -classpath "$jar" -d "$RUNNER_TEMP/vault" gen/android/app/src/main/java/drive/host/AndroidVault.java
-
+          nm -D gen/android/app/src/main/jniLibs/arm64-v8a/libdrive.so > "$RUNNER_TEMP/symbols"
+          grep ' T Java_drive_host_AndroidVault_bind$' "$RUNNER_TEMP/symbols"
+          grep ' T Java_drive_host_NativePlayer_bind$' "$RUNNER_TEMP/symbols"
           jar="$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)"
           javac -classpath "$jar" -d "$RUNNER_TEMP/vault" gen/android/app/src/main/java/drive/host/AndroidVault.java
