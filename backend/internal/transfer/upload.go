@@ -44,18 +44,28 @@ func (s Session) Change() store.Change {
 // Caller serializes operations per session. A crash before the offset commit
 // leaves an uncommitted suffix, overwritten at the next acknowledged offset.
 func (s *Session) Chunk(ctx context.Context, db *store.Store, dir string, offset int64, data []byte, hash string) error {
-	start, _ := strconv.ParseInt(s.Upload.Offset, 10, 64)
-	size, _ := strconv.ParseInt(s.Upload.Size, 10, 64)
+	start, e1 := strconv.ParseInt(s.Upload.Offset, 10, 64)
+	size, e2 := strconv.ParseInt(s.Upload.Size, 10, 64)
+	if e1 != nil || e2 != nil || start < 0 || size < start {
+		return jobs.Conflict
+	}
 	n := int64(len(data))
 	digest := sha256.Sum256(data)
 	if s.Sealed || n == 0 || n > MaxChunk || offset < 0 || offset > start || n > size-offset || hex.EncodeToString(digest[:]) != hash {
 		return jobs.Conflict
 	}
-	f, err := os.OpenFile(s.File(dir), os.O_CREATE|os.O_RDWR, 0600)
+	flags := os.O_RDWR
+	if start == 0 {
+		flags |= os.O_CREATE
+	}
+	f, err := os.OpenFile(s.File(dir), flags, 0600)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() || st.Size() < start {
+		return jobs.Conflict
+	}
 	if offset < start {
 		h := sha256.New()
 		if offset+n > start {
@@ -75,6 +85,11 @@ func (s *Session) Chunk(ctx context.Context, db *store.Store, dir string, offset
 	if err = f.Sync(); err != nil {
 		return err
 	}
-	s.Upload.Offset = strconv.FormatInt(start+n, 10)
-	return db.Batch(ctx, s.Change())
+	next := *s
+	next.Upload.Offset = strconv.FormatInt(start+n, 10)
+	if err := db.Batch(ctx, next.Change()); err != nil {
+		return err
+	}
+	*s = next
+	return nil
 }

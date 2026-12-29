@@ -9,6 +9,7 @@ import (
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/tools"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"path"
 	"path/filepath"
@@ -107,6 +108,12 @@ func (e Env) Read(ctx context.Context, t Target) (io.ReadCloser, int64, error) {
 	resp, err := c.Stream(ctx, t.Remote.Path, "")
 	if err != nil {
 		return nil, 0, err
+	}
+	tag := resp.Header.Get("ETag")
+	if resp.ContentLength > 0 && len(tag) > 2 && strings.HasPrefix(tag, "\"") && strings.HasSuffix(tag, "\"") {
+		return &resumable{body: resp.Body, size: resp.ContentLength, tag: tag, ctx: ctx, open: func(span string) (*http.Response, error) {
+			return c.Stream(ctx, t.Remote.Path, span)
+		}}, resp.ContentLength, nil
 	}
 	return resp.Body, resp.ContentLength, nil
 }

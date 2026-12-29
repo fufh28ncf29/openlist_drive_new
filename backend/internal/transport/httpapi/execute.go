@@ -245,11 +245,22 @@ func (s *server) dispatch(parent context.Context, t jobs.Task, report jobs.Repor
 		if err = json.Unmarshal(t.Input, &u); err != nil {
 			return err
 		}
-		f, err := os.OpenFile(u.File(env.Temp), os.O_CREATE|os.O_RDONLY, 0600)
+		n, parseErr := strconv.ParseInt(u.Upload.Size, 10, 64)
+		if parseErr != nil || n < 0 || u.Upload.Offset != u.Upload.Size {
+			return jobs.Conflict
+		}
+		flags := os.O_RDONLY
+		if n == 0 {
+			flags |= os.O_CREATE
+		}
+		f, err := os.OpenFile(u.File(env.Temp), flags, 0600)
 		if err != nil {
 			return err
 		}
-		n, _ := strconv.ParseInt(u.Upload.Size, 10, 64)
+		if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() || st.Size() != n {
+			f.Close()
+			return jobs.Conflict
+		}
 		err = env.Write(ctx, transfer.Target{Remote: &u.Input.Destination}, f, n, u.Input.Checksum, u.Input.Collision, report)
 		f.Close()
 		if err != nil {
