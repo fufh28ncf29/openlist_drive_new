@@ -16,7 +16,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   shell:
-    if: ${{ !startsWith(github.event.head_commit.message, 'device-release: ') }}
+    if: >-
+      !startsWith(github.event.head_commit.message, 'device-release: ')
     name: ${{ matrix.platform }}
     strategy:
       fail-fast: false
@@ -110,5 +111,8 @@ jobs:
           cd frontend/src-tauri
           readelf -d target/aarch64-linux-android/debug/libdrive_shell.so | grep 'Shared library: \[libdrive.so\]'
           nm -D gen/android/app/src/main/jniLibs/arm64-v8a/libdrive.so | grep ' T Java_drive_host_AndroidVault_bind$'
+          nm -D gen/android/app/src/main/jniLibs/arm64-v8a/libdrive.so | grep ' T Java_drive_host_NativePlayer_bind"$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)"
+          javac -classpath "$jar" -d "$RUNNER_TEMP/vault" gen/android/app/src/main/java/drive/host/AndroidVault.java
+
           jar="$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)"
           javac -classpath "$jar" -d "$RUNNER_TEMP/vault" gen/android/app/src/main/java/drive/host/AndroidVault.java
