@@ -21,6 +21,11 @@
 
 ## 回归证据
 
+### 四端发布记录
+
+- [device.7 的发布任务](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52575102650) 在 Windows 的迁移工具测试失败，勿把其他平台单独上传的附件当作成套版本。修复后四端重新从同一提交构建。
+- Glass 迁移工具对重定向输出明确使用 UTF-8。自动化用 ASCII 默认编码模拟受限终端。Windows 检查输出目录的受保护 DACL 和两个文件的授权主体，Unix 仍检查 0700 / 0600。本地 macOS 隔离目录通过 11 项打包与迁移测试。
+
 ### P1-02 独立站点、只读保护和分享
 
 - [Go 检查](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52573448007) 在 `2665c50` 通过依赖、格式、单测、竞态、vet 和入口编译。新增 TestStandaloneDAV、TestWebDAVSiteLifecycle 及 TestRemoteBrowseAndRecovery 分享和保护用例。

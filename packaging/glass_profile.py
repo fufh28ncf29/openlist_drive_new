@@ -8,6 +8,7 @@ from pathlib import Path, PurePosixPath
 import re
 import shutil
 import sqlite3
+import sys
 import tempfile
 
 TABLES = {
@@ -718,11 +719,11 @@ def _atomic_write_outputs(out_dir, files):
         for name, body in files:
             tmp_path = out_dir / (".tmp-" + name)
             fd = os.open(tmp_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            staged.append((tmp_path, out_dir / name))
             with os.fdopen(fd, "wb") as f:
                 f.write(body)
                 f.flush()
                 os.fsync(f.fileno())
-            staged.append((tmp_path, out_dir / name))
         for tmp_path, dst_path in staged:
             os.replace(tmp_path, dst_path)
     except Exception:
@@ -749,6 +750,10 @@ def main():
         args.out,
         [("glass-profile.json", data), ("report.json", json.dumps(report, ensure_ascii=False, allow_nan=False).encode())],
     )
+    # A redirected Windows stdout may use a legacy code page. The conversion
+    # has already committed both files, so never fail on its Chinese summary.
+    if not sys.stdout.isatty() and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     print("已转换", len(result["profile"]["entries"]), "项。请在本地检查明文报告并妥善保管两个文件。")
 
 
