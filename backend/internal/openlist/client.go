@@ -160,6 +160,7 @@ func (c Client) Authenticate(ctx context.Context, in Login) (Client, Account, er
 // List does not release an incomplete listing if a later page fails.
 func (c Client) List(ctx context.Context, dir string, refresh bool) ([]Item, error) {
 	var all []Item
+	seen := map[string]bool{}
 	total := -1
 	for page := 1; ; page++ {
 		var part struct {
@@ -174,6 +175,13 @@ func (c Client) List(ctx context.Context, dir string, refresh bool) ([]Item, err
 			return nil, ErrUpstream
 		}
 		total = *part.Total
+		// An overlapping page can hide a missing sibling even when the total matches.
+		for _, item := range part.Content {
+			if item.Name == "" || seen[item.Name] {
+				return nil, ErrUpstream
+			}
+			seen[item.Name] = true
+		}
 		all = append(all, part.Content...)
 		if len(all) == total {
 			return all, nil

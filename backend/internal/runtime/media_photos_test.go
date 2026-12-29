@@ -11,7 +11,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
+	"time"
 
+	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/jobs"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/media/photos"
 )
 
@@ -121,5 +123,53 @@ func TestPhotoAlbum(t *testing.T) {
 	f.call("GET", endpoint, "", 404, nil)
 	if _, err := os.Stat(filepath.Join(f.remote, "Z.HEIC")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAlbumTimeoutKeepsLastSnapshot(t *testing.T) {
+	f := fixtureAt(t, t.TempDir())
+	var pngData bytes.Buffer
+	if err := png.Encode(&pngData, image.NewRGBA(image.Rect(0, 0, 10, 10))); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, f.remote, "original.png", pngData.String())
+	var lib photos.Library
+	f.call("POST", "/libraries", fmt.Sprintf(`{"root":{"siteId":%q,"path":"/"},"kind":"photos","recursive":true,"exclude":[]}`, f.site), 201, &lib)
+	scan := "/libraries/" + lib.ID + "/scans"
+	body := `{"mode":"full","refreshMetadata":true}`
+	f.run(scan, body)
+	var album struct{ Items []photos.Photo }
+	read := func() string {
+		f.call("GET", "/photos?libraryId="+lib.ID, "", 200, &album)
+		if len(album.Items) != 1 {
+			t.Fatal("album replaced", len(album.Items))
+		}
+		return album.Items[0].ID
+	}
+	id := read()
+	dir := filepath.Join(f.remote, "timeout-fixture")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, f.remote, "new.png", pngData.String())
+	var j jobs.Job
+	f.call("POST", scan, body, 202, &j)
+	for i := 0; i < 400; i++ {
+		f.call("GET", "/jobs/"+j.ID, "", 200, &j)
+		if j.State == "failed" || j.State == "partial" {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if j.State != "failed" && j.State != "partial" || read() != id {
+		t.Fatal("timeout did not preserve snapshot", j.State)
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	f.run(scan, body)
+	f.call("GET", "/photos?libraryId="+lib.ID, "", 200, &album)
+	if len(album.Items) != 2 {
+		t.Fatal("retry failed")
 	}
 }

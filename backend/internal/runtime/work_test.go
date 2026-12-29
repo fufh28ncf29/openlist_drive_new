@@ -64,6 +64,10 @@ func fixtureWithRenameFault(t *testing.T, remote, reject string) *fixture {
 		case "/api/me":
 			send(map[string]any{"id": 1, "username": "demo"})
 		case "/api/fs/list":
+			if in.Path == "/timeout-fixture" {
+				w.WriteHeader(http.StatusGatewayTimeout)
+				return
+			}
 			list, err := os.ReadDir(disk(in.Path))
 			if err != nil {
 				w.WriteHeader(404)

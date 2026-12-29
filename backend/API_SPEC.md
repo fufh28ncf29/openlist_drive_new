@@ -5,7 +5,7 @@
 ## 1. 传输约定
 
 - 宿主私有启动结果 Bootstrap，非 HTTP 接口。baseUrl 形如 http://127.0.0.1:49152/v1，wsUrl 形如 ws://127.0.0.1:49152/v1/events。每次启动生成新 instanceId 和随机令牌。除允许来源的 CORS 预检、WS 握手外均要求 `Authorization: Bearer <token>`，含下载和 Range。只接受绑定的 Host 与端口，校验宿主明确登记的 Origin，无 Origin 的原生客户端仍需鉴权。禁止 URL 令牌、Cookie 鉴权、任意代理及原始日志回传。
-- 路径均相对 /v1，花括号为 URL 编码的 ID。GET 输入是查询参数，DELETE 无请求体，其他方法默认 UTF-8 JSON。数组查询重复同名键。PATCH 省略字段保持原值，显式 null 仅用于可空字段。JSON 拒绝未知请求字段，响应可增加字段。默认请求上限 1 MiB，字节流例外。
+- 路径均相对 /v1，花括号为 URL 编码的 ID。GET 输入是查询参数，DELETE 无请求体，其他方法默认 UTF-8 JSON。数组查询重复同名键。PATCH 省略字段保持原值，显式 null 仅用于可空字段。JSON 拒绝未知请求字段，响应可增加字段。默认请求上限 1 MiB，字节流及下方 /profile 系列例外。
 - 表内输出 T 表示 HTTP 200 的 Success<T>，标有 201 为创建，202 表示任务已持久化，未保证完成。Bytes 为裸字节流，断点返回 206 和 Content-Range，范围错误 416。OPTIONS 预检成功 204。响应带 X-Request-Id，包含私人数据时 Cache-Control 为 no-store。
 - 所有 POST 必传 Idempotency-Key，按实例所属配置、站点、方法和路径隔离，同键同内容 24 小时复用原结果，同键异内容 409。WS 票据每次用新键，已消费不重新签发。资源带 rev 时 PUT/PATCH/DELETE 需 If-Match，首次 PUT 用 If-None-Match: *，过期 412，缺失 428。动作存在 rev 字段时显式传入预期版本。分片以 offset 和哈希代替 If-Match。任务结果以查询为准。
 - 页大小 1–200，默认 60。cursor 绑定过滤条件、排序、站点与快照。末页 next=null，快照失效 410 后从第一页重查。路径为站点内绝对路径，禁止越根、NUL 和二次解码。Local 仅引用宿主预先授权根下的相对路径，须校验符号链接与重解析点。秘密字段仅写，任何响应、错误、事件和导出均不得含上游密码、上游令牌或带签名上游地址。
@@ -91,6 +91,28 @@ capabilities 固定键包含 localKernel、systemSQLite、range、rclone、ffmpe
 阶段 4 先开放本机站点 local 的驱动与存储管理。WebDav 创建要求 enabled=true、单层 mountPath、options.address 为 HTTPS、options.username 非空、secrets.password 非空。PUT 仅允许更新本应用创建的挂载密码，省略 secrets 时保持原值。修改和移除需 If-Match，移除只解绑并清理目录索引。上游保存凭据，前端响应不返回密码、任意 addition 或驱动错误文本。loaded 表示驱动已加载，连接在实际打开目录时验证。对 managed 挂载也可 PUT {"enabled":bool} 切换状态，仍需 If-Match。
 
 官方备份 JSON 在前端预览，按选中项逐一 POST，使用独立 Idempotency-Key。BackupMount 为 backend/internal/openlist/restore.go 中定义的字段子集，至少含 driver、mount_path 和 JSON 字符串 addition。服务端校验已注册驱动、允许列表、路径和现有挂载，重新分配 ID。Storage.status 为 error 时记录已持久化但驱动加载失败。DriverField 来自内核表单定义，含 name、type、default、options、required。仅 restorable 驱动可通过该入口创建。
+
+### 2.1 P0 恢复与原生播放接口（已接入）
+
+上述 /migration/inspect 和 /migration/apply 属于规划。Glass 的实际入口为离线转换器和下面的资料预览。详见 [操作步骤](../docs/P0_RECOVERY.md)。
+
+资料接口均为 POST，要求当前登录的 siteId 和本机 API 鉴权，请求上限 17 MiB，禁止记录原始请求。ProfileInput = {siteId, archive, password, preferences?}。preferences 默认为 false，控制是否恢复全局并发数与缓存预算。New 的 archive 为 openlist-drive-sealed-v1，salt、nonce、body 使用标准 Base64，密码按 UTF-8 处理，PBKDF2-HMAC-SHA256 600000 次、16 字节随机盐、32 字节密钥，AES-256-GCM 以格式名作为附加认证数据。glass-profile-v1 明文仅允许 format 和 profile，拒绝凭据挂载与偏好。
+
+| 接口 | 输入 | 成功响应 data 与约束 |
+| --- | --- | --- |
+| POST /profile/export | {siteId,password,includeMounts?} | {archive,entries,mounts,skipped}。含挂载只限本机，默认关闭。明文负载至多 11 MiB |
+| POST /profile/preview | ProfileInput | {source,target,mounts,omitted,preferences,plan}。plan 含 added、conflicts、skipped、counts、token。最多 50000 条。无写入 |
+| POST /profile/restore | ProfileInput 加 token | 事务内重新生成相同计划并核验摘要，返回结构同预览。只插入缺失项，不向其他设备重发。响应丢失时重新预览 |
+| POST /profile/undo | {siteId} | true。仅撤销该站点最近一次有变动的资料恢复，检查全部新增记录和曾覆盖的偏好，无法还原时整笔回滚 |
+| POST /profile/mounts | {siteId,archive,password} | 数组，每项只有 index、driver、mount_path、source。不会返回 addition |
+| POST /profile/mount | 上一行输入加 index | 201 Storage。要求本机内核，解密后重新校验已有路径、驱动和依赖。重试前读取现有挂载 |
+| POST /player | {fileId,positionMs} | {id}，取代此前会话，原片地址最长有效 6 小时 |
+| GET /player | 无 | {active,id?,issue?}。issue 可能为 expired、changed、save、playback 或空字符串 |
+| DELETE /player | 无，If-Match 携带带引号的会话 id | true。当前存在其他会话时返回 412，不撤销新的串流 |
+
+对启用中的导入挂载，PUT /sites/local/storages/{id} 可单独提交 {cacheMinutes}（整数 0 到 525600）。完整更新需重填驱动配置。源盘未加载返回 409 source_unavailable，失败后已核对原配置返回 409 config_restored，回退无法核验返回 502 rollback_unknown。
+
+跨设备增量的 favorites、progress、tags、watched 使用站点绝对路径。highlights 用书签 ID 加冒号再接文件路径，playlists 使用去掉站点前缀的 ID，trackIds 在传输时为路径。接收端按站点索引还原，重建本机 rev。未知路径、序号缺口均不推进本次事务的游标。preferences 仅含 parallel 与 cacheBytes。
 
 ## 3. 文件、索引、预览与分享
 
