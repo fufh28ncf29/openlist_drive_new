@@ -926,8 +926,14 @@ test("protect a folder and remove protection in site settings", async ({ page: p
     await button(p, "服务与诊断").click();
     await button(p, "管理站点").click();
     const site = p.getByRole("dialog").locator(".work-block").filter({ hasText: "示例空间" });
-    await site.getByLabel("只读目录").fill(protect ? "/文档资料" : "");
+    const roots = site.getByLabel("只读目录");
+    await expect(roots).toHaveValue(protect ? "" : "/文档资料");
+    const value = protect ? "/文档资料" : "";
+    await roots.fill(value);
+    await expect(roots).toHaveValue(value);
+    const saved = p.waitForResponse(r => r.request().method() === "PATCH" && r.url().includes("/sites/"));
     await site.getByRole("button", { name: "保存只读策略" }).click();
+    expect((await (await saved).json()).data.readOnlyPaths).toBe(value);
     await expect(p.locator("dialog")).toHaveCount(0);
     await button(p, "全部文件").click();
     await entry(p, "文档资料").click();
