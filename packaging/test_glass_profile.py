@@ -1,4 +1,5 @@
 import json
+import os
 import sqlite3
 import subprocess
 import sys
@@ -222,13 +223,39 @@ class GlassTests(unittest.TestCase):
             conn.close()
             proc = subprocess.run(
                 [sys.executable, str(Path(__file__).with_name("glass_profile.py")), str(src), "--site", "a", "--out", str(out_dir)],
-                capture_output=True, text=True, check=True,
+                capture_output=True, encoding="utf-8", errors="replace",
+                env={**os.environ, "PYTHONIOENCODING": "ascii"},
             )
+            self.assertEqual(proc.returncode, 0, proc.stderr.strip())
             self.assertIn("已转换 1 项", proc.stdout)
             profile_path = out_dir / "glass-profile.json"
             report_path = out_dir / "report.json"
             self.assertTrue(profile_path.exists() and report_path.exists())
-            self.assertEqual(out_dir.stat().st_mode & 0o777, 0o700)
-            self.assertEqual(profile_path.stat().st_mode & 0o777, 0o600)
-            self.assertEqual(report_path.stat().st_mode & 0o777, 0o600)
+            if os.name == "nt":
+                # Windows st_mode cannot describe a DACL. CPython 3.12.10
+                # creates a protected directory for mkdir(mode=0o700).
+                script = r"""
+$ErrorActionPreference = 'Stop'
+$dir = $env:GLASS_TEST_OUTPUT
+$sid = [System.Security.Principal.SecurityIdentifier]
+$me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$allowed = @('S-1-5-18', 'S-1-5-32-544', 'S-1-3-4', $me)
+if (-not (Get-Acl -LiteralPath $dir).AreAccessRulesProtected) { throw 'unprotected output' }
+foreach ($item in @($dir, (Join-Path $dir 'glass-profile.json'), (Join-Path $dir 'report.json'))) {
+    $acl = Get-Acl -LiteralPath $item
+    $rules = @($acl.GetAccessRules($true, $true, $sid) | Where-Object { $_.AccessControlType -eq 'Allow' })
+    if (!$rules.Count) { throw 'missing access rules' }
+    foreach ($rule in $rules) {
+        if ($rule.IdentityReference.Value -notin $allowed) { throw 'unexpected reader' }
+    }
+}
+"""
+                subprocess.run(
+                    ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+                    env={**os.environ, "GLASS_TEST_OUTPUT": str(out_dir)}, check=True,
+                )
+            else:
+                self.assertEqual(out_dir.stat().st_mode & 0o777, 0o700)
+                self.assertEqual(profile_path.stat().st_mode & 0o777, 0o600)
+                self.assertEqual(report_path.stat().st_mode & 0o777, 0o600)
             self.assertFalse(list(out_dir.glob(".tmp-*")))

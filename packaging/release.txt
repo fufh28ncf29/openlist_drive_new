@@ -1,1 +1,1 @@
-2026-12-30 • P1-02 • standalone WebDAV, read-only policies, expiring links, remote search, quota and ranged PDF • all four clients
+2026-12-30 • P1-02 • all four clients • Windows-compatible migration validation and UTF-8 output
