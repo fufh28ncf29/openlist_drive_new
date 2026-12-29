@@ -138,7 +138,25 @@ func (s *server) mounts(w response, r *http.Request, route, site string, a *sess
 			}
 			return 200, map[string]bool{"ok": true}
 		}
-		if current.Restore || !current.Enabled {
+		if current.Restore && current.Enabled {
+			var in openlist.BackupMount
+			if wire.Object(raw, &in) != nil || in.Driver != current.Driver || in.Mount != current.Mount || !validBackupMount(in) {
+				w.fail(422, "validation_failed")
+				return 0, nil
+			}
+			result, err := a.client.ReplaceAddition(ctx, id, in)
+			if err != nil {
+				remoteError(w, err)
+				return 0, nil
+			}
+			if err = s.Store.ForgetMount(ctx, site, current.Mount); err != nil {
+				workError(w, err)
+				return 0, nil
+			}
+			s.started = time.Now()
+			return 200, result
+		}
+		if !current.Enabled {
 			w.fail(403, "forbidden")
 			return 0, nil
 		}

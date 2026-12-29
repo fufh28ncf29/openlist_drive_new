@@ -29,7 +29,7 @@ def apple_project():
         if token not in source or "OTHER_LDFLAGS =" in source:
             raise RuntimeError("review updated Xcode linker settings")
         source = source.replace(token, token + '\n\t\t\t\t' + mark +
-            ' OTHER_LDFLAGS = ("$(inherited)", "-lsqlite3", "-lresolv", "-framework", "SystemConfiguration", "-framework", "CoreFoundation",);')
+            ' OTHER_LDFLAGS = ("$(inherited)", "-lsqlite3", "-lresolv", "-framework", "SystemConfiguration", "-framework", "CoreFoundation", "-framework", "AVFoundation", "-framework", "AVKit", "-framework", "CoreMedia",);')
         project.write_text(source)
     run("xcodebuild", "-list", "-project", project.parent, cwd=APPLE)
 
@@ -71,7 +71,7 @@ def ios_check(release):
     clang = subprocess.check_output(["xcrun","--sdk","iphoneos","--find","clang"], text=True).strip()
     swift = Path(clang).parents[1] / "lib/swift/iphoneos"
     main, = APPLE.glob("Sources/*/main.mm")
-    frameworks = ["CoreFoundation","SystemConfiguration","CoreGraphics","Metal","MetalKit",
+    frameworks = ["AVFoundation","AVKit","CoreMedia","CoreFoundation","SystemConfiguration","CoreGraphics","Metal","MetalKit",
                   "QuartzCore","Security","UIKit","WebKit","Foundation"]
     binary = release / "drive-ios-probe"
     run("xcrun","--sdk","iphoneos","clang++","-target","arm64-apple-ios15.0",

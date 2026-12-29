@@ -65,7 +65,7 @@ export function Mounts({ close }: { close: () => void }) {
   return (
     <Modal label="OpenList 后台管理" close={() => { if (!w.busy && !importing) close(); }}>
       {mode === "driver" ? (
-        <DriverForm drivers={drivers.data?.filter((d) => d.restorable && d.additional?.length) || []} back={done} lock={setImporting} />
+        <DriverForm target={selected} drivers={drivers.data?.filter((d) => d.restorable && d.additional?.length) || []} back={done} lock={setImporting} />
       ) : mode === "restore" ? (
         <Restore back={done} busy={importing} setBusy={setImporting} />
       ) : mode === "browse" ? (
@@ -107,6 +107,11 @@ export function Mounts({ close }: { close: () => void }) {
                       }, m.enabled ? "挂载已停用" : "挂载已启用")}>
                         {m.enabled ? "停用" : "启用"}
                       </button>
+                      {m.imported && m.enabled && drivers.data?.some((d) => d.name === m.driver && d.restorable && d.additional?.length) && (
+                        <button className="btn" disabled={w.busy} onClick={() => { select(m); set("driver"); }}>
+                          重新配置
+                        </button>
+                      )}
                       {!m.imported && m.enabled && <button
                         className="btn"
                         disabled={w.busy}

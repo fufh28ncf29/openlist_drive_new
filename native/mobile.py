@@ -36,16 +36,36 @@ def wire_android(project):
     vault = main / "java/drive/host/AndroidVault.java"
     vault.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(ROOT / "native/android/AndroidVault.java", vault)
+    shutil.copyfile(ROOT / "native/player/NativePlayer.java", vault.with_name("NativePlayer.java"))
+    gradle = project / "app/build.gradle.kts"
+    base = gradle.read_text(encoding="utf-8").split("// Drive native playback")[0]
+    extra = """// Drive native playback
+dependencies {
+    implementation("androidx.media3:media3-exoplayer:1.5.1")
+    implementation("androidx.media3:media3-ui:1.5.1")
+}
+"""
+    if os.environ.get("TEMPORARY_KEY") == "true":
+        suffix = ".preview%dr%d" % (int(os.environ["GITHUB_RUN_ID"]),int(os.environ["GITHUB_RUN_ATTEMPT"]))
+        extra += 'android { defaultConfig { applicationIdSuffix = "' + suffix + '" } }\n'
+        strings = main / "res/values/strings.xml"
+        if strings.is_file():
+            labels = ET.parse(strings)
+            for label in labels.findall("string"):
+                if label.get("name") in ("app_name","main_activity_title"):
+                    label.text = "OpenList Drive Test " + os.environ["GITHUB_RUN_NUMBER"]
+            labels.write(strings, encoding="utf-8", xml_declaration=True)
+    gradle.write_text(base.rstrip()+"\n"+extra, encoding="utf-8")
     activity, = (main / "java").rglob("MainActivity.kt")
     code = activity.read_text(encoding="utf-8")
-    hook = "drive.host.AndroidVault.install(BuildConfig.DEBUG)"
+    hook = "drive.host.AndroidVault.install(BuildConfig.DEBUG)\n    drive.host.NativePlayer.install(this)"
     if hook not in code:
         if code.count("super.onCreate(savedInstanceState)") != 1:
             raise ValueError("unexpected Tauri Activity")
         activity.write_text(code.replace("super.onCreate(savedInstanceState)",
                             hook + "\n    super.onCreate(savedInstanceState)"), encoding="utf-8")
     rules = project / "app/proguard-rules.pro"
-    keep = "-keep class drive.host.AndroidVault { *; }"
+    keep = "-keep class drive.host.AndroidVault { *; }\n-keep class drive.host.NativePlayer { *; }"
     if keep not in rules.read_text(encoding="utf-8"):
         with rules.open("a", encoding="utf-8") as handle:
             handle.write("\n" + keep + "\n")

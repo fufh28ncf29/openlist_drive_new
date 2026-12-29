@@ -28,6 +28,30 @@ mod platform {
             std::env::current_exe()?
                 .with_file_name(format!("drive-sidecar{}", std::env::consts::EXE_SUFFIX)),
         );
+        let parent = std::env::current_exe()?
+            .parent()
+            .ok_or("missing program directory")?
+            .to_path_buf();
+        #[cfg(target_os = "macos")]
+        let media = parent
+            .join("../Resources/DriveMedia")
+            .join(std::env::consts::ARCH);
+        #[cfg(not(target_os = "macos"))]
+        let media = parent.join("DriveMedia");
+        for (key, name) in [
+            ("DRIVE_FFMPEG", "ffmpeg"),
+            ("DRIVE_FFPROBE", "ffprobe"),
+            ("DRIVE_MPV", "mpv"),
+        ] {
+            let file = if cfg!(target_os = "macos") && name == "mpv" {
+                media.join("mpv.app/Contents/MacOS/mpv")
+            } else {
+                media.join(format!("{}{}", name, std::env::consts::EXE_SUFFIX))
+            };
+            if file.is_file() {
+                command.env(key, file);
+            }
+        }
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;

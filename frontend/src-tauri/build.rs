@@ -29,6 +29,9 @@ fn main() {
             println!("cargo:rustc-link-lib=framework=Security");
             println!("cargo:rustc-link-lib=framework=CoreFoundation");
             println!("cargo:rustc-link-lib=framework=SystemConfiguration");
+            for name in ["AVKit", "AVFoundation", "CoreMedia", "UIKit"] {
+                println!("cargo:rustc-link-lib=framework={name}");
+            }
             println!("cargo:rustc-link-lib=resolv");
         } else {
             println!("cargo:rustc-link-lib=dylib=drive");

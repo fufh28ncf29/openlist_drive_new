@@ -16,6 +16,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   shell:
+    if: ${{ !startsWith(github.event.head_commit.message, 'device-release: ') }}
     name: ${{ matrix.platform }}
     strategy:
       fail-fast: false

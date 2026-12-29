@@ -45,6 +45,12 @@ def main():
         subprocess.run([tools/"apksigner","sign","--ks",store,"--ks-key-alias",alias,
             "--ks-pass","env:STORE_PASS","--key-pass","env:KEY_PASS","--out",apk,aligned],
             env=dict(os.environ,STORE_PASS=password,KEY_PASS=key_password),check=True)
+    if os.environ.get("TEMPORARY_KEY") == "true":
+        label = subprocess.check_output([tools/"aapt","dump","badging",apk],text=True)
+        expected = ".preview" + os.environ["GITHUB_RUN_ID"] + "r" + os.environ["GITHUB_RUN_ATTEMPT"]
+        if expected + "'" not in label.splitlines()[0]:
+            raise RuntimeError("test package not isolated")
+        print(label.splitlines()[0])
     subprocess.run([tools/"zipalign","-c","-P","16","4",apk],check=True)
     subprocess.run([tools/"apksigner","verify","--verbose","--print-certs",apk],check=True)
 

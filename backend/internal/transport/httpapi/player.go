@@ -89,7 +89,7 @@ func (s *server) play(w response, r *http.Request) {
 		started = NativeLaunch(address, in.Ms)
 	} else if exe := mpvPath(); exe != "" {
 		cmd := exec.CommandContext(ctx, exe, "--no-config", "--no-terminal", "--no-ytdl", "--no-resume-playback",
-			"--force-window=yes", "--hwdec=auto-safe", "--cache=yes", "--demuxer-max-bytes=96MiB",
+			"--player-operation-mode=cplayer", "--idle=no", "--keep-open=no", "--force-window=yes", "--hwdec=auto-safe", "--cache=yes", "--demuxer-max-bytes=96MiB",
 			"--demuxer-max-back-bytes=24MiB", "--network-timeout=20", "--title=OpenList Drive",
 			"--start="+strconv.FormatFloat(float64(in.Ms)/1000, 'f', 3, 64), "--playlist=-")
 		cmd.Stdin = strings.NewReader("#EXTM3U\n" + address + "\n")

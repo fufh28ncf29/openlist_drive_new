@@ -85,7 +85,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.select.outputs.targets) }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       UNIVERSAL_MAC: ${{ matrix.name == 'macos' && contains(matrix.os,'intel') }}
     defaults:
@@ -134,6 +134,24 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: actions/cache@v4
+        if: matrix.host == 'desktop'
+        with:
+          path: ${{ runner.temp }}/media-cache
+          key: media-${{ runner.os }}-${{ hashFiles('packaging/media-lock.json') }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-${{ matrix.name }}-${{ hashFiles('frontend/src-tauri/Cargo.lock') }}
+      - uses: actions/cache@v4
+        if: matrix.host == 'android'
+        with:
+          path: |
+            ~/.gradle/wrapper
+            ~/.gradle/caches/modules-2
+          key: gradle-${{ hashFiles('native/mobile.py','frontend/src-tauri/Cargo.lock') }}
       - name: Test export validation
         run: python -m unittest discover -s packaging
       - name: Prepare native toolchains
@@ -168,6 +186,8 @@ jobs:
           exit 1
       - name: Prepare mobile project
         if: matrix.host != 'desktop'
+        env:
+          TEMPORARY_KEY: ${{ inputs.temporary_android_key }}
         run: python native/mobile.py ${{ matrix.host }}
       - name: Verify mobile release entry point
         if: matrix.host != 'desktop'
@@ -191,6 +211,8 @@ jobs:
           fi
 
       - name: Export device build
+        env:
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: '1'
         if: inputs.export
         run: python packaging/export.py ${{ matrix.name }}
       - name: Sign and verify Android APK
@@ -251,9 +273,11 @@ jobs:
           cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
           四端实机测试版。各端校验通过后独立上传，以附件列表为准。请先备份数据。
 
+          在视频预览中选择原生播放器。桌面随包提供 mpv、FFmpeg 和 ffprobe，Android 使用 Media3，iOS 使用 AVPlayer。各平台格式支持依设备而异。
+
           - Windows x64 使用 EXE，未做发行签名。
           - macOS 使用 DMG，universal 包支持 Intel 和 Apple Silicon，应用为本地签名，未经公证。
-          - Android ARM64 使用 APK。文件名带 temporary 表示一次性签名，后续不能覆盖安装，卸载会清除本地数据。
+          - Android ARM64 使用 APK。文件名带 temporary 表示一次性签名，使用独立应用 ID，可与旧版并存，数据独立。请保留旧版直至确认数据已迁移。
           - iPhone 和 iPad 使用未签名 IPA，需要自行签名安装。LiveContainer 仍待实机验证。
 
           每个安装文件附对应的 SHA-256 校验值。自动化检查不代表真机验收。

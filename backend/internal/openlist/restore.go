@@ -78,3 +78,39 @@ func (c Client) DriverForms(ctx context.Context) (map[string]DriverForm, error) 
 	err := c.call(ctx, "/api/admin/driver/list", nil, &forms)
 	return forms, err
 }
+
+// ReplaceAddition never copies credentials to a new endpoint. Keep the
+// original storage's order, signing and cache policy, and verify the result.
+func (c Client) ReplaceAddition(ctx context.Context, id uint64, in BackupMount) (Storage, error) {
+	var old struct {
+		BackupMount
+		ID       uint64
+		Remark   string
+		Disabled bool
+	}
+	path := "/api/admin/storage/get?id=" + strconv.FormatUint(id, 10)
+	if err := c.call(ctx, path, nil, &old); err != nil {
+		return Storage{}, err
+	}
+	if old.ID != id || old.Driver != in.Driver || old.Mount != in.Mount || old.Remark != restoreMarker || old.Disabled {
+		return Storage{}, ErrUpstream
+	}
+	body := struct {
+		BackupMount
+		ID     uint64 `json:"id"`
+		Remark string `json:"remark"`
+		Proxy  bool   `json:"web_proxy"`
+		Policy string `json:"webdav_policy"`
+	}{old.BackupMount, id, restoreMarker, true, "native_proxy"}
+	body.Addition = in.Addition
+	var saved rawStorage
+	if c.call(ctx, "/api/admin/storage/update", body, nil) == nil &&
+		c.call(ctx, path, nil, &saved) == nil && uint64(saved.ID) == id &&
+		saved.Mount == in.Mount && saved.Driver == in.Driver && saved.Remark == restoreMarker && saved.Status == "work" {
+		return saved.public(), nil
+	}
+	// OpenList may persist a failed Init. Restore the previous configuration.
+	body.Addition = old.Addition
+	_ = c.call(ctx, "/api/admin/storage/update", body, nil)
+	return Storage{}, ErrUpstream
+}

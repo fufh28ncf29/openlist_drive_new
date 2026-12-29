@@ -54,13 +54,14 @@ function Input({ f }: { f: Field }) {
   </label>;
 }
 
-export function DriverForm({ drivers, back, lock }: {
+export function DriverForm({ drivers, back, lock, target }: {
+  target?: {id: string; rev: string; driver: string; mountPath: string} | undefined;
   drivers: Driver[];
   back: () => void;
   lock: (v: boolean) => void;
 }) {
   const w = useWork();
-  const [name, choose] = useState(drivers.find((d) => d.name === "Crypt")?.name || drivers[0]?.name);
+  const [name, choose] = useState(target?.driver || drivers.find((d) => d.name === "Crypt")?.name || drivers[0]?.name);
   const fields = drivers.find((d) => d.name === name)?.additional?.filter((f) => !f.name.includes("insecure")) || [];
   function save(d: FormData) {
     void w.run(async () => {
@@ -72,9 +73,9 @@ export function DriverForm({ drivers, back, lock }: {
       }
       lock(true);
       try {
-        const result = await write<{status: string}>("/sites/local/restore", {
+        const result = await write<{status: string}>(target ? "/sites/local/storages/" + target.id : "/sites/local/restore", {
           driver: name, mount_path: field(d, "mount"), addition: JSON.stringify(opts), cache_expiration: 30,
-        });
+        }, target ? "PUT" : "POST", target?.rev);
         if (result.status !== "loaded") throw Error("配置已保存，驱动未加载。请返回列表检查挂载和授权。");
         back();
       } finally {
@@ -85,13 +86,14 @@ export function DriverForm({ drivers, back, lock }: {
   }
   return <>
     <button className="btn" disabled={w.busy} onClick={back}>返回存储列表</button>
-    <WorkForm busy={w.busy} label="添加到本机" save={save}>
+    {target && <p>请重新填写全部连接参数和凭据。保存时会替换此挂载的驱动配置，原密码和令牌不会回填。请先保留原备份。</p>}
+    <WorkForm busy={w.busy} label={target ? "替换驱动配置" : "添加到本机"} save={save}>
       <label>存储驱动
-        <select value={name} disabled={w.busy} onChange={(e) => choose(e.target.value)}>
+        <select value={name} disabled={w.busy || !!target} onChange={(e) => choose(e.target.value)}>
           {drivers.map((d) => <option key={d.name}>{d.name}</option>)}
         </select>
       </label>
-      <label>挂载路径<input name="mount" required placeholder="/家庭相册" pattern="/.*" /></label>
+      <label>挂载路径<input name="mount" defaultValue={target?.mountPath} readOnly={!!target} required placeholder="/家庭相册" pattern="/.*" /></label>
       {name === "Crypt" && <small>请先挂载密文所在的网盘。读取已有加密目录时，密码、盐值和文件名规则须与原配置一致。</small>}
       {fields.map((f) => <Input key={name + ":" + f.name} f={f} />)}
       <small>请核对服务和令牌刷新地址。连接凭据会保存到本机 OpenList，部分驱动需要在服务商处另行授权。</small>

@@ -96,10 +96,18 @@ def desktop(target):
     mac = target == "macos"
     universal = mac and os.getenv("UNIVERSAL_MAC")=="true"
     target = ["--target","universal-apple-darwin"] if universal else []
-    tauri("bundle",*target,"--ci","--config",'{"bundle":{"active":true}}',"--bundles","app" if mac else "nsis")
+    import media_bundle
+    media_bundle.stage()
+    bundle = {"active": True}
+    if not mac:
+        bundle["resources"] = {"DriveMedia/": "DriveMedia/"}
+    tauri("bundle",*target,"--ci","--config",json.dumps({"bundle": bundle}),"--bundles","app" if mac else "nsis")
     if mac:
         release = TAURI/"target/universal-apple-darwin/release" if universal else RELEASE
         app = single(release / "bundle/macos","*.app")
+        media = app/"Contents/Resources/DriveMedia"
+        run("ditto",media_bundle.OUT,media)
+        media_bundle.verify(media)
         side = app / "Contents/MacOS/drive-sidecar"
         archs = ["arm64","x86_64"] if universal else ["arm64"]
         run("lipo",side,"-verify_arch",*archs)
@@ -122,6 +130,7 @@ def desktop(target):
             # Run the exact payload extracted from the installer in isolation.
             run("7z","x","-y","-o"+temp,exe)
             app = single(Path(temp), "**/openlist-drive.exe")
+            media_bundle.verify(app.parent/"DriveMedia")
             run(sys.executable,ROOT/"native/check_desktop.py",app)
         shutil.copy2(exe,OUT/"OpenListDrive-Windows-x64-setup.exe")
 

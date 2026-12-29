@@ -1,3 +1,3 @@
-- 已完成｜Go 服务、四端共用界面与四大中心、内嵌 OpenList、续播与兼容转码、Android Keystore。v0.3.0-device.1 后新增应用内后台、按驱动添加和启停挂载、官方 JSON 存储预览与选择性导入。
+- 已完成｜Go 服务、四端共用界面与四大中心、内嵌 OpenList、续播与兼容转码、Android Keystore。v0.3.0-device.1 后新增应用内后台、按驱动添加和启停挂载、官方 JSON 存储预览与选择性导入、导入项重新配置。桌面包集成 mpv、FFmpeg、ffprobe，移动端接入 Media3 和 AVPlayer。
 - 核心入口｜native/{prepare,mobile,smoke}.py，backend/{host,cmd/drive-sidecar,mobile/cbridge,internal/transport/httpapi}，frontend/{src-tauri/src/lib.rs,src/{main,Video,Mounts,DriverForm,Restore}.tsx}。详见 [使用说明](docs/NATIVE.md)。
-- 遗留｜裸 Go 调试构建仍用 Stub。全量配置导入导出、通用凭据编辑、旧库迁移和完整书源规则未完成。移动端仅 ARM64，真机、LiveContainer、跨重启凭据、真实 NAS 和长视频拖动待验。兼容转换依赖 FFmpeg，输入输出各限 2 GiB。
+- 遗留｜裸 Go 调试构建仍用 Stub。全量配置导入导出、部分字段保留更新、旧库迁移和完整书源规则未完成。移动端仅 ARM64，真机、LiveContainer、跨重启凭据、真实 NAS 和长视频拖动待验。兼容转换输入输出各限 2 GiB。原生播放未回写进度。临时签名 APK 与旧包独立。

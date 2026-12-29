@@ -167,6 +167,8 @@ func TestLinkedCore(t *testing.T) {
 	change("POST", restore, backup, "second", 409)
 	change("POST", restore, strings.Replace(backup, "WebDav", "Local", 1), "third", 422)
 	path = prefix + "/" + mounted.Data.ID
+	change("PUT", path, backup, "obsolete", 412)
+	change("PUT", path, strings.Replace(backup, "/恢复", "/其他", 1), mounted.Data.Rev, 422)
 	change("PUT", path, `{"enabled":false}`, mounted.Data.Rev, 200)
 	if !strings.Contains(string(read(path, "", 200)), `"disabled"`) {
 		t.Fatal("disable failed")
