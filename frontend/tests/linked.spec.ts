@@ -185,6 +185,7 @@ test("sealed backup, Glass preview, repeat and atomic undo", async ({ page }) =>
   };
   await inspect();
   await expect(page.getByText(/新增 1 项，保留已有或重复 0 项，跳过无效或未索引 1 项/)).toBeVisible();
+  await expect(page.getByText("未写入明细：文件未索引 · 1")).toBeVisible();
   await button("确认恢复到当前站点").click();
   await expect(page.getByText(/已恢复资料/)).toBeVisible();
   await inspect();

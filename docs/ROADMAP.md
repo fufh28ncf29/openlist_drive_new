@@ -2,7 +2,7 @@
 
 2026-12-29 · [先读项目要求](../AGENTS.md) · [逐项对照 Glass](GLASS_COMPARISON.md) · [现有构建与进度](../PROGRESS.md)
 
-P0 六项已推进到共享代码与自动化回归阶段。下方勾选表示该步有实现与对应证据，整项验收仍以最后一行的条件为准。先读 [验证记录](../PROGRESS.md) 和 [恢复手册](P0_RECOVERY.md)。下一步优先补 P0-03 旧书签与迁移故障恢复；设备可用时先验 P0-01。长期签名继续暂缓。
+P0 六项已推进到共享代码与自动化回归阶段。下方勾选表示该步有实现与对应证据，整项验收仍以最后一行的条件为准。先读 [验证记录](../PROGRESS.md) 和 [恢复手册](P0_RECOVERY.md)。P0-03 已完成可逆 EPUB CFI 映射、真实旧库字段变体、跨库重复范围与冲突撤回及断电 WAL 重启回归；无设备时下一步优先推进 P0-05 的跨进程下载续传与离线多范围冲突恢复，有设备时优先验 P0-01 与 P0-03 真实旧库。长期签名继续暂缓。
 
 | 阶段 | 交付目标 | 完成判据 |
 | --- | --- | --- |
@@ -35,9 +35,10 @@ P0 六项已推进到共享代码与自动化回归阶段。下方勾选表示�
 
 ### P0-03　配置备份、恢复与 Glass 数据迁移
 
-- [x] [New 资料备份](../frontend/src/Profile.tsx) 按当前站点加密导出，挂载凭据单独选择。恢复预览绑定目标站点与计划。已有数据优先，写入与最近一次撤销记录同事务，后续修改触发整笔撤销保护。挂载独立确认和恢复。
-- [x] [Glass 离线转换](../packaging/glass_profile.py) 只读处理两类库和 WAL 副本，输出来源指纹、旧键和逐条报告。支持收藏、可识别目录、时间进度、有明确字段的已看和路径歌单。参见 [数据映射与限制](P0_RECOVERY.md)。
-- [ ] **部分实现**。补 CFI 到章节的可逆映射、真实旧库字段变体、跨库重复范围核对和断电重启测试。当前需先登录目标站点。官方账户与全局认证设置维持跳过策略。验收时比较迁移前后数量和路径，保留旧客户端。
+- [x] [New 资料备份](../frontend/src/Profile.tsx) 按当前站点加密导出，挂载凭据单独选择。恢复预览绑定目标站点、计划与引用的 EPUB 文件版本，展示未写入明细（`reasons`）。已有数据与同 `(kind, root.path)` 媒体目录优先，写入与最近一次撤销记录同事务，后续修改触发整笔撤销保护。挂载独立确认和恢复。
+- [x] [Glass 离线转换](../packaging/glass_profile.py) 只读处理单库或多库快照与 WAL 副本，拒绝热回滚日志并支持原子输出，兼容 `movie`/`tv`/`video_personal`、Windows `gallery_settings`、macOS `photo_sources`、v1/v2 `book_highlights`、`bookmarks_json` 及 UUID 大小写变体。跨库同键同值去重，同键值冲突或有效/已删除冲突自动撤回并列入 `conflicts`。参见 [数据映射与限制](P0_RECOVERY.md)。
+- [x] [可逆 EPUB CFI 映射](../backend/internal/media/books/cfi.go) 与 [导入核验](../backend/internal/transport/httpapi/profile.go) 按当前站点已索引真实 EPUB 校验 OPF `<spine>` 与 XHTML DOM，支持 `CFI ↔ (chapterId, start, end)` 往返并保留原始 `cfi`；未索引、非 EPUB、不可读或章节/偏移无法确认的记录绝不猜测写入。已补 [存储掉电 WAL 与重启测试](../backend/internal/store/profile_test.go)、[端到端转换导入回归](../backend/internal/runtime/profile_test.go) 与 [浏览器书签恢复回归](../frontend/tests/drive.spec.ts)。
+- [ ] **待实机与真实旧库验收**。当前仅覆盖合成 Glass 库、模拟掉电 WAL 截断及隔离站点；仍需在隔离目录中用真实旧设备 `metadata.db` / `glass-engine.db` 核对迁移前后数量和路径，保留旧客户端，并在四端实机确认导入导出与阅读续读。官方账户与全局认证设置维持跳过策略。
 
 <a name="p0-04"></a>
 
@@ -94,12 +95,12 @@ P0 六项已推进到共享代码与自动化回归阶段。下方勾选表示�
 ## 可直接交给下一位 AI 的任务单
 
 ```text
-仓库为 fufh28ncf29/openlist_drive_new。本轮继续 P0-03 的旧书签兼容和恢复可靠性。
+仓库为 fufh28ncf29/openlist_drive_new。本轮继续 P0-05 的跨进程断点续传、分片校验与全范围离线冲突恢复。
 先读取 AGENTS.md、PROGRESS.md、docs/GLASS_COMPARISON.md 和 docs/ROADMAP.md。
 核对最新 main 与本地未提交修改，确认已有测试和当前缺口。
-先读 docs/P0_RECOVERY.md。用合成 Glass 库覆盖 WAL、书签、重复键与中断恢复。
-扩展离线转换器与 Go 的资料映射，未确认的章节或文件关联只进报告，不能猜测写入。
-补 Go 和 Playwright 回归，按四端说明影响、证据与未验项，更新任务状态。
+先查 backend/internal/transfer/、backend/internal/sync/ 和 backend/internal/store/portable.go。
+实现下载任务的跨进程持久化偏移与强 ETag/长度校验，以及掉电后对已确认分片的前缀复核；补齐歌单、已看、书签（含 CFI）与偏好在双机离线并发编辑下的 HTTP/Runtime 回归。
+补 Go -race 和 Playwright 回归，按四端说明影响、证据与未验项，更新任务状态与文档。
 本轮只交付该任务的代码、测试与文档。未经另行明确要求不打包、不发 Release。
 ```
 

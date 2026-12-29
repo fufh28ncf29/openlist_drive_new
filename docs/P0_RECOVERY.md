@@ -29,21 +29,23 @@
 ```sh
 python3 packaging/glass_profile.py /backup/metadata.db --site old-site-id --out ./glass-metadata
 python3 packaging/glass_profile.py /backup/glass-engine.db --site old-site-id --out ./glass-engine
+# 同时核对两份库中的跨库重复范围与键冲突：
+python3 packaging/glass_profile.py /backup/metadata.db /backup/glass-engine.db --site old-site-id --out ./glass-merged
 ```
 
-工具将文件复制到临时目录，在副本上只读查询，核对源文件前后摘要和 SQLite 完整性。WAL 模式缺日志时默认拒绝。仅在已确认所有事务都写回主库的情况下使用 `--checkpointed`。数据库正在变化、损坏或来源不确定时停止，勿将原库覆盖到 New 的 `drive.db`。
+工具将文件复制到临时目录，在副本上只读查询，核对源文件前后摘要和 SQLite 完整性。WAL 模式缺日志时默认拒绝，含未提交热回滚日志（`-journal`）也会拒绝；仅在已确认所有事务都写回主库的情况下使用 `--checkpointed`。数据库正在变化、损坏或来源不确定时停止，勿将原库覆盖到 New 的 `drive.db`。输出文件使用临时文件 `fsync` 后原子替换写入 `0700` 私有目录。
 
-转换依据为 [Glass Go 表定义](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/engine-go/internal/db/store.go) 和 [共享表定义](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/shared/sqlite-schema-v1.sql)。这是独立的离线格式适配器。没有引入 Glass 的数据库实现或后台服务。
+转换依据为 [Glass Go 表定义](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/engine-go/internal/db/store.go)、[Windows/macOS 共享表定义](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/shared/sqlite-schema-v1.sql) 与平台库实现。这是独立的离线格式适配器，没有引入 Glass 的数据库实现或后台服务。RFC 4122 UUID 形式的 `site_id` 按大小写无关匹配（兼容 macOS 大写与 Windows 小写 UUID），其他自定义站点 ID 严格区分大小写。
 
 | 原表 | 转换与核对规则 |
 | --- | --- |
-| favorites | 保留路径，跳过删除标记 |
-| library_scopes、photo_sources | 仅映射可识别类型和根目录，默认递归、无排除规则。先核对扫描范围 |
-| playback_progress | 秒转毫秒。有独立 watched 列才按其取值恢复已看。含不明阅读位置或书签时保留在报告 |
+| favorites | 保留路径，跳过删除标记（兼容无 `deleted` 列的旧库） |
+| library_scopes、photo_sources、gallery_settings | 兼容 Glass 字段变体（`movie→movies`、`tv→series`、`video_personal→personal`、Windows `gallery_settings` 与 macOS `photo_sources`），默认递归、无排除规则。按 `(kind, root.path)` 生成稳定键并在跨表、跨库及导入目标站点时自动拦截重复范围（`duplicate_scope`） |
+| playback_progress | 音视频秒转毫秒；有独立 `watched` 列才按其取值恢复已看；`kind='book'` 的 `0..1` 小数进度不转为毫秒。`.epub` 合法 CFI 进入待核验队列（`pending_cfi_resolution`），`.pdf` 明确正整数页码转为 `page`，`bookmarks_json` 逐条校验，其余不明位置或书签保留在报告 |
 | music_playlists | 只处理由站点绝对路径组成的列表。以站点、表和旧主键生成稳定的新键 |
-| book_highlights、asset_tags | 旧 CFI 与章节偏移还不能可靠互换，描述性元数据也不能直接当作用户标签。报告明确列出这些记录 |
+| book_highlights、asset_tags | `.epub` 合法 CFI 进入 `pending_cfi_resolution`，导入预览时由 Go 读取当前站点已索引的真实 EPUB（校验 OPF `<spine>` 与 XHTML DOM），确认后写入章节偏移并保留可逆 `cfi`；未索引、非 EPUB、不可读或无法确认的 CFI 绝不猜测写入，在预览 `reasons` 与报告中明确列出。`asset_tags` 描述性元数据不作为用户标签，仅写入报告 |
 
-`report.json` 记录源快照指纹、表名、旧主键和转换结果。两个输出都是**明文私密文件**，可能含私人路径与歌单。仅保存在本机受保护目录，不上传仓库或诊断工单。两份来源中同一根目录可能拥有不同主键，导入前人工核对。真实旧库的字段变体与断电恢复仍需验收。
+`report.json` 记录源快照指纹、表名、旧主键、转换状态与跨库冲突（`conflicts`）。多库联合转换时，同键同值自动去重（`duplicate_scope` / `duplicate_identical`），同键值不一致或“有效/已删除”冲突会撤回写入并列入 `conflicts`。两个输出都是**明文私密文件**，可能含私人路径与歌单，仅保存在本机受保护目录，不上传仓库或诊断工单。真实旧设备生产库仍需在隔离目录中核对前后数量与路径。
 
 ## 出现故障时
 

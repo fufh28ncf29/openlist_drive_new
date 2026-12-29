@@ -25,7 +25,16 @@ type Plan struct {
 	Conflicts int            `json:"conflicts"`
 	Skipped   int            `json:"skipped"`
 	Counts    map[string]int `json:"counts"`
+	Reasons   map[string]int `json:"reasons,omitempty"`
 	Token     string         `json:"token"`
+}
+
+// ProfileMeta carries counts and file-revision bindings from pre-transaction resolution
+// (such as live EPUB CFI verification) into the transactional RestoreProfile plan.
+type ProfileMeta struct {
+	Skipped     int
+	Reasons     map[string]int
+	Fingerprint string
 }
 
 type libraryScope struct {
@@ -35,17 +44,22 @@ type libraryScope struct {
 	Exclude   []string    `json:"exclude"`
 }
 
-func profileEntry(tx *sql.Tx, site string, v Entry) (Change, error) {
+func scopeSignature(l libraryScope) string {
+	return l.Kind + "\x00" + l.Root.Path
+}
+
+func profileEntry(tx *sql.Tx, site string, v Entry) (Change, string, error) {
 	if v.Scope != "libraries" {
-		return localEntry(tx, site, v, false)
+		c, err := localEntry(tx, site, v, false)
+		return c, "", err
 	}
 	var l libraryScope
 	if json.Unmarshal(v.Value, &l) != nil || !portableID.MatchString(v.Key) || !absolute(l.Root.Path) || !slices.Contains([]string{"photos", "personal", "movies", "series", "anime", "music", "books"}, l.Kind) || l.Exclude == nil || len(l.Exclude) > 256 {
-		return Change{}, ErrRevision
+		return Change{}, "", ErrRevision
 	}
 	for _, p := range l.Exclude {
 		if _, err := path.Match(p, ""); err != nil || p == "" {
-			return Change{}, ErrRevision
+			return Change{}, "", ErrRevision
 		}
 	}
 	l.Root.Site = site
@@ -55,7 +69,27 @@ func profileEntry(tx *sql.Tx, site string, v Entry) (Change, error) {
 		ID    string `json:"id"`
 		Rev   string `json:"rev"`
 		Count string `json:"count"`
-	}{l, id, "1", "0"}}, nil
+	}{l, id, "1", "0"}}, scopeSignature(l), nil
+}
+
+func existingLibraryScopes(tx *sql.Tx, site string) (map[string]bool, error) {
+	rows, err := tx.Query("SELECT body FROM records WHERE bucket=?", "data:"+site+":libraries")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var raw []byte
+		if err = rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var l libraryScope
+		if json.Unmarshal(raw, &l) == nil && l.Kind != "" && l.Root.Path != "" {
+			out[scopeSignature(l)] = true
+		}
+	}
+	return out, rows.Err()
 }
 
 func preferences(tx *sql.Tx) (*Preferences, error) {
@@ -125,8 +159,16 @@ type journal struct {
 	After    *Preferences
 }
 
+func validPrefs(p *Preferences) bool {
+	if p == nil || p.Parallel < 1 || p.Parallel > 128 {
+		return false
+	}
+	_, err := strconv.ParseUint(p.Cache, 10, 63)
+	return err == nil
+}
+
 func applyPrefs(tx *sql.Tx, p *Preferences) error {
-	if _, err := strconv.ParseUint(p.Cache, 10, 63); err != nil || p.Parallel < 1 || p.Parallel > 128 {
+	if !validPrefs(p) {
 		return ErrRevision
 	}
 	_, err := tx.Exec("UPDATE settings SET parallel=?,cache_bytes=?,rev=rev+1 WHERE id=1", p.Parallel, p.Cache)
@@ -136,8 +178,27 @@ func applyPrefs(tx *sql.Tx, p *Preferences) error {
 // Restore inserts missing records only. Bind the preview to the destination,
 // its current mappings, the input and the chosen preference policy.
 func (s *Store) RestoreProfile(ctx context.Context, site Site, p Profile, prefs bool, token string) (Plan, error) {
-	plan := Plan{Counts: map[string]int{}}
-	if len(p.Entries) > 50000 || p.Entries == nil || p.Skipped < 0 {
+	return s.RestoreProfileWithMeta(ctx, site, p, prefs, token, ProfileMeta{})
+}
+
+func (s *Store) RestoreProfileWithMeta(ctx context.Context, site Site, p Profile, prefs bool, token string, meta ProfileMeta) (Plan, error) {
+	plan := Plan{Counts: map[string]int{}, Skipped: meta.Skipped}
+	addReason := func(k string, n int) {
+		if n <= 0 {
+			return
+		}
+		if plan.Reasons == nil {
+			plan.Reasons = map[string]int{}
+		}
+		plan.Reasons[k] += n
+	}
+	for k, n := range meta.Reasons {
+		addReason(k, n)
+	}
+	if len(p.Entries)+meta.Skipped > 50000 || p.Entries == nil || p.Skipped < 0 || meta.Skipped < 0 {
+		return plan, ErrRevision
+	}
+	if prefs && p.Prefs != nil && !validPrefs(p.Prefs) {
 		return plan, ErrRevision
 	}
 	err := s.write(ctx, func(tx *sql.Tx) error {
@@ -145,12 +206,23 @@ func (s *Store) RestoreProfile(ctx context.Context, site Site, p Profile, prefs 
 		if err := tx.QueryRow("SELECT rev FROM sites WHERE id=?", site.ID).Scan(&rev); err != nil || rev != site.Rev {
 			return ErrRevision
 		}
+		existingScopes, err := existingLibraryScopes(tx, site.ID)
+		if err != nil {
+			return err
+		}
 		var j journal
 		seen := map[string]bool{}
+		seenScopes := map[string]bool{}
 		for _, v := range p.Entries {
-			c, err := profileEntry(tx, site.ID, v)
-			if errors.Is(err, sql.ErrNoRows) || errors.Is(err, ErrRevision) {
+			c, sig, err := profileEntry(tx, site.ID, v)
+			if errors.Is(err, sql.ErrNoRows) {
 				plan.Skipped++
+				addReason("unindexed", 1)
+				continue
+			}
+			if errors.Is(err, ErrRevision) {
+				plan.Skipped++
+				addReason("invalid_entry", 1)
 				continue
 			}
 			if err != nil {
@@ -161,11 +233,20 @@ func (s *Store) RestoreProfile(ctx context.Context, site Site, p Profile, prefs 
 			if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM records WHERE bucket=? AND id=?)", c.Bucket, c.ID).Scan(&exists); err != nil {
 				return err
 			}
+			if sig != "" && (existingScopes[sig] || seenScopes[sig]) {
+				plan.Conflicts++
+				addReason("duplicate_scope", 1)
+				continue
+			}
 			if exists || seen[key] {
 				plan.Conflicts++
+				addReason("existing_record", 1)
 				continue
 			}
 			seen[key] = true
+			if sig != "" {
+				seenScopes[sig] = true
+			}
 			j.Inserted = append(j.Inserted, c)
 			plan.Added++
 			plan.Counts[v.Scope]++
@@ -180,7 +261,7 @@ func (s *Store) RestoreProfile(ctx context.Context, site Site, p Profile, prefs 
 				plan.Counts["preferences"]++
 			}
 		}
-		body, err := json.Marshal([]any{site.ID, rev, p, prefs, j})
+		body, err := json.Marshal([]any{site.ID, rev, p, prefs, j, meta.Fingerprint, plan.Skipped, plan.Reasons})
 		if err != nil {
 			return err
 		}

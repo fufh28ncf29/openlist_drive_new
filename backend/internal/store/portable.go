@@ -114,6 +114,7 @@ type resumePoint struct {
 	Chapter   string    `json:"chapterId,omitempty"`
 	Page      *int      `json:"page,omitempty"`
 	Offset    *int      `json:"offset,omitempty"`
+	CFI       string    `json:"cfi,omitempty"`
 	Completed *bool     `json:"completed"`
 	Updated   time.Time `json:"updatedAt"`
 	Rev       string    `json:"rev"`
@@ -182,7 +183,7 @@ func localEntry(tx *sql.Tx, site string, v Entry, deleted bool) (Change, error) 
 		c.Value = music.Playlist{ID: c.ID, Rev: rev, PlaylistInput: list}
 	case "highlights":
 		var m books.HighlightInput
-		if json.Unmarshal(v.Value, &m) != nil || m.Start == nil || m.End == nil || *m.Start < 0 || *m.End < *m.Start || len(m.Note) > 65536 || len(m.Quote) > 65536 || m.Page != nil && (*m.Page < 0 || m.Chapter != "") || m.Page == nil && m.Chapter == "" {
+		if json.Unmarshal(v.Value, &m) != nil || m.Start == nil || m.End == nil || *m.Start < 0 || *m.End < *m.Start || len(m.Note) > 65536 || len(m.Quote) > 65536 || len(m.Color) > 32 || m.Page != nil && (*m.Page < 0 || m.Chapter != "") || m.Page == nil && m.Chapter == "" || m.CFI != "" && (m.Chapter == "" || m.Page != nil || books.ValidateCFI(m.CFI) != nil) {
 			return c, ErrRevision
 		}
 		c.Value = books.Highlight{ID: c.ID, Rev: rev, HighlightInput: m}
@@ -209,7 +210,7 @@ func localEntry(tx *sql.Tx, site string, v Entry, deleted bool) (Change, error) 
 		c.Value = map[string]any{"values": tags.Values, "rev": rev}
 	case "progress":
 		var p resumePoint
-		if json.Unmarshal(v.Value, &p) != nil || p.Completed == nil || p.Position != nil && *p.Position < 0 || p.Duration != nil && (*p.Duration < 0 || p.Position != nil && *p.Position > *p.Duration) || p.Page != nil && *p.Page < 0 || p.Offset != nil && *p.Offset < 0 {
+		if json.Unmarshal(v.Value, &p) != nil || p.Completed == nil || (p.Position == nil && p.Chapter == "" && p.Page == nil) || p.Position != nil && *p.Position < 0 || p.Duration != nil && (*p.Duration < 0 || p.Position != nil && *p.Position > *p.Duration) || p.Page != nil && (*p.Page < 0 || p.Chapter != "") || p.Offset != nil && *p.Offset < 0 || p.CFI != "" && (p.Chapter == "" || p.Page != nil || books.ValidateCFI(p.CFI) != nil) {
 			return c, ErrRevision
 		}
 		p.Rev = rev

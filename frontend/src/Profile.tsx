@@ -7,12 +7,22 @@ type Request = { siteId: string; password: string; archive: unknown; preferences
 type Preview = {
   source: string; target: string; mounts: number; omitted: number;
   preferences?: { parallel: number; cacheBytes: string };
-  plan: { added: number; conflicts: number; skipped: number; counts: Record<string, number>; token: string };
+  plan: { added: number; conflicts: number; skipped: number; counts: Record<string, number>; reasons?: Record<string, number>; token: string };
 };
 type Export = { archive: unknown; entries: number; mounts: number; skipped: number };
 const labels: Record<string, string> = {
   tags: "标签", favorites: "收藏", progress: "进度", playlists: "歌单",
   highlights: "书签", watched: "已看", preferences: "资源偏好", libraries: "媒体目录",
+};
+const reasonLabels: Record<string, string> = {
+  unindexed: "文件未索引",
+  unconfirmed_cfi: "CFI 未确认章节",
+  invalid_cfi: "CFI 格式无效",
+  unsupported_format: "非 EPUB 格式无法核验 CFI",
+  unreadable_epub: "EPUB 暂不可读取",
+  duplicate_scope: "重复媒体目录",
+  existing_record: "已有同名记录",
+  invalid_entry: "记录格式无效",
 };
 
 export function Profile({ site, close }: { site: string; close: () => void }) {
@@ -63,10 +73,11 @@ export function Profile({ site, close }: { site: string; close: () => void }) {
           <h3>恢复预览</h3>
           <p className="break-all">来源 {v.source} → 当前站点 {v.target}。请确认站点和账号对应。</p>
           <p>新增 {plan.added} 项，保留已有或重复 {plan.conflicts} 项，跳过无效或未索引 {plan.skipped} 项，来源未转换 {v.omitted} 项。</p>
-          {Object.entries(plan.counts).map(([k, n]) => <p key={k}>{labels[k]} · {n}</p>)}
+          {Object.entries(plan.counts).map(([k, n]) => <p key={k}>{labels[k] ?? k} · {n}</p>)}
+          {plan.reasons && Object.entries(plan.reasons).map(([k, n]) => <p key={"reason-" + k}>未写入明细：{reasonLabels[k] ?? k} · {n}</p>)}
           {pending.input.preferences && v.preferences && <p>应用全局并发数 {v.preferences.parallel}、缓存预算 {v.preferences.cacheBytes} 字节。</p>}
           {!!v.mounts && <p>另有 {v.mounts} 个挂载。请到「本机存储 → 导入备份」单独选择并核对授权。</p>}
-          <p>只在本机恢复。先登录并建立索引，未匹配的路径可稍后重试。新增媒体目录需手动扫描。</p>
+          <p>只在本机恢复。先登录并建立索引，未匹配的路径或未确认章节可检查报告后重试。新增媒体目录需手动扫描。</p>
           <button className="btn primary" disabled={busy || !(plan.added || plan.counts.preferences)}
             onClick={() => run(async () => {
               await write("/profile/restore", { ...pending.input, token: plan.token });

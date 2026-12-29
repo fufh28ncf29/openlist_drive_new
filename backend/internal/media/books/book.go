@@ -51,6 +51,7 @@ type HighlightInput struct {
 	Quote   string `json:"quote,omitempty"`
 	Note    string `json:"note,omitempty"`
 	Color   string `json:"color,omitempty"`
+	CFI     string `json:"cfi,omitempty"`
 }
 type Highlight struct {
 	ID  string `json:"id"`
@@ -61,6 +62,11 @@ type Highlight struct {
 func (v HighlightInput) Valid(parts []Part) bool {
 	if v.Start == nil || v.End == nil || *v.Start < 0 || *v.End < *v.Start || len(v.Note) > 65536 || len(v.Quote) > 65536 {
 		return false
+	}
+	if v.CFI != "" {
+		if v.Chapter == "" || v.Page != nil || ValidateCFI(v.CFI) != nil {
+			return false
+		}
 	}
 	if v.Page != nil {
 		return *v.Page >= 0 && v.Chapter == ""
