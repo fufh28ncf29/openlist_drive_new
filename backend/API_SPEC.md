@@ -58,11 +58,23 @@ Ticket = {ticket:str,expiresAt:Time}
 |PUT /sites/{siteId}/password|Password|Ok|修改当前账号密码|
 |POST /sites/local/restore|BackupMount|201 Storage|仅在本机添加单个已选挂载，重名返回 409|
 |GET /sites/{siteId}/drivers|-|Driver[]|驱动参数及代理能力|
-|GET /sites/{siteId}/storages|PageQ|Page<Storage>|列举存储|
-|POST /sites/{siteId}/storages|StorageInput|201 Storage|新增存储|
-|GET /sites/{siteId}/storages/{id}|-|Storage|脱敏详情|
-|PUT /sites/{siteId}/storages/{id}|StorageInput|Storage|未提交的秘密保留|
-|DELETE /sites/{siteId}/storages/{id}|-|Ok|移除配置，保留远端文件|
+|GET /sites/{siteId}/storages|PageQ|Page<Storage>|列举存储（仅本机管理员）|
+|POST /sites/{siteId}/storages|StorageInput|201 Storage|新增存储（仅本机管理员）|
+|GET /sites/{siteId}/storages/{id}|-|Storage|脱敏详情（仅本机管理员）|
+|PUT /sites/{siteId}/storages/{id}|StorageInput|Storage|未提交的秘密保留（仅本机管理员）|
+|DELETE /sites/{siteId}/storages/{id}|-|Ok|移除配置，保留远端文件（仅本机管理员）|
+|GET /sites/{siteId}/users|PageQ|Page<AdminUser>|列举用户，不含密码（仅管理员）|
+|POST /sites/{siteId}/users|UserInput|201 AdminUser|新建普通用户（仅管理员）|
+|GET /sites/{siteId}/users/{id}|-|AdminUser|用户详情（仅管理员）|
+|PUT /sites/{siteId}/users/{id}|UserInput|AdminUser|更新用户与 16 位权限，需 If-Match（防锁死管理员）|
+|DELETE /sites/{siteId}/users/{id}|-|Ok|删除普通用户，需 If-Match（禁止删管理员/访客/当前账号）|
+|GET /sites/{siteId}/metas|PageQ|Page<AdminMeta>|列举路径元信息，不回显密码（仅管理员）|
+|POST /sites/{siteId}/metas|MetaInput|201 AdminMeta|新建路径元信息（仅管理员）|
+|GET /sites/{siteId}/metas/{id}|-|AdminMeta|路径元信息详情（仅管理员）|
+|PUT /sites/{siteId}/metas/{id}|MetaInput|AdminMeta|更新路径元信息，需 If-Match（省略密码保持原值）|
+|DELETE /sites/{siteId}/metas/{id}|-|Ok|删除路径元信息，需 If-Match（仅管理员）|
+|GET /sites/{siteId}/site-settings|-|SiteSettingsSnapshot|站点设置快照，私密项自动脱敏并标明只读原因（仅管理员）|
+|PUT /sites/{siteId}/site-settings|{items:SiteSettingUpdate[]}|SiteSettingsSnapshot|保存安全白名单站点设置，需 If-Match（敏感/只读项返回 422）|
 
 ```text
 Status = {instanceId:ID,version:str,apiVersion:"v1",ready:bool,seq:U,kernel:Kernel,capabilities:Map<bool>,tools:Tool[]}
@@ -79,18 +91,27 @@ SiteInput = {name:str,kind:"embedded/remote",baseUrl?:str}
 SitePatch = {name?:str,baseUrl?:str}
 Login = {username:str,password:str,otp?:str} or {token:str}
 Password = {oldPassword:str,newPassword:str}
-Account = {id:ID,username:str,permissions:str[]}
-Driver = {name:str,proxyStream:bool,webdavProxy:bool,fields:Field[],writable?:bool,restorable?:bool,additional?:DriverField[] or null}
+Account = {id:ID,username:str,role:"admin/guest/general",admin:bool,basePath:str,permissions:str[]}
+Driver = {name:str,proxyStream:bool,webdavProxy:bool,fields:Field[],writable?:bool,restorable?:bool,supported?:bool,unsupportedReason?:str,guide?:DriverGuide,additional?:DriverField[] or null}
+DriverField = {name:str,type:str,required:bool,default:str,options:str,help?:str}
+DriverGuide = {category:str,authMode:str,summary:str,steps:str[]}
 Field = {name:str,type:"text/number/bool/secret",required:bool}
 StorageInput = {driver:str,mountPath:str,enabled:bool,options:obj,secrets?:Map<str>}
 Storage = Ref & {driver:str,mountPath:str,enabled:bool,options:obj,status:str,managed?:bool,imported?:bool}
+AdminUser = Ref & {username:str,role:"admin/guest/general",basePath:str,disabled:bool,permission:int,permissions:str[],otp:bool}
+UserInput = {username:str,password?:str,basePath:str,disabled:bool,permissions:str[]}
+AdminMeta = Ref & {path:str,hasPassword:bool,passwordSub:bool,write:bool,writeSub:bool,hide:str,hideSub:bool,readme:str,readmeSub:bool,header:str,headerSub:bool}
+MetaInput = {path:str,password?:str,clearPassword?:bool,passwordSub:bool,write:bool,writeSub:bool,hide:str,hideSub:bool,readme:str,readmeSub:bool,header:str,headerSub:bool}
+SiteSetting = {key:str,value:str,type:str,options?:str[],group:str,help?:str,writable:bool,redacted?:bool,readonlyReason?:str}
+SiteSettingsSnapshot = {rev:Rev,items:SiteSetting[]}
+SiteSettingUpdate = {key:str,value:str}
 ```
 
 capabilities 固定键包含 localKernel、systemSQLite、range、rclone、ffmpeg、ffprobe、trash、versions、remoteLyrics、bookSources、nas。Storage 的 mountPath 仅指 OpenList 内部虚拟目录。options 仅允许驱动声明的非秘密字段。远端连接默认 HTTPS，回环和获明确授权的局域网站点除外。重定向不得将认证头跨源转发。
 
 阶段 4 先开放本机站点 local 的驱动与存储管理。WebDav 创建要求 enabled=true、单层 mountPath、options.address 为 HTTPS、options.username 非空、secrets.password 非空。PUT 仅允许更新本应用创建的挂载密码，省略 secrets 时保持原值。修改和移除需 If-Match，移除只解绑并清理目录索引。上游保存凭据，前端响应不返回密码、任意 addition 或驱动错误文本。loaded 表示驱动已加载，连接在实际打开目录时验证。对 managed 挂载也可 PUT {"enabled":bool} 切换状态，仍需 If-Match。
 
-官方备份 JSON 在前端预览，按选中项逐一 POST，使用独立 Idempotency-Key。BackupMount 为 backend/internal/openlist/restore.go 中定义的字段子集，至少含 driver、mount_path 和 JSON 字符串 addition。服务端校验已注册驱动、允许列表、路径和现有挂载，重新分配 ID。Storage.status 为 error 时记录已持久化但驱动加载失败。DriverField 来自内核表单定义，含 name、type、default、options、required。仅 restorable 驱动可通过该入口创建。
+官方备份 JSON 在前端预览，按选中项逐一 POST，使用独立 Idempotency-Key。BackupMount 为 backend/internal/openlist/restore.go 中定义的字段子集，至少含 driver、mount_path 和 JSON 字符串 addition。服务端校验已注册驱动、允许列表、路径和现有挂载，重新分配 ID。Storage.status 为 error 时记录已持久化但驱动加载失败。DriverField 来自内核表单定义，含 name、type、default、options、required、help。仅 restorable 驱动可通过该入口创建，未支持驱动在 `unsupportedReason` 说明拒绝原因，已纳入指南的驱动返回 `guide` 授权步骤。
 
 ### 2.1 P0 恢复与原生播放接口（已接入）
 
@@ -113,6 +134,13 @@ capabilities 固定键包含 localKernel、systemSQLite、range、rclone、ffmpe
 对启用中的导入挂载，PUT /sites/local/storages/{id} 可单独提交 {cacheMinutes}（整数 0 到 525600）。完整更新需重填驱动配置。源盘未加载返回 409 source_unavailable，失败后已核对原配置返回 409 config_restored，回退无法核验返回 502 rollback_unknown。
 
 跨设备增量的 favorites、progress、tags、watched 使用站点绝对路径。highlights 用书签 ID 加冒号再接文件路径，playlists 使用去掉站点前缀的 ID，trackIds 在传输时为路径。接收端按站点索引还原，重建本机 rev。未知路径、序号缺口均不推进本次事务的游标。preferences 仅含 parallel 与 cacheBytes。
+
+### 2.2 P1-01 后台扩展边界（已接入）
+
+- **管理员强校验**：`/sites/{siteId}/{drivers,storages,restore,users,metas,site-settings}` 均在服务端实时核验上游 `/api/me` 身份与 `role == 2 (admin)`；普通用户与访客一律返回 `403 forbidden`。前端同步检查 `me.admin`，非管理员展示明确无权限提示且不触发后台写操作。
+- **本机与远端清晰区分**：侧栏「OpenList 后台管理」与「本机存储」默认且仅指向本机内嵌 `local` 站点；远端站点需从「服务与诊断 → 远端站点后台」或目标切换器显式进入并展示醒目的远端标识。`storages` 与 `restore` 严格限定本机 `local`，远端站点调用返回 `403 forbidden`，仅开放只读 `drivers` 授权向导及管理员级的 `users`、`metas`、`site-settings`。
+- **防锁死与审计脱敏**：修改用户前需经前端「权限变更复查」确认差异；后端硬拦截停用管理员或当前账号、缩窄管理员 `basePath`（非 `/`）、删除管理员/访客/当前账号（均返回 `409 conflict`）以及重命名访客（`422`）。新建、修改、删除用户/元信息及更新站点设置均写入操作审计，绝不记录密码或私密配置值。
+- **元信息与站点设置脱敏**：`AdminMeta` 仅返回 `hasPassword` 布尔值，不回显密码；更新省略 `password` 时保留原密码，传 `clearPassword: true` 显式清除。`SiteSettingsSnapshot` 对上游 `Flag=PRIVATE` 或名称含敏感词（`token`/`secret`/`password`/`key`/`cookie`/`dsn`/`private`/`salt`/`cert`）的配置自动脱敏（`redacted: true`, `value: ""`）；`PUT /site-settings` 仅允许修改 `writableSiteSettings` 白名单内的 `Flag=PUBLIC` 安全项，尝试修改敏感项、只读项或非法枚举/类型值一律返回 `422 validation_failed`。
 
 ## 3. 文件、索引、预览与分享
 

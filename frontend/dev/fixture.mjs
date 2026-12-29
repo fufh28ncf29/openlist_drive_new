@@ -159,6 +159,31 @@ function seed() {
 export async function upstream() {
   const files = seed(),
     token = randomUUID();
+  let nextUserId = 3;
+  const users = new Map([
+    [1, { id: 1, username: "demo", password: "", base_path: "/", role: 2, disabled: false, permission: 65535, otp: false }],
+    [2, { id: 2, username: "guest", password: "", base_path: "/", role: 1, disabled: false, permission: 0, otp: false }],
+  ]);
+  let nextMetaId = 2;
+  const metas = new Map([
+    [1, { id: 1, path: "/文档资料", password: "initial-meta-secret", p_sub: true, write: false, w_sub: false, hide: "", h_sub: false, readme: "默认文档说明", r_sub: false, header: "", header_sub: false }],
+  ]);
+  const settings = new Map([
+    ["version", { key: "version", value: "v4.0.0-fixture", help: "", type: "string", options: "", group: 1, flag: 2, index: 0 }],
+    ["site_title", { key: "site_title", value: "演示网盘", help: "展示在站点标题栏", type: "string", options: "", group: 1, flag: 0, index: 1 }],
+    ["announcement", { key: "announcement", value: "欢迎使用", help: "支持 Markdown", type: "text", options: "", group: 1, flag: 0, index: 2 }],
+    ["pagination_type", { key: "pagination_type", value: "all", help: "", type: "select", options: "all,pagination,load_more", group: 1, flag: 0, index: 3 }],
+    ["package_download", { key: "package_download", value: "true", help: "允许浏览器打包下载", type: "bool", options: "", group: 4, flag: 0, index: 1 }],
+    ["token", { key: "token", value: "super-secret-upstream-token", help: "", type: "string", options: "", group: 0, flag: 1, index: 0 }],
+    ["customize_head", { key: "customize_head", value: "<script>alert(1)</script>", help: "", type: "text", options: "", group: 4, flag: 1, index: 2 }],
+  ]);
+  const driverList = {
+    Local: { additional: [{ name: "root_folder_path", type: "string", required: true, default: "", options: "", help: "本机路径" }] },
+    WebDav: { additional: [{ name: "address", type: "string", required: true, default: "", options: "", help: "以 https:// 开头的 WebDAV 地址" }, { name: "username", type: "string", required: true, default: "", options: "", help: "" }, { name: "password", type: "string", required: true, default: "", options: "", help: "建议使用专用应用密码" }, { name: "root_folder_path", type: "string", required: false, default: "/", options: "", help: "" }] },
+    Crypt: { additional: [{ name: "remote_path", type: "string", required: true, default: "", options: "", help: "密文所在的源挂载绝对路径" }, { name: "password", type: "string", required: true, default: "", options: "", help: "rclone 兼容主密码" }] },
+    Quark: { additional: [{ name: "cookie", type: "string", required: true, default: "", options: "", help: "夸克网页端会话 Cookie" }, { name: "root_folder_id", type: "string", required: false, default: "0", options: "", help: "" }] },
+    ExperimentalCustom: { additional: [{ name: "endpoint", type: "string", required: true, default: "", options: "", help: "" }] },
+  };
   const item = (k) => ({
     name: path.basename(k),
     is_dir: files.get(k) === null,
@@ -167,7 +192,8 @@ export async function upstream() {
   });
   const server = createServer(async (req, res) => {
     if (req.headers.authorization !== token) return res.writeHead(401).end();
-    const p = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
+    const u = new URL(req.url, "http://localhost");
+    const p = decodeURIComponent(u.pathname);
     const send = (data) => res.end(JSON.stringify({ code: 200, data }));
     if (p === "/api/fs/add_offline_download")
       return send({ tasks: [{ id: "demo-task" }] });
@@ -178,7 +204,29 @@ export async function upstream() {
         progress: 100,
         total_bytes: 120,
       });
-    if (p === "/api/me") return send({ id: 1, username: "demo" });
+    if (p === "/api/me") {
+      const me = users.get(1);
+      return send({ id: me.id, username: me.username, role: me.role, base_path: me.base_path, permission: me.permission });
+    }
+    if (p === "/api/admin/driver/names") return send(Object.keys(driverList));
+    if (p === "/api/admin/driver/list") return send(driverList);
+    if (p === "/api/admin/user/list") {
+      const list = [...users.values()];
+      return send({ content: list, total: list.length });
+    }
+    if (p === "/api/admin/user/get") {
+      const found = users.get(Number(u.searchParams.get("id")));
+      return found ? send(found) : res.end(JSON.stringify({ code: 404, message: "not found" }));
+    }
+    if (p === "/api/admin/meta/list") {
+      const list = [...metas.values()];
+      return send({ content: list, total: list.length });
+    }
+    if (p === "/api/admin/meta/get") {
+      const found = metas.get(Number(u.searchParams.get("id")));
+      return found ? send(found) : res.end(JSON.stringify({ code: 404, message: "not found" }));
+    }
+    if (p === "/api/admin/setting/list") return send([...settings.values()]);
     if (p.startsWith("/p/")) {
       const b = files.get(p.slice(2));
       if (!b) return res.writeHead(404).end();
@@ -210,6 +258,43 @@ export async function upstream() {
         }
     }
     switch (p) {
+      case "/api/admin/user/create": {
+        const id = nextUserId++;
+        users.set(id, { ...v, id, role: 0, password: v.password || "" });
+        return send({ id });
+      }
+      case "/api/admin/user/update": {
+        const old = users.get(Number(v.id));
+        if (!old) return res.end(JSON.stringify({ code: 404, message: "not found" }));
+        users.set(old.id, { ...old, ...v, role: old.role, password: v.password || old.password });
+        return send({});
+      }
+      case "/api/admin/user/delete": {
+        users.delete(Number(u.searchParams.get("id")));
+        return send({});
+      }
+      case "/api/admin/meta/create": {
+        const id = nextMetaId++;
+        metas.set(id, { ...v, id });
+        return send({ id });
+      }
+      case "/api/admin/meta/update": {
+        const old = metas.get(Number(v.id));
+        if (!old) return res.end(JSON.stringify({ code: 404, message: "not found" }));
+        metas.set(old.id, { ...old, ...v });
+        return send({});
+      }
+      case "/api/admin/meta/delete": {
+        metas.delete(Number(u.searchParams.get("id")));
+        return send({});
+      }
+      case "/api/admin/setting/save": {
+        for (const item of Array.isArray(v) ? v : []) {
+          const old = settings.get(item.key);
+          if (old) settings.set(item.key, { ...old, value: String(item.value ?? "") });
+        }
+        return send({});
+      }
       case "/api/fs/list": {
         const list = [...files.keys()]
           .filter((k) => path.dirname(k) === v.path)

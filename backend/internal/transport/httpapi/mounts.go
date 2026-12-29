@@ -9,6 +9,7 @@ import (
 
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/files"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/openlist"
+	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/store"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/transport/wire"
 )
 
@@ -20,12 +21,11 @@ type davInput struct {
 	Secrets json.RawMessage `json:"secrets"`
 }
 
-func (s *server) mounts(w response, r *http.Request, route, site string, a *session, raw []byte) (int, any) {
-	if site != "local" || a == nil || !s.LocalKernel {
-		w.fail(403, "forbidden")
+func (s *server) mounts(w response, r *http.Request, route, site string, v store.Site, a *session, raw []byte) (int, any) {
+	ctx := r.Context()
+	if _, ok := s.requireAdmin(ctx, w, site, v, a); !ok {
 		return 0, nil
 	}
-	ctx := r.Context()
 	s.mountMu.Lock()
 	defer s.mountMu.Unlock()
 	if route == "drivers" {
@@ -51,9 +51,32 @@ func (s *server) mounts(w response, r *http.Request, route, site string, a *sess
 					fields = append(fields, map[string]any{"name": key, "type": kind, "required": true})
 				}
 			}
-			out = append(out, map[string]any{"name": name, "fields": fields, "proxyStream": true, "webdavProxy": true, "writable": name == "WebDav", "restorable": restorable(name), "additional": forms[name].Additional})
+			additional := forms[name].Additional
+			okRestore := restorable(name)
+			supported := okRestore && len(additional) > 0
+			item := map[string]any{
+				"name":        name,
+				"fields":      fields,
+				"proxyStream": true,
+				"webdavProxy": true,
+				"writable":    site == "local" && name == "WebDav",
+				"restorable":  okRestore,
+				"supported":   supported,
+				"additional":  additional,
+			}
+			if reason := unsupportedDriverReason(name, okRestore, len(additional)); reason != "" {
+				item["unsupportedReason"] = reason
+			}
+			if g := driverGuideFor(name); g != nil {
+				item["guide"] = g
+			}
+			out = append(out, item)
 		}
 		return 200, out
+	}
+	if site != "local" || !s.LocalKernel {
+		w.fail(403, "forbidden")
+		return 0, nil
 	}
 	list, err := a.client.Storages(ctx)
 	if err != nil {

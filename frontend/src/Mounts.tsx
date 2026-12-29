@@ -1,8 +1,17 @@
+import { useState } from "react";
+import { write, type Site } from "./api";
+import {
+  MetasPanel,
+  RemoteDriversReadonly,
+  roleLabel,
+  SiteSettingsPanel,
+  UnsupportedDriversBlock,
+  UsersPanel,
+  type Account,
+} from "./AdminPanels";
 import { DriverForm, type Driver } from "./DriverForm";
 import { Restore } from "./Restore";
-import { useState } from "react";
-import { write } from "./api";
-import { Empty, Modal } from "./ui";
+import { Empty, Modal, Spinner } from "./ui";
 import {
   field,
   refresh,
@@ -23,231 +32,463 @@ type Mount = {
   options: { cacheMinutes?: string; username?: string; address?: string };
   status: string;
 };
-const root = "/sites/local/storages";
 
-export function Mounts({ close }: { close: () => void }) {
-  const list = usePages<Mount>(root);
-  const drivers = useResource<Driver[]>(
-    "/sites/local/drivers",
-  );
+type AdminTab = "storages" | "users" | "metas" | "settings";
+
+const localRoot = "/sites/local/storages";
+
+function LocalStoragesPanel({
+  onBusy,
+}: {
+  onBusy: (busy: boolean) => void;
+}) {
+  const list = usePages<Mount>(localRoot);
+  const drivers = useResource<Driver[]>("/sites/local/drivers");
   const [mode, set] = useState<"browse" | "save" | "remove" | "restore" | "driver">("browse");
   const [importing, setImporting] = useState(false);
   const [selected, select] = useState<Mount>();
   const w = useWork();
+
+  function lock(busy: boolean) {
+    setImporting(busy);
+    onBusy(busy);
+  }
+
   function done() {
     refresh("pages", "files", "resource", "search");
     set("browse");
     select(undefined);
   }
+
   function save(d: FormData) {
     void w.run(
       async () => {
-        await write(
-          selected ? root + "/" + selected.id : root,
-          {
-            driver: "WebDav",
-            enabled: true,
-            mountPath: selected?.mountPath || "/" + field(d, "folder"),
-            options: selected?.options || {
-              address: field(d, "address"),
-              username: field(d, "username"),
+        onBusy(true);
+        try {
+          await write(
+            selected ? localRoot + "/" + selected.id : localRoot,
+            {
+              driver: "WebDav",
+              enabled: true,
+              mountPath: selected?.mountPath || "/" + field(d, "folder"),
+              options: selected?.options || {
+                address: field(d, "address"),
+                username: field(d, "username"),
+              },
+              secrets: { password: String(d.get("password")) },
             },
-            secrets: { password: String(d.get("password")) },
-          },
-          selected ? "PUT" : "POST",
-          selected?.rev,
-        );
-        done();
+            selected ? "PUT" : "POST",
+            selected?.rev,
+          );
+          done();
+        } finally {
+          onBusy(false);
+        }
       },
       selected ? "密码已更新" : "存储已添加，打开目录时验证连接",
     );
   }
-  return (
-    <Modal label="OpenList 后台管理" close={() => { if (!w.busy && !importing) close(); }}>
-      {mode === "driver" ? (
-        <DriverForm target={selected} drivers={drivers.data?.filter((d) => d.restorable && d.additional?.length) || []} back={done} lock={setImporting} />
-      ) : mode === "restore" ? (
-        <Restore back={done} busy={importing} setBusy={setImporting} />
-      ) : mode === "browse" ? (
-        <>
-          <div className="work-row">
-            <strong>本机存储</strong>
-            <button className="btn primary" disabled={w.busy} onClick={() => set("restore")}>导入备份</button>
-          </div>
-          {drivers.data?.some((d) => d.restorable && d.additional?.length) && (
-            <button className="btn" disabled={w.busy} onClick={() => set("driver")}>添加存储</button>
-          )}
-          <p className="muted break-all">
-            已加载驱动 ·{" "}
-            {drivers.data?.map((d) => d.name).join("、") || "读取中"}
-          </p>
-          {drivers.error && <Empty error={drivers.error} />}
-          <div className="work-stack">
-            {list.items.map((m) => (
-              <div key={m.id} className="work-block">
-                <div className="work-row">
-                  <strong>{m.mountPath}</strong>
-                  <small>
-                    {m.driver} ·{" "}
-                    {m.status === "loaded"
-                      ? "已加载"
-                      : m.status === "disabled"
-                        ? "已停用"
-                        : "加载失败"}
-                  </small>
-                </div>
-                {m.managed && (
-                  <>
-                    {m.options.address && <small className="break-all">{m.options.address}</small>}
-                    {m.imported && m.enabled && <details>
-                      <summary>调整缓存时间（保留连接凭据）</summary>
-                      <form key={m.rev} onSubmit={event => {
-                        event.preventDefault();
-                        const cacheMinutes = Number(new FormData(event.currentTarget).get("minutes"));
-                        void w.run(async () => {
-                          try { await write(root + "/" + m.id, {cacheMinutes}, "PUT", m.rev); }
-                          finally { done(); }
-                        }, "已更新缓存时间");
-                      }}>
-                        <label>目录缓存分钟数<input name="minutes" type="number" min="0" max="525600" required defaultValue={m.options.cacheMinutes} /></label>
-                        <button className="btn" disabled={w.busy}>仅保存缓存时间</button>
-                      </form>
-                    </details>}
-                    <div className="work-actions">
-                      <button className="btn" disabled={w.busy} onClick={() => w.run(async () => {
-                        try {
-                          await write(root + "/" + m.id, {enabled: !m.enabled}, "PUT", m.rev);
-                        } finally { done(); }
-                      }, m.enabled ? "挂载已停用" : "挂载已启用")}>
-                        {m.enabled ? "停用" : "启用"}
-                      </button>
-                      {m.imported && m.enabled && drivers.data?.some((d) => d.name === m.driver && d.restorable && d.additional?.length) && (
-                        <button className="btn" disabled={w.busy} onClick={() => { select(m); set("driver"); }}>
-                          重新配置
-                        </button>
-                      )}
-                      {!m.imported && m.enabled && <button
-                        className="btn"
-                        disabled={w.busy}
-                        onClick={() => {
-                          select(m);
-                          set("save");
-                        }}
-                      >
-                        更新密码
-                      </button>}
-                      <button
-                        className="btn danger"
-                        disabled={w.busy}
-                        onClick={() => {
-                          select(m);
-                          set("remove");
-                        }}
-                      >
-                        移除挂载
-                      </button>
-                    </div>
-                  </>
-                )}
-              </div>
-            ))}
-            {list.footer}
-          </div>
-          {drivers.data?.some((d) => d.name === "WebDav" && d.writable) && (
+
+  if (mode === "driver") {
+    return (
+      <DriverForm
+        target={selected}
+        drivers={drivers.data?.filter((d) => d.restorable && d.additional?.length) || []}
+        back={done}
+        lock={lock}
+      />
+    );
+  }
+  if (mode === "restore") {
+    return <Restore back={done} busy={importing} setBusy={lock} />;
+  }
+  if (mode !== "browse") {
+    return (
+      <>
+        <button className="btn" disabled={w.busy} onClick={done}>
+          返回存储列表
+        </button>
+        {mode === "remove" && selected ? (
+          <div className="work-block">
+            <p>
+              从本机移除 {selected.mountPath}{" "}
+              和对应目录索引？服务器上的文件会保留。
+            </p>
             <button
-              className="btn primary"
-              onClick={() => {
-                select(undefined);
-                set("save");
-              }}
-            >
-              添加 WebDAV
-            </button>
-          )}
-        </>
-      ) : (
-        <>
-          <button className="btn" disabled={w.busy} onClick={done}>
-            返回存储列表
-          </button>
-          {mode === "remove" && selected ? (
-            <div className="work-block">
-              <p>
-                从本机移除 {selected.mountPath}{" "}
-                和对应目录索引？服务器上的文件会保留。
-              </p>
-              <button
-                className="btn danger"
-                disabled={w.busy}
-                onClick={() =>
-                  w.run(async () => {
+              className="btn danger"
+              disabled={w.busy}
+              onClick={() =>
+                w.run(async () => {
+                  onBusy(true);
+                  try {
                     await write(
-                      root + "/" + selected.id,
+                      localRoot + "/" + selected.id,
                       undefined,
                       "DELETE",
                       selected.rev,
                     );
                     done();
-                  }, "已移除挂载")
-                }
-              >
-                确认移除
-              </button>
-            </div>
-          ) : (
-            <WorkForm
-              busy={w.busy}
-              label={selected ? "保存新密码" : "保存挂载"}
-              save={save}
+                  } finally {
+                    onBusy(false);
+                  }
+                }, "已移除挂载")
+              }
             >
-              {selected ? (
-                <strong>{selected.mountPath}</strong>
-              ) : (
-                <>
-                  <label>
-                    文件夹名称
-                    <input
-                      required
-                      maxLength={100}
-                      name="folder"
-                      pattern="[^/]+"
-                      placeholder="家庭 NAS"
-                    />
-                  </label>
-                  <label>
-                    WebDAV 地址
-                    <input
-                      required
-                      type="url"
-                      pattern="https://.+"
-                      name="address"
-                      placeholder="https://nas.example.com/dav"
-                    />
-                  </label>
-                  <label>
-                    用户名
-                    <input required autoComplete="off" name="username" />
-                  </label>
-                </>
-              )}
-              <label>
-                应用密码
-                <input
-                  required
-                  autoComplete="new-password"
-                  name="password"
-                  type="password"
-                />
-              </label>
+              确认移除
+            </button>
+          </div>
+        ) : (
+          <WorkForm
+            busy={w.busy}
+            label={selected ? "保存新密码" : "保存挂载"}
+            save={save}
+          >
+            {selected ? (
+              <strong>{selected.mountPath}</strong>
+            ) : (
+              <>
+                <label>
+                  文件夹名称
+                  <input
+                    required
+                    maxLength={100}
+                    name="folder"
+                    pattern="[^/]+"
+                    placeholder="家庭 NAS"
+                  />
+                </label>
+                <label>
+                  WebDAV 地址
+                  <input
+                    required
+                    type="url"
+                    pattern="https://.+"
+                    name="address"
+                    placeholder="https://nas.example.com/dav"
+                  />
+                </label>
+                <label>
+                  用户名
+                  <input required autoComplete="off" name="username" />
+                </label>
+              </>
+            )}
+            <label>
+              应用密码
+              <input
+                required
+                autoComplete="new-password"
+                name="password"
+                type="password"
+              />
+            </label>
+            <small>
+              本机 OpenList
+              会在应用私有数据库中保存连接信息和密码。建议使用权限受限的专用密码。
+            </small>
+          </WorkForm>
+        )}
+        {w.status}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <div className="work-row">
+        <strong>本机存储</strong>
+        <button className="btn primary" disabled={w.busy} onClick={() => set("restore")}>
+          导入备份
+        </button>
+      </div>
+      {drivers.data?.some((d) => d.restorable && d.additional?.length) && (
+        <button className="btn" disabled={w.busy} onClick={() => set("driver")}>
+          添加存储
+        </button>
+      )}
+      <p className="muted break-all">
+        已加载驱动 ·{" "}
+        {drivers.data?.map((d) => d.name).join("、") || "读取中"}
+      </p>
+      {drivers.error && <Empty error={drivers.error} />}
+      <UnsupportedDriversBlock drivers={drivers.data} />
+      <div className="work-stack">
+        {list.items.map((m) => (
+          <div key={m.id} className="work-block">
+            <div className="work-row">
+              <strong>{m.mountPath}</strong>
               <small>
-                本机 OpenList
-                会在应用私有数据库中保存连接信息和密码。建议使用权限受限的专用密码。
+                {m.driver} ·{" "}
+                {m.status === "loaded"
+                  ? "已加载"
+                  : m.status === "disabled"
+                    ? "已停用"
+                    : "加载失败"}
               </small>
-            </WorkForm>
+            </div>
+            {m.managed && (
+              <>
+                {m.options.address && <small className="break-all">{m.options.address}</small>}
+                {m.imported && m.enabled && (
+                  <details>
+                    <summary>调整缓存时间（保留连接凭据）</summary>
+                    <form
+                      key={m.rev}
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        const cacheMinutes = Number(
+                          new FormData(event.currentTarget).get("minutes"),
+                        );
+                        void w.run(async () => {
+                          onBusy(true);
+                          try {
+                            await write(localRoot + "/" + m.id, { cacheMinutes }, "PUT", m.rev);
+                          } finally {
+                            onBusy(false);
+                            done();
+                          }
+                        }, "已更新缓存时间");
+                      }}
+                    >
+                      <label>
+                        目录缓存分钟数
+                        <input
+                          name="minutes"
+                          type="number"
+                          min="0"
+                          max="525600"
+                          required
+                          defaultValue={m.options.cacheMinutes}
+                        />
+                      </label>
+                      <button className="btn" disabled={w.busy}>
+                        仅保存缓存时间
+                      </button>
+                    </form>
+                  </details>
+                )}
+                <div className="work-actions">
+                  <button
+                    className="btn"
+                    disabled={w.busy}
+                    onClick={() =>
+                      w.run(async () => {
+                        onBusy(true);
+                        try {
+                          await write(
+                            localRoot + "/" + m.id,
+                            { enabled: !m.enabled },
+                            "PUT",
+                            m.rev,
+                          );
+                        } finally {
+                          onBusy(false);
+                          done();
+                        }
+                      }, m.enabled ? "挂载已停用" : "挂载已启用")
+                    }
+                  >
+                    {m.enabled ? "停用" : "启用"}
+                  </button>
+                  {m.imported &&
+                    m.enabled &&
+                    drivers.data?.some(
+                      (d) => d.name === m.driver && d.restorable && d.additional?.length,
+                    ) && (
+                      <button
+                        className="btn"
+                        disabled={w.busy}
+                        onClick={() => {
+                          select(m);
+                          set("driver");
+                        }}
+                      >
+                        重新配置
+                      </button>
+                    )}
+                  {!m.imported && m.enabled && (
+                    <button
+                      className="btn"
+                      disabled={w.busy}
+                      onClick={() => {
+                        select(m);
+                        set("save");
+                      }}
+                    >
+                      更新密码
+                    </button>
+                  )}
+                  <button
+                    className="btn danger"
+                    disabled={w.busy}
+                    onClick={() => {
+                      select(m);
+                      set("remove");
+                    }}
+                  >
+                    移除挂载
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        ))}
+        {list.footer}
+      </div>
+      {drivers.data?.some((d) => d.name === "WebDav" && d.writable) && (
+        <button
+          className="btn primary"
+          onClick={() => {
+            select(undefined);
+            set("save");
+          }}
+        >
+          添加 WebDAV
+        </button>
+      )}
+      {w.status}
+    </>
+  );
+}
+
+function RemoteDriversPanel({ siteId }: { siteId: string }) {
+  const drivers = useResource<Driver[]>("/sites/" + siteId + "/drivers");
+  if (drivers.error) return <Empty error={drivers.error} retry={() => drivers.refetch()} />;
+  if (!drivers.data) return <Spinner />;
+  return <RemoteDriversReadonly drivers={drivers.data} />;
+}
+
+export function Mounts({
+  close,
+  siteId = "local",
+}: {
+  close: () => void;
+  siteId?: string;
+}) {
+  const [target, setTarget] = useState(siteId);
+  const [tab, setTab] = useState<AdminTab>(siteId === "local" ? "storages" : "users");
+  const [busy, setBusy] = useState(false);
+
+  const sites = useResource<Site[]>("/sites");
+  const me = useResource<Account>(target ? "/sites/" + target + "/me" : "");
+
+  const authSites = (sites.data ?? []).filter((s) => s.authenticated);
+  const currentSite = sites.data?.find((s) => s.id === target);
+  const isLocal = target === "local";
+  const siteLabel = isLocal
+    ? "本机内嵌 OpenList"
+    : currentSite
+      ? `${currentSite.name}（远端）`
+      : `远端站点 ${target}`;
+
+  const tabs: readonly [AdminTab, string][] = [
+    ["storages", isLocal ? "存储与驱动" : "驱动与向导"],
+    ["users", "用户与权限"],
+    ["metas", "路径元信息"],
+    ["settings", "站点设置"],
+  ];
+
+  return (
+    <Modal
+      className="wide"
+      label="OpenList 后台管理"
+      close={() => {
+        if (!busy) close();
+      }}
+    >
+      <div
+        className={"admin-scope " + (isLocal ? "local" : "remote")}
+        data-scope={isLocal ? "local" : "remote"}
+      >
+        <div className="work-row">
+          <strong>
+            {isLocal
+              ? "本机内嵌 OpenList"
+              : `远端站点 · ${currentSite?.name || target}`}
+          </strong>
+          <small>{isLocal ? "本机实例" : "远端实例"}</small>
+        </div>
+        <small className="break-all">
+          {isLocal
+            ? "当前操作仅影响本机内嵌 OpenList；远端站点不会成为默认管理目标。"
+            : `${currentSite?.baseUrl || target} · 修改将直接生效于远端站点，存储挂载与备份恢复仅限本机内嵌实例。`}
+        </small>
+        {authSites.length > 1 && (
+          <label>
+            切换管理目标站点
+            <select
+              disabled={busy}
+              value={target}
+              onChange={(e) => {
+                const next = e.target.value;
+                setTarget(next);
+                setTab(next === "local" ? "storages" : "users");
+              }}
+            >
+              {authSites.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.id === "local"
+                    ? `本机内嵌 · ${s.name}`
+                    : `远端站点 · ${s.name}`}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
+
+      {me.error ? (
+        <Empty error={me.error} retry={() => me.refetch()} />
+      ) : !me.data ? (
+        <Spinner />
+      ) : !me.data.admin ? (
+        <div className="work-block admin-notice" role="alert">
+          <strong>普通用户无权操作 OpenList 后台</strong>
+          <p>
+            当前账号 {me.data.username}（{roleLabel(me.data.role)}）不是该站点管理员，无权查看或修改存储、用户权限、元信息与站点设置。
+          </p>
+        </div>
+      ) : (
+        <>
+          <div className="work-actions admin-tabs" role="tablist" aria-label="后台管理分组">
+            {tabs.map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={tab === id}
+                className="btn"
+                disabled={busy}
+                onClick={() => setTab(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {tab === "storages" &&
+            (isLocal ? (
+              <LocalStoragesPanel key={target} onBusy={setBusy} />
+            ) : (
+              <RemoteDriversPanel key={target} siteId={target} />
+            ))}
+          {tab === "users" && (
+            <UsersPanel
+              key={target}
+              siteId={target}
+              siteLabel={siteLabel}
+              me={me.data}
+              onBusy={setBusy}
+            />
+          )}
+          {tab === "metas" && (
+            <MetasPanel key={target} siteId={target} onBusy={setBusy} />
+          )}
+          {tab === "settings" && (
+            <SiteSettingsPanel key={target} siteId={target} onBusy={setBusy} />
           )}
         </>
       )}
-      {mode !== "restore" && mode !== "driver" && w.status}
     </Modal>
   );
 }

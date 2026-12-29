@@ -50,6 +50,9 @@ func Base(raw string) (string, error) {
 type Account struct {
 	ID          string   `json:"id"`
 	Username    string   `json:"username"`
+	Role        string   `json:"role"`
+	Admin       bool     `json:"admin"`
+	BasePath    string   `json:"basePath"`
 	Permissions []string `json:"permissions"`
 }
 type Login struct {
@@ -122,10 +125,23 @@ func (c Client) call(ctx context.Context, path string, body, target any) error {
 	return ErrUpstream
 }
 
+func roleName(role int) string {
+	switch role {
+	case 2:
+		return "admin"
+	case 1:
+		return "guest"
+	default:
+		return "general"
+	}
+}
+
 func (c Client) Me(ctx context.Context) (Account, error) {
 	var v struct {
 		ID         json.Number
 		Username   string
+		Role       int
+		BasePath   string `json:"base_path"`
 		Permission int
 	}
 	if err := c.call(ctx, "/api/me", nil, &v); err != nil {
@@ -134,7 +150,18 @@ func (c Client) Me(ctx context.Context) (Account, error) {
 	if v.ID == "" || v.Username == "" {
 		return Account{}, ErrUpstream
 	}
-	return Account{v.ID.String(), v.Username, []string{fmt.Sprintf("openlist:%d", v.Permission)}}, nil
+	base := v.BasePath
+	if base == "" {
+		base = "/"
+	}
+	return Account{
+		ID:          v.ID.String(),
+		Username:    v.Username,
+		Role:        roleName(v.Role),
+		Admin:       v.Role == 2,
+		BasePath:    base,
+		Permissions: []string{fmt.Sprintf("openlist:%d", v.Permission)},
+	}, nil
 }
 
 func (c Client) Authenticate(ctx context.Context, in Login) (Client, Account, error) {

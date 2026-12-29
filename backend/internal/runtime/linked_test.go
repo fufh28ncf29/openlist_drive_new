@@ -200,4 +200,95 @@ func TestLinkedCore(t *testing.T) {
 		t.Fatal(err)
 	}
 	change("DELETE", path, "", mounted.Data.Rev, 200)
+
+	// P1-01 real embedded OpenList admin extensions verification.
+	var meAccount struct {
+		Data struct {
+			Role  string `json:"role"`
+			Admin bool   `json:"admin"`
+		}
+	}
+	if err := json.Unmarshal(read("/sites/local/me", "", 200), &meAccount); err != nil || !meAccount.Data.Admin || meAccount.Data.Role != "admin" {
+		t.Fatalf("local /me must report admin: %+v (%v)", meAccount.Data, err)
+	}
+	driversRaw := string(read("/sites/local/drivers", "", 200))
+	if !strings.Contains(driversRaw, "unsupportedReason") || !strings.Contains(driversRaw, `"guide"`) {
+		t.Fatal("drivers missing unsupportedReason or guide")
+	}
+
+	var usersPage struct {
+		Data struct {
+			Items []struct {
+				ID, Rev, Username, Role string
+			}
+		}
+	}
+	if err := json.Unmarshal(read("/sites/local/users", "", 200), &usersPage); err != nil || len(usersPage.Data.Items) == 0 {
+		t.Fatalf("local users list failed: %v", err)
+	}
+	for _, u := range usersPage.Data.Items {
+		if u.Role == "admin" {
+			change("PUT", "/sites/local/users/"+u.ID, `{"username":"`+u.Username+`","basePath":"/","disabled":true,"permissions":[]}`, u.Rev, 409)
+			change("DELETE", "/sites/local/users/"+u.ID, "", u.Rev, 409)
+		}
+	}
+	var createdUser struct {
+		Data struct {
+			ID, Rev     string
+			Permissions []string
+		}
+	}
+	if err := json.Unmarshal(change("POST", "/sites/local/users", `{"username":"linked_member","password":"linked-user-secret","basePath":"/","disabled":false,"permissions":["webdav_read"]}`, "create-linked-user", 201), &createdUser); err != nil || createdUser.Data.ID == "" {
+		t.Fatalf("create local user failed: %v", err)
+	}
+	if err := json.Unmarshal(change("PUT", "/sites/local/users/"+createdUser.Data.ID, `{"username":"linked_member","basePath":"/","disabled":false,"permissions":["webdav_read","share"]}`, createdUser.Data.Rev, 200), &createdUser); err != nil || len(createdUser.Data.Permissions) != 2 {
+		t.Fatalf("update local user failed: %v", err)
+	}
+	change("DELETE", "/sites/local/users/"+createdUser.Data.ID, "", createdUser.Data.Rev, 200)
+
+	var createdMeta struct {
+		Data struct {
+			ID, Rev     string
+			HasPassword bool
+		}
+	}
+	metaRaw := change("POST", "/sites/local/metas", `{"path":"/本机文件","password":"linked-meta-secret","passwordSub":true,"write":false,"readme":"Linked README"}`, "create-linked-meta", 201)
+	if strings.Contains(string(metaRaw), "linked-meta-secret") {
+		t.Fatal("real OpenList meta leaked password")
+	}
+	if err := json.Unmarshal(metaRaw, &createdMeta); err != nil || !createdMeta.Data.HasPassword {
+		t.Fatalf("create local meta failed: %v", err)
+	}
+	if err := json.Unmarshal(change("PUT", "/sites/local/metas/"+createdMeta.Data.ID, `{"path":"/本机文件","passwordSub":true,"write":false,"readme":"Linked README v2"}`, createdMeta.Data.Rev, 200), &createdMeta); err != nil || !createdMeta.Data.HasPassword {
+		t.Fatalf("meta update lost password: %v", err)
+	}
+	change("DELETE", "/sites/local/metas/"+createdMeta.Data.ID, "", createdMeta.Data.Rev, 200)
+
+	var settingsSnap struct {
+		Data struct {
+			Rev   string
+			Items []struct {
+				Key      string
+				Value    string
+				Writable bool
+				Redacted bool
+			}
+		}
+	}
+	if err := json.Unmarshal(read("/sites/local/site-settings", "", 200), &settingsSnap); err != nil || settingsSnap.Data.Rev == "" {
+		t.Fatalf("local site-settings failed: %v", err)
+	}
+	tokenRedacted := false
+	for _, it := range settingsSnap.Data.Items {
+		if it.Key == "token" && it.Redacted && !it.Writable && it.Value == "" {
+			tokenRedacted = true
+		}
+	}
+	if !tokenRedacted {
+		t.Fatal("real OpenList token setting was not redacted")
+	}
+	change("PUT", "/sites/local/site-settings", `{"items":[{"key":"site_title","value":"OpenList Linked"}]}`, settingsSnap.Data.Rev, 200)
+	if !strings.Contains(string(read("/sites/local/site-settings", "", 200)), "OpenList Linked") {
+		t.Fatal("real OpenList site_title update did not persist")
+	}
 }

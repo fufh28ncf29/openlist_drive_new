@@ -298,6 +298,76 @@ textarea {
     grid-row: span 2;
   }
 }
+.admin-scope {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  min-width: 0;
+}
+.admin-scope.remote {
+  border-color: var(--accent);
+  background: var(--active);
+}
+.admin-tabs {
+  padding: 2px 0;
+}
+.admin-tabs .btn[aria-selected="true"] {
+  color: var(--accent);
+  background: var(--active);
+  border-color: var(--accent);
+}
+.admin-notice {
+  border-style: dashed;
+}
+.admin-guide {
+  gap: 8px;
+}
+.guide-steps,
+.diff-list {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 4px;
+  font-size: 0.88rem;
+}
+.field-group {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.admin-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.admin-chips .chip {
+  font-size: 0.78rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+}
+.perm-fieldset {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  min-width: 0;
+}
+.perm-fieldset legend {
+  padding: 0 6px;
+  font-size: 0.88rem;
+  color: var(--sub);
+}
+.perm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  gap: 4px 10px;
+}
+
 @media (max-width: 410px) {
   .filters select {
     max-width: 33%;
