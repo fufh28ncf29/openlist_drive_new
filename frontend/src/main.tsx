@@ -369,7 +369,7 @@ function Drive({
           }
         >
           {place.view === "system" ? (
-            <System site={site.id} />
+            <System site={site.id} dav={site.kind === "webdav"} />
           ) : place.view === "nas" ? (
             <Nas site={site.id} />
           ) : place.view === "downloads" ? (

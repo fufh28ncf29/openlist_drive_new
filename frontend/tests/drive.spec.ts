@@ -1,3 +1,4 @@
+import { createServer } from "node:http";
 import { photoRows, uniqueItems } from "../src/photoRows";
 import { test, expect, type Page } from "@playwright/test";
 const button = (p: Page, name: string) =>
@@ -932,5 +933,42 @@ test("protect a folder and remove protection in site settings", async ({ page: p
     await entry(p, "文档资料").click();
     if (protect) await expect(button(p, "新建文件夹")).toBeDisabled();
     else await expect(button(p, "新建文件夹")).toBeEnabled();
+  }
+});
+
+test("direct WebDAV login and browsing do not require OpenList management", async ({ page: p }) => {
+  const dav = createServer((req, res) => {
+    if (req.method !== "PROPFIND" || req.url !== "/dav/" ||
+        req.headers.authorization !== "Basic " + Buffer.from("reader:fixture-pass").toString("base64")) {
+      res.writeHead(403).end();
+      return;
+    }
+    res.writeHead(207, { "Content-Type": "application/xml" });
+    res.write('<multistatus xmlns="DAV:"><response><href>/dav/</href><propstat><status>HTTP/1.1 200 OK</status><prop><resourcetype><collection/></resourcetype></prop></propstat></response>');
+    if (req.headers.depth === "1")
+      res.write('<response><href>/dav/standalone.txt</href><propstat><status>HTTP/1.1 200 OK</status><prop><resourcetype/><getcontentlength>24</getcontentlength></prop></propstat></response>');
+    res.end("</multistatus>");
+  });
+  await new Promise<void>(resolve => dav.listen(0, "127.0.0.1", resolve));
+  try {
+    const address = dav.address();
+    if (!address || typeof address === "string") throw Error("missing fixture endpoint");
+    await p.getByTitle("切换站点", { exact: true }).first().click();
+    await button(p, "添加 WebDAV 站点").click();
+    const dialog = p.getByRole("dialog", { name: "连接 WebDAV" });
+    await dialog.getByLabel("站点地址").fill("http://127.0.0.1:" + address.port + "/dav/");
+    await dialog.getByLabel("显示名称").fill("直接连接");
+    await dialog.getByLabel("用户名").fill("reader");
+    await dialog.getByLabel("密码", { exact: true }).fill("fixture-pass");
+    await dialog.getByLabel("以只读方式连接").check();
+    await button(p, "连接站点").click();
+    await expect(entry(p, "standalone.txt")).toBeVisible();
+    await expect(button(p, "新建文件夹")).toBeDisabled();
+    await p.locator("button.account").click();
+    await p.getByRole("dialog").getByText("示例空间", { exact: true }).click();
+    await expect(entry(p, "我的照片")).toBeVisible();
+  } finally {
+    dav.closeAllConnections();
+    dav.close();
   }
 });

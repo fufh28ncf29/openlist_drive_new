@@ -43,7 +43,7 @@ export function Login({
   const [adding, add] = useState(!sites.length);
   const [dav, setDAV] = useState(false);
   const isDAV = site ? site.kind === "webdav" : dav;
-  const [token, useToken] = useState(false);
+  const [token, setToken] = useState(false);
   const [busy, lock] = useState(false),
     [err, warn] = useState("");
   async function submit(form: FormData) {
@@ -94,7 +94,7 @@ export function Login({
               站点类型
               <select value={dav ? "webdav" : "remote"} onChange={e => {
                 setDAV(e.target.value === "webdav");
-                useToken(false);
+                setToken(false);
               }}>
                 <option value="remote">OpenList</option>
                 <option value="webdav">独立 WebDAV</option>
@@ -124,7 +124,7 @@ export function Login({
               type="button"
               key={String(v)}
               aria-pressed={v === token}
-              onClick={() => useToken(v)}
+              onClick={() => setToken(v)}
             >
               {v ? "访问令牌" : "账号登录"}
             </button>
@@ -194,7 +194,10 @@ export function Login({
             className="action"
             key={s.id}
             disabled={s.kind === "embedded" && !s.authenticated}
-            onClick={() => (s.authenticated ? select(s.id) : (useToken(false), pick(s)))}
+            onClick={() => {
+              if (s.authenticated) select(s.id);
+              else { setToken(false); pick(s); }
+            }}
           >
             <HardDrive size={19} />
             <span className="truncate">{s.name}</span>
@@ -210,7 +213,7 @@ export function Login({
         <Action icon={Plus} onClick={() => {setDAV(false); add(true);}}>
           添加 OpenList 站点
         </Action>
-        <Action icon={Plus} onClick={() => {setDAV(true); useToken(false); add(true);}}>
+        <Action icon={Plus} onClick={() => {setDAV(true); setToken(false); add(true);}}>
           添加 WebDAV 站点
         </Action>
       </div>

@@ -239,7 +239,7 @@ function Logs({ audit, close }: { audit: boolean; close: () => void }) {
     </Modal>
   );
 }
-export function System({ site }: { site: string }) {
+export function System({ site, dav }: { site: string; dav: boolean }) {
   const health = useResource<StatusInfo>("/status"),
     config = useResource<Settings>("/settings"),
     cache = useResource<Cache>("/cache"),
@@ -299,7 +299,7 @@ export function System({ site }: { site: string }) {
                   管理站点
                 </button>
                 <button className="btn" onClick={() => show("profile")}>资料备份与恢复</button>
-                {site === "local" ? (
+                {dav ? <small>独立 WebDAV 站点使用目录索引，不提供 OpenList 后台或分享链接。</small> : site === "local" ? (
                   <button className="btn" onClick={() => show("mounts")}>
                     本机存储
                   </button>

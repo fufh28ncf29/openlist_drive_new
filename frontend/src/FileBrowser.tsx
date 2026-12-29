@@ -557,7 +557,7 @@ function IndexedBrowser({
       <section className="page-title">
         <h1 className="truncate">{readOnly ? "只读 · " : ""}{title}</h1>
         <div className="flex items-center gap-2">
-          {search && <Scope place={place} navigate={navigate} />}
+          {search && policy.kind !== "webdav" && <Scope place={place} navigate={navigate} />}
           {plain && (
             <>
               <IconButton icon={HardDrive} label="查看挂载容量" onClick={() => showCapacity(true)} />
