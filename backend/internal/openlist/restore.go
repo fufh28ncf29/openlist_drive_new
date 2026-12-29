@@ -2,7 +2,11 @@ package openlist
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"reflect"
 	"strconv"
+	"time"
 )
 
 const restoreMarker = "drive-restore-v1"
@@ -79,9 +83,17 @@ func (c Client) DriverForms(ctx context.Context) (map[string]DriverForm, error) 
 	return forms, err
 }
 
+var ErrRestored = errors.New("previous configuration restored")
+var ErrUnconfirmed = errors.New("rollback unconfirmed")
+
+func sameConfig(a, b string) bool {
+	var x, y map[string]any
+	return json.Unmarshal([]byte(a), &x) == nil && json.Unmarshal([]byte(b), &y) == nil && reflect.DeepEqual(x, y)
+}
+
 // ReplaceAddition never copies credentials to a new endpoint. Keep the
 // original storage's order, signing and cache policy, and verify the result.
-func (c Client) ReplaceAddition(ctx context.Context, id uint64, in BackupMount) (Storage, error) {
+func (c Client) ReplaceAddition(ctx context.Context, id uint64, in BackupMount, cache *int) (Storage, error) {
 	var old struct {
 		BackupMount
 		ID       uint64
@@ -102,15 +114,33 @@ func (c Client) ReplaceAddition(ctx context.Context, id uint64, in BackupMount) 
 		Proxy  bool   `json:"web_proxy"`
 		Policy string `json:"webdav_policy"`
 	}{old.BackupMount, id, restoreMarker, true, "native_proxy"}
-	body.Addition = in.Addition
+	// A policy-only edit cannot modify any connection parameter.
+	if cache != nil {
+		body.CacheExpiration = *cache
+	} else {
+		body.Addition = in.Addition
+	}
 	var saved rawStorage
 	if c.call(ctx, "/api/admin/storage/update", body, nil) == nil &&
 		c.call(ctx, path, nil, &saved) == nil && uint64(saved.ID) == id &&
-		saved.Mount == in.Mount && saved.Driver == in.Driver && saved.Remark == restoreMarker && saved.Status == "work" {
+		saved.Mount == in.Mount && saved.Driver == in.Driver && saved.Remark == restoreMarker && saved.Status == "work" && (cache == nil || saved.CacheExpiration == *cache) {
 		return saved.public(), nil
 	}
 	// OpenList may persist a failed Init. Restore the previous configuration.
-	body.Addition = old.Addition
-	_ = c.call(ctx, "/api/admin/storage/update", body, nil)
-	return Storage{}, ErrUpstream
+	recovery, cancel := context.WithTimeout(context.WithoutCancel(ctx), 12*time.Second)
+	defer cancel()
+	body.BackupMount = old.BackupMount
+	check := func() bool {
+		var row rawStorage
+		return c.call(recovery, path, nil, &row) == nil && uint64(row.ID) == id && row.Remark == restoreMarker &&
+			row.Driver == old.Driver && row.Mount == old.Mount && !row.Disabled && row.Status == "work" &&
+			row.CacheExpiration == old.CacheExpiration && sameConfig(row.Addition, old.Addition)
+	}
+	if !check() {
+		_ = c.call(recovery, "/api/admin/storage/update", body, nil)
+		if !check() {
+			return Storage{}, ErrUnconfirmed
+		}
+	}
+	return Storage{}, ErrRestored
 }

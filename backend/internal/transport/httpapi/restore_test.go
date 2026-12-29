@@ -29,3 +29,19 @@ func TestBackupMountPolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestCryptDependency(t *testing.T) {
+	v := openlist.BackupMount{Driver: "Crypt", Mount: "/显示", Addition: `{"remote_path":"/原盘/照片/2025","password":"p"}`}
+	rows := []openlist.Storage{{Mount: "/原", Enabled: true, Status: "loaded"}}
+	if sourceReady(v, rows) {
+		t.Fatal("partial path segment accepted")
+	}
+	rows = append(rows, openlist.Storage{Mount: "/原盘", Enabled: true, Status: "loaded"})
+	if !sourceReady(v, rows) {
+		t.Fatal("missing parent")
+	}
+	rows = append(rows, openlist.Storage{Mount: "/原盘/照片", Status: "error"})
+	if sourceReady(v, rows) {
+		t.Fatal("bypassed unavailable child")
+	}
+}

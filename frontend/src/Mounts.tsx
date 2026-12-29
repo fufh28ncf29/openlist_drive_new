@@ -20,7 +20,7 @@ type Mount = {
   managed: boolean;
   imported: boolean;
   enabled: boolean;
-  options: { username?: string; address?: string };
+  options: { cacheMinutes?: string; username?: string; address?: string };
   status: string;
 };
 const root = "/sites/local/storages";
@@ -99,6 +99,20 @@ export function Mounts({ close }: { close: () => void }) {
                 {m.managed && (
                   <>
                     {m.options.address && <small className="break-all">{m.options.address}</small>}
+                    {m.imported && m.enabled && <details>
+                      <summary>调整缓存时间（保留连接凭据）</summary>
+                      <form key={m.rev} onSubmit={event => {
+                        event.preventDefault();
+                        const cacheMinutes = Number(new FormData(event.currentTarget).get("minutes"));
+                        void w.run(async () => {
+                          try { await write(root + "/" + m.id, {cacheMinutes}, "PUT", m.rev); }
+                          finally { done(); }
+                        }, "已更新缓存时间");
+                      }}>
+                        <label>目录缓存分钟数<input name="minutes" type="number" min="0" max="525600" required defaultValue={m.options.cacheMinutes} /></label>
+                        <button className="btn" disabled={w.busy}>仅保存缓存时间</button>
+                      </form>
+                    </details>}
                     <div className="work-actions">
                       <button className="btn" disabled={w.busy} onClick={() => w.run(async () => {
                         try {

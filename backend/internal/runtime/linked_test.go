@@ -181,6 +181,12 @@ func TestLinkedCore(t *testing.T) {
 	change("POST", restore, strings.Replace(backup, "WebDav", "Local", 1), "third", 422)
 	path = prefix + "/" + mounted.Data.ID
 	change("PUT", path, backup, "obsolete", 412)
+	if err := json.Unmarshal(change("PUT", path, `{"cacheMinutes":45}`, mounted.Data.Rev, 200), &mounted); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(read(path, "", 200)), `"cacheMinutes":"45"`) {
+		t.Fatal("policy not persisted")
+	}
 	change("PUT", path, strings.Replace(backup, "/恢复", "/其他", 1), mounted.Data.Rev, 422)
 	change("PUT", path, `{"enabled":false}`, mounted.Data.Rev, 200)
 	if !strings.Contains(string(read(path, "", 200)), `"disabled"`) {

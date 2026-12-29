@@ -140,14 +140,38 @@ func (s *server) mounts(w response, r *http.Request, route, site string, a *sess
 		}
 		if current.Restore && current.Enabled {
 			var in openlist.BackupMount
-			if wire.Object(raw, &in) != nil || in.Driver != current.Driver || in.Mount != current.Mount || !validBackupMount(in) {
+			var policy struct {
+				Cache *int `json:"cacheMinutes"`
+			}
+			if wire.Object(raw, &policy) == nil && policy.Cache != nil {
+				if *policy.Cache < 0 || *policy.Cache > 525600 {
+					w.fail(422, "validation_failed")
+					return 0, nil
+				}
+				in.Mount, in.Driver = current.Mount, current.Driver
+			} else if wire.Object(raw, &in) != nil || in.Driver != current.Driver || in.Mount != current.Mount || !validBackupMount(in) {
 				w.fail(422, "validation_failed")
 				return 0, nil
-			}
-			result, err := a.client.ReplaceAddition(ctx, id, in)
-			if err != nil {
-				remoteError(w, err)
+			} else if !sourceReady(in, list) {
+				w.fail(409, "source_unavailable")
 				return 0, nil
+			} else {
+				policy.Cache = nil
+			}
+			result, err := a.client.ReplaceAddition(ctx, id, in, policy.Cache)
+			if err != nil {
+				switch err {
+				case openlist.ErrRestored:
+					w.fail(409, "config_restored")
+				case openlist.ErrUnconfirmed:
+					w.fail(502, "rollback_unknown")
+				default:
+					remoteError(w, err)
+				}
+				return 0, nil
+			}
+			if policy.Cache != nil {
+				return 200, result
 			}
 			if err = s.Store.ForgetMount(ctx, site, current.Mount); err != nil {
 				workError(w, err)

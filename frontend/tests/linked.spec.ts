@@ -75,10 +75,15 @@ test("OpenList official JSON preview, encrypted files, restore and conflict hand
   await choose({ encrypted:"", settings:[{value:"server-token"}], storages:[
     row, {...row, driver:"Local", mount_path:"/本机文件"}, {...row, driver:"unavailable", mount_path:"/不支持"},
     {...row, mount_path:"/另一挂载"}, row,
+    {...row, driver:"Crypt", mount_path:"/孤立", addition: JSON.stringify({password:"p", remote_path:"/不存在/文件"})},
+    ...["甲","乙"].map((v,i) => ({...row, driver:"Crypt", mount_path:"/"+v,
+      addition: JSON.stringify({password:"p", remote_path:i ? "/甲" : "/乙"})})),
   ] });
   await button("预览备份").click();
   await expect(page.getByText(/路径重复/)).toBeVisible();
   await expect(page.getByText(/不支持此驱动/)).toBeVisible();
+  await expect(page.getByText(/未找到密文源挂载/)).toBeVisible();
+  await expect(page.getByText(/循环依赖/)).toBeVisible();
   await expect(page.locator("dialog")).not.toContainText("fixture-only");
   await page.getByLabel("选择 /另一挂载").uncheck();
   expect(writes).toHaveLength(0);

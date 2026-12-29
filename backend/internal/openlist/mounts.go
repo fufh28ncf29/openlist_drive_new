@@ -30,6 +30,7 @@ type rawStorage struct {
 	Disabled               bool
 	Mount                  string `json:"mount_path"`
 	Addition               string
+	CacheExpiration        int `json:"cache_expiration"`
 }
 
 func (v rawStorage) public() Storage {
@@ -40,6 +41,7 @@ func (v rawStorage) public() Storage {
 		s.Status = "loaded"
 	}
 	if v.Remark == restoreMarker && v.Driver != "Local" {
+		s.Options["cacheMinutes"] = strconv.Itoa(v.CacheExpiration)
 		s.Managed = true
 		s.Restore = true
 	}

@@ -21,6 +21,8 @@ type Item = {
   reason: string;
   selected: boolean;
   result?: string;
+  source?: string;
+  retry?: boolean;
 };
 const route = "/sites/local/";
 const fields = [
@@ -89,6 +91,61 @@ function skip(row: Row, drivers: Set<string>, paths: Set<string>) {
   return "";
 }
 
+type Existing = {mountPath: string; status: string; enabled: boolean; driver: string};
+
+async function inventory() {
+  const mounted = new Map<string, Existing>();
+  let cursor = "";
+  do {
+    const page: Page<Existing> = await get(route + "storages?limit=100" +
+      (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""));
+    for (const m of page.items) mounted.set(m.mountPath, m);
+    cursor = page.next || "";
+  } while (cursor);
+  return mounted;
+}
+
+// Resolve dependencies against the full plan, including deselected rows.
+// A failed nested mount must not fall back to an unrelated parent.
+function order(list: Item[], paths: Set<string>) {
+  const ordered: Item[] = [];
+  const state = new Map<Item, "visiting" | "done">();
+  const byPath = new Map(list.filter(v => !v.reason).map(v => [v.row.mount_path, v]));
+  const roots = [...paths].sort((a,b) => b.length - a.length);
+  function visit(item: Item) {
+    if (state.get(item) === "done") return;
+    if (state.get(item) === "visiting") {
+      item.reason = "Crypt 源目录存在循环依赖";
+      item.selected = false;
+      return;
+    }
+    state.set(item, "visiting");
+    if (!item.reason && item.row.driver === "Crypt") {
+      const path = JSON.parse(item.row.addition).remote_path;
+      const root = typeof path === "string" && roots.find(r =>
+        r === "/" || path === r || path.startsWith(r + "/"));
+      if (!root) {
+        item.reason = "未找到密文源挂载，请先添加源盘";
+        item.selected = false;
+      } else {
+        item.source = root;
+        const source = byPath.get(root);
+        if (source) {
+          visit(source);
+          if (source.reason) {
+            item.reason ||= "密文源挂载不可用";
+            item.selected = false;
+          }
+        }
+      }
+    }
+    state.set(item, "done");
+    ordered.push(item);
+  }
+  list.forEach(visit);
+  return ordered;
+}
+
 export function Restore({ back, busy, setBusy }: {
   back: () => void;
   busy: boolean;
@@ -108,20 +165,13 @@ export function Restore({ back, busy, setBusy }: {
       const rows = await decode(d.get("backup") as File, String(d.get("password") || ""));
       const drivers = await get<{ name: string; restorable: boolean }[]>(route + "drivers");
       const names = new Set(drivers.filter((d) => d.restorable).map((d) => d.name));
-      const paths = new Set<string>();
-      let cursor = "";
-      do {
-        const page: Page<{mountPath: string}> = await get(route + "storages?limit=100" +
-          (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""));
-        for (const m of page.items) paths.add(m.mountPath);
-        cursor = page.next || "";
-      } while (cursor);
+      const existing = await inventory();
+      const paths = new Set(existing.keys());
       const list = rows.map((row) => {
         const reason = skip(row, names, paths);
         return {row, reason, selected: !reason};
       });
-      list.sort((a, b) => Number(a.row.driver === "Crypt") - Number(b.row.driver === "Crypt"));
-      setItems(list);
+      setItems(order(list, paths));
       form.reset();
     } catch (e) {
       warn(message(e));
@@ -133,30 +183,52 @@ export function Restore({ back, busy, setBusy }: {
   async function apply() {
     if (busy || !count) return;
     setBusy(true);
-    let ok = 0, failed = 0, attention = 0;
-    const next = [...items];
-    for (const item of next) {
-      if (!item.selected) continue;
-      report("正在导入 " + (ok + failed + attention + 1) + " / " + count);
-      try {
-        const saved = await write<{status: string}>(route + "restore", {...item.row, disabled: undefined});
-        if (saved.status === "loaded") {
-          ok++;
-          item.result = "已加载";
-        } else {
-          attention++;
-          item.result = "配置已保存，驱动加载失败，请检查授权";
+    warn("");
+    const next = items.map(i => ({...i}));
+    try {
+      const existing = await inventory();
+      let index = 0;
+      const queue = next.filter(item => item.selected && (!finished || item.retry));
+      for (const item of queue) {
+        report("正在检查 " + (++index) + " / " + queue.length);
+        const path = item.row.mount_path;
+        const known = existing.get(path);
+        if (known) {
+          item.retry = false;
+          item.result = "路径已有配置，未重复写入 · " +
+            (known.status === "loaded" ? "已加载" : "请在存储列表检查授权或启用挂载");
+          continue;
         }
-      } catch (e) {
-        failed++;
-        item.result = "未确认导入 · " + message(e);
+        if (item.source) {
+          const source = existing.get(item.source);
+          if (!source?.enabled || source.status !== "loaded") {
+            item.result = "等待源挂载 " + item.source + "，请检查勾选、启用状态与授权";
+            item.retry = true;
+            continue;
+          }
+        }
+        try {
+          const saved = await write<Existing>(route + "restore", {...item.row, disabled: undefined});
+          existing.set(path, saved);
+          item.retry = false;
+          item.result = saved.status === "loaded" ? "已加载" : "已保存未加载，请返回列表重新配置授权";
+        } catch (e) {
+          item.retry = true;
+          item.result = "未确认导入 · " + message(e);
+        }
       }
+      setItems(next.map(i => i.retry ? i : {...i, row: {...i.row, addition: ""}}));
+      const ok = next.filter(i => i.result === "已加载").length;
+      const retry = next.filter(i => i.retry).length;
+      report("已加载 " + ok + "，待检查 " + (count-ok-retry) + "，待重试 " + retry + "，跳过 " + (items.length-count));
+      refresh("pages", "files", "resource", "search");
+      finish(true);
+    } catch {
+      report("");
+      warn("无法核对现有挂载，未写入。请确认本机服务已就绪后重试。");
+    } finally {
+      setBusy(false);
     }
-    setItems(next.map((i) => ({...i, row: {...i.row, addition: ""}})));
-    report("已加载 " + ok + "，待检查 " + attention + "，失败 " + failed + "，跳过 " + (items.length - count));
-    refresh("pages", "files", "resource", "search");
-    finish(true);
-    setBusy(false);
   }
 
   return <>
@@ -187,6 +259,7 @@ export function Restore({ back, busy, setBusy }: {
           ))}
         </div>
         {!finished && <button className="btn primary" disabled={busy || !count} onClick={apply}>确认导入 {count} 项</button>}
+        {finished && items.some(i => i.retry) && <button disabled={busy} className="btn primary" onClick={apply}>核对并仅重试失败项</button>}
         {!busy && <button className="btn" onClick={() => {setItems([]); finish(false); report("");}}>重新选择文件</button>}
       </>
     )}

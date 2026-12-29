@@ -59,6 +59,28 @@ func validBackupMount(in openlist.BackupMount) bool {
 	return true
 }
 
+// OpenList selects the deepest mount, including a disabled child of a
+// working parent. Never resolve a failed dependency through the parent.
+func sourceReady(in openlist.BackupMount, mounts []openlist.Storage) bool {
+	if in.Driver != "Crypt" {
+		return true
+	}
+	var src struct {
+		Path string `json:"remote_path"`
+	}
+	if json.Unmarshal([]byte(in.Addition), &src) != nil || src.Path == "" {
+		return false
+	}
+	length, ready := 0, false
+	for _, m := range mounts {
+		if len(m.Mount) > length && (m.Mount == "/" || src.Path == m.Mount || strings.HasPrefix(src.Path, m.Mount+"/")) {
+			length = len(m.Mount)
+			ready = m.Enabled && m.Status == "loaded" && m.Mount != in.Mount
+		}
+	}
+	return ready
+}
+
 func restoreMount(w response, r *http.Request, c openlist.Client, list []openlist.Storage, raw []byte) (int, any) {
 	var in openlist.BackupMount
 	if wire.Object(raw, &in) != nil || !validBackupMount(in) {
@@ -70,6 +92,10 @@ func restoreMount(w response, r *http.Request, c openlist.Client, list []openlis
 			w.fail(409, "conflict")
 			return 0, nil
 		}
+	}
+	if !sourceReady(in, list) {
+		w.fail(409, "source_unavailable")
+		return 0, nil
 	}
 	ctx := r.Context()
 	names, err := c.Drivers(ctx)
