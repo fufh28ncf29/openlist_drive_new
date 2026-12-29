@@ -260,3 +260,52 @@ func TestRemoteBrowseAndRecovery(t *testing.T) {
 	check(t, del, 200)
 	check(t, req(b, "GET", detail, ""), 404)
 }
+
+func TestWebDAVSiteLifecycle(t *testing.T) {
+	dav := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, password, ok := r.BasicAuth()
+		if !ok || user != "sample" || password != "dav-password" || r.Method != "PROPFIND" || r.URL.Path != "/library/" {
+			t.Error("unexpected WebDAV request")
+			w.WriteHeader(401)
+			return
+		}
+		w.WriteHeader(207)
+		fmt.Fprint(w, `<multistatus xmlns="DAV:"><response><href>/library/</href><propstat><prop><resourcetype><collection/></resourcetype></prop><status>HTTP/1.1 200 OK</status></propstat></response>`)
+		if r.Header.Get("Depth") == "1" {
+			fmt.Fprint(w, `<response><href>/library/example.pdf</href><propstat><prop><resourcetype/><getcontentlength>200</getcontentlength></prop><status>HTTP/1.1 200 OK</status></propstat></response>`)
+		}
+		fmt.Fprint(w, `</multistatus>`)
+	}))
+	defer dav.Close()
+	b := start(t).Info
+	post := func(path, key, body string, status int) json.RawMessage {
+		q := req(b, "POST", path, body)
+		q.Header.Set("Idempotency-Key", key)
+		data, _ := check(t, q, status)
+		if strings.Contains(string(data), "dav-password") {
+			t.Fatal("password in response")
+		}
+		return data
+	}
+	var site store.Site
+	body := fmt.Sprintf(`{"kind":"webdav","name":"DAV","baseUrl":%q,"readOnlyPaths":"/"}`, dav.URL+"/library/")
+	if json.Unmarshal(post("/sites", "new-dav", body, 201), &site) != nil || site.Kind != "webdav" {
+		t.Fatal("new site")
+	}
+	root := "/sites/" + site.ID
+	post(root+"/login", "dav-login", `{"username":"sample","password":"dav-password"}`, 200)
+	data, _ := check(t, req(b, "GET", root, ""), 200)
+	if json.Unmarshal(data, &site) != nil || site.Kind != "webdav" || !site.Authenticated || site.Locked != "/" {
+		t.Fatal("lost site policy")
+	}
+	list := "/files?siteId=" + site.ID + "&path=/"
+	items, _ := check(t, req(b, "GET", list, ""), 200)
+	if !strings.Contains(string(items), "example.pdf") {
+		t.Fatal("missing DAV entry")
+	}
+	check(t, req(b, "GET", root+"/shares", ""), 422)
+	check(t, req(b, "GET", root+"/drivers", ""), 422)
+	post("/directories", "protected-dir", fmt.Sprintf(`{"siteId":%q,"path":"/test"}`, site.ID), 403)
+	post(root+"/logout", "end-dav", "", 200)
+	check(t, req(b, "GET", list, ""), 403)
+}

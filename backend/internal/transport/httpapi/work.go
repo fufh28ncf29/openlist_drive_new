@@ -403,6 +403,12 @@ func (s *server) chunk(w response, r *http.Request, parts []string) {
 		w.send(200, "data", map[string]bool{"ok": true})
 		return
 	}
+	if r.Method == "PUT" {
+		if err := s.writable(ctx, u.Input.Destination.Site, u.Input.Destination.Path); err != nil {
+			workError(w, err)
+			return
+		}
+	}
 	if time.Now().After(u.Upload.Expiry) {
 		w.fail(410, "expired")
 		return

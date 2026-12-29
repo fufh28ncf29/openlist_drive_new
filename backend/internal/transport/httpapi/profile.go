@@ -318,6 +318,10 @@ func (s *server) profile(w response, r *http.Request) {
 		return
 	}
 	op := strings.TrimPrefix(r.URL.Path, "/v1/profile/")
+	if op == "mount" && site.Locked != "" {
+		w.fail(403, "forbidden")
+		return
+	}
 	if in.Mounts || op == "mounts" || op == "mount" {
 		if site.ID != "local" || !s.LocalKernel {
 			w.fail(403, "forbidden")

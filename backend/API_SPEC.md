@@ -47,7 +47,7 @@ Ticket = {ticket:str,expiresAt:Time}
 |POST /config/import|Import|202 Job|规划中，完整配置预检与导入|
 |POST /migration/inspect|Legacy|202 Job|只读识别旧库与归属冲突|
 |POST /migration/apply|PlanRef|202 Job|备份、转换与完整性检查|
-|GET /sites|-|Site[]|本机与远端 OpenList|
+|GET /sites|-|Site[]|本机、远端 OpenList 与独立 WebDAV|
 |POST /sites|SiteInput|201 Site|建立连接配置|
 |GET /sites/{siteId}|-|Site|详情|
 |PATCH /sites/{siteId}|SitePatch|Site|换地址须重新授权|
@@ -86,9 +86,9 @@ SettingsPatch = {defaultSiteId?:ID?,parallel?:int,cacheBytes?:U,logLevel?:"error
 Import = {source:Local,mode:"inspect"} or {mode:"apply",plan:PlanRef}
 Legacy = {sources:Local[],siteMap:Map<ID>}
 PlanRef = {planId:ID,rev:Rev}
-Site = Ref & {name:str,kind:"embedded/remote",baseUrl:str?,online:bool,authenticated:bool}
-SiteInput = {name:str,kind:"embedded/remote",baseUrl?:str}
-SitePatch = {name?:str,baseUrl?:str}
+Site = Ref & {name:str,kind:"embedded/remote/webdav",readOnlyPaths:str,baseUrl:str?,online:bool,authenticated:bool}
+SiteInput = {name:str,kind:"embedded/remote/webdav",readOnlyPaths?:str,baseUrl?:str}
+SitePatch = {name?:str,baseUrl?:str,readOnlyPaths?:str}
 Login = {username:str,password:str,otp?:str} or {token:str}
 Password = {oldPassword:str,newPassword:str}
 Account = {id:ID,username:str,role:"admin/guest/general",admin:bool,basePath:str,permissions:str[]}
@@ -167,9 +167,9 @@ capabilities 固定键包含 localKernel、systemSQLite、range、rclone、ffmpe
 |GET /recent|SiteQ & PageQ|Page<Visit>|最近访问|
 |POST /recent|VisitInput|Ok|记录打开|
 |DELETE /recent/{fileId}|-|Ok|移除访问记录|
-|GET /shares|SiteQ & PageQ|Page<Share>|分享记录|
-|POST /shares|ShareInput|201 Share|创建限时分享|
-|DELETE /shares/{id}|-|Ok|撤销分享|
+|GET /sites/{siteId}/shares|page 从 1 开始|{items:Share[],more:bool}|每页最多 50 条，只返回当前账号创建的分享|
+|POST /sites/{siteId}/shares|ShareInput|201 Share|创建限时分享|
+|DELETE /sites/{siteId}/shares/{id}|-|Ok|撤销分享|
 
 ```text
 ListQ = Path & PageQ & {sort?:"name/size/modified",order?:"asc/desc",foldersFirst?:bool}
@@ -189,11 +189,11 @@ Trash = Ref & {original:Path,deletedAt:Time,expiresAt:Time?}
 TrashAction = {action:"restore/purge",items:Ref[],confirmPermanent?:bool}
 Visit = {file:File,openedAt:Time}
 VisitInput = {fileId:ID}
-ShareInput = {fileIds:ID[],expiresAt:Time,password?:str}
-Share = Ref & {siteId:ID,fileIds:ID[],url:str,expiresAt:Time,protected:bool}
+ShareInput = {fileId:ID,rev:str,days:int,password?:str,confirm:true}
+Share = {id:str,link:str,expires:Time|null,disabled:bool,count:int}
 ```
 
-destination 是含新名称的完整目标，仅 rename/copy/move 必填。跨站移动由传输引擎校验复制成功后再删源。delete/purge 要求 confirmPermanent=true，回收能力缺失禁止降级永久删除。Share.url 是用户主动创建的分享地址，不含站点认证信息。缩略图 edge 限 64–2048。流响应提供 Content-Type、Content-Length（已知时）、ETag 和实际可用的 Accept-Ranges。上游不支持跳读则拒绝 Range，不能把完整流标成 206。断开应取消上游读取。
+destination 是含新名称的完整目标，仅 rename/copy/move 必填。跨站移动由传输引擎校验复制成功后再删源。delete/purge 要求 confirmPermanent=true，回收能力缺失禁止降级永久删除。Share.link 是用户主动创建的分享地址，不含站点认证信息。缩略图 edge 限 64–2048。流响应提供 Content-Type、Content-Length（已知时）、ETag 和实际可用的 Accept-Ranges。上游不支持跳读则拒绝 Range，不能把完整流标成 206。断开应取消上游读取。
 
 ## 4. 持久任务、传输与同步
 
@@ -394,6 +394,12 @@ SourceQ = PageQ & {q:str}
 RemoteBook = {key:ID,title:str,author?:str}
 Subscription = {key:ID,libraryId:ID}
 ```
+
+独立 WebDAV 使用 `kind=webdav`，HTTPS 目录地址和 Basic 账号密码。仅数字回环地址可用 HTTP。服务端必须支持 PROPFIND。WebDAV 不提供 OpenList 后台、全站检索和分享接口。未返回 DAV 配额时容量为 null。
+
+`readOnlyPaths` 是以换行符分隔的账号内绝对目录，可填 `/` 保护全部，空串解除。本机只接受此字段的 PATCH。提交当前 If-Match，变更后旧会话请求会被取消。保护包括受限路径、移动或删除其祖先目录、后台任务最终写入及分享创建。配置保护后禁止通过客户端修改后台配置，仍允许撤销自己的分享。策略限当前客户端，不能替代网盘权限。
+
+远端 OpenList 分享要求文件当前版本和显式确认，1–30 天过期。非空提取码至少 4 字节、最多 64 字节。服务端不回传提取码，写请求超时先查询列表。管理员翻页时，过滤其他账号后可能出现空页，按 more 决定是否继续。
 
 远端搜索要求去除两端空白后关键词为 1–512 字节，path 为账号内搜索根，站点全局使用 `/`。limit 默认 60，范围 1–200。下一页原样传回 next 作为 cursor，账号、路径、查询、分页大小或结果总数改变时游标会失效（410）。同总数的重排仍可能跨页重复或遗漏。远端不支持 kind 或 tags 过滤，传入返回 422。服务端未提供搜索接口（404）同样返回 422。命中项没有文件 ID，只有打开时才调用 resolve。容量为十进制字节串，不能合并为整站配额。
 
