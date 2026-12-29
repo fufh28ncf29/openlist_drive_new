@@ -112,6 +112,12 @@ func newFakeAdminUpstream(t *testing.T) (*httptest.Server, *fakeAdminUpstream) {
 			send(200, []string{"Local", "WebDav", "Crypt", "Quark", "ExperimentalDriver"})
 		case "/api/admin/driver/list":
 			send(200, drivers)
+		case "/api/public/offline_download_tools":
+			send(200, []string{"SimpleHttp", "aria2"})
+		case "/api/admin/storage/list":
+			send(200, map[string]any{"content": []map[string]any{}, "total": 0})
+		case "/api/admin/storage/load_all":
+			send(200, nil)
 		case "/api/admin/user/list":
 			list := make([]map[string]any, 0, len(st.users))
 			for id := uint(1); id < st.nextUser; id++ {
@@ -534,17 +540,25 @@ func TestAdminDriversGuideAndRemoteBoundary(t *testing.T) {
 	b := start(t).Info
 	siteID := addRemoteSiteWithToken(t, b, "remote-drivers", srv.URL, "tok-admin")
 
-	// Remote admin can inspect drivers + guides + unsupported reasons, but local-only storages/restore remain forbidden.
-	check(t, req(b, "GET", "/sites/"+siteID+"/storages", ""), 403)
-	q := req(b, "POST", "/sites/"+siteID+"/restore", `{"driver":"WebDav","mount_path":"/x","addition":"{}"}`)
-	q.Header.Set("Idempotency-Key", "remote-restore-denied")
-	check(t, q, 403)
+	// Remote admin can inspect storages, reload, offline tools, and drivers; non-admin remains forbidden (tested above).
+	check(t, req(b, "GET", "/sites/"+siteID+"/storages", ""), 200)
+	check(t, req(b, "GET", "/sites/"+siteID+"/offline-tools", ""), 200)
+	reload := req(b, "POST", "/sites/"+siteID+"/storages/reload", `{}`)
+	reload.Header.Set("Idempotency-Key", "remote-reload-1")
+	check(t, reload, 200)
+
+	// Local driver must still be rejected with platform_sandbox_restricted even on remote restore.
+	q := req(b, "POST", "/sites/"+siteID+"/restore", `{"driver":"Local","mount_path":"/x","addition":"{\"root_folder_path\":\"/\"}"}`)
+	q.Header.Set("Idempotency-Key", "remote-restore-local-denied")
+	check(t, q, 422)
 
 	raw, _ := check(t, req(b, "GET", "/sites/"+siteID+"/drivers", ""), 200)
 	var drivers []struct {
 		Name              string `json:"name"`
 		Writable          bool   `json:"writable"`
+		Restorable        bool   `json:"restorable"`
 		Supported         bool   `json:"supported"`
+		ReasonCode        string `json:"reasonCode"`
 		UnsupportedReason string `json:"unsupportedReason"`
 		Guide             *struct {
 			AuthMode string   `json:"authMode"`
@@ -564,12 +578,13 @@ func TestAdminDriversGuideAndRemoteBoundary(t *testing.T) {
 		}
 	}
 	local := drivers[byName["Local"]]
-	if local.Supported || !strings.Contains(local.UnsupportedReason, "/本机文件") {
-		t.Fatalf("Local driver must report sandbox unsupportedReason: %+v", local)
+	if local.Supported || local.Restorable || local.ReasonCode != "platform_sandbox_restricted" || !strings.Contains(local.UnsupportedReason, "/本机文件") {
+		t.Fatalf("Local driver must report platform_sandbox_restricted: %+v", local)
 	}
+	// Previously blocked custom/official drivers must now be dynamically supported without hardcoding.
 	exp := drivers[byName["ExperimentalDriver"]]
-	if exp.Supported || exp.UnsupportedReason == "" {
-		t.Fatalf("non-allowlisted driver must report unsupportedReason: %+v", exp)
+	if !exp.Supported || !exp.Restorable || exp.UnsupportedReason != "" || exp.Guide == nil || len(exp.Guide.Steps) == 0 {
+		t.Fatalf("kernel-registered driver must be dynamically supported with inferred guide: %+v", exp)
 	}
 	wd := drivers[byName["WebDav"]]
 	if !wd.Supported || wd.UnsupportedReason != "" || wd.Guide == nil || len(wd.Guide.Steps) == 0 || wd.Additional[0].Help == "" {

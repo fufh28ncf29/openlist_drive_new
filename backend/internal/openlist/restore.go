@@ -6,17 +6,20 @@ import (
 	"errors"
 	"reflect"
 	"strconv"
+	"strings"
 	"time"
 )
 
 const restoreMarker = "drive-restore-v1"
 
-// Restore only client-side storage settings. Never copy an upstream ID,
-// status, remark, redirect proxy, account or server-wide authentication.
+// BackupMount carries storage settings for official JSON backup restore and
+// dynamic driver creation without copying upstream IDs or server-wide secrets.
 type BackupMount struct {
 	Driver          string `json:"driver"`
 	Mount           string `json:"mount_path"`
 	Addition        string `json:"addition"`
+	Disabled        bool   `json:"disabled,omitempty"`
+	Remark          string `json:"remark,omitempty"`
 	Order           int    `json:"order"`
 	CacheExpiration int    `json:"cache_expiration"`
 	DisableIndex    bool   `json:"disable_index"`
@@ -24,35 +27,86 @@ type BackupMount struct {
 	OrderBy         string `json:"order_by"`
 	OrderDirection  string `json:"order_direction"`
 	ExtractFolder   string `json:"extract_folder"`
+	WebProxy        *bool  `json:"web_proxy,omitempty"`
+	WebdavPolicy    string `json:"webdav_policy,omitempty"`
+	DownProxyURL    string `json:"down_proxy_url,omitempty"`
 	ProxyRange      bool   `json:"proxy_range"`
+	AllowLanHTTP    bool   `json:"allowLanHttp,omitempty"`
+}
+
+func safeWebdavPolicy(policy string) string {
+	switch policy {
+	case "302_redirect", "use_proxy_url", "native_proxy":
+		return policy
+	default:
+		return "native_proxy"
+	}
+}
+
+func safeRemark(remark string) string {
+	remark = strings.TrimSpace(remark)
+	if remark == "" || len(remark) > 512 || remark == systemLocalMarker || remark == davMarker {
+		return restoreMarker
+	}
+	return remark
 }
 
 func (c Client) Restore(ctx context.Context, in BackupMount) (Storage, error) {
-	body := struct {
-		BackupMount
-		Remark string `json:"remark"`
-		Proxy  bool   `json:"web_proxy"`
-		Policy string `json:"webdav_policy"`
-	}{in, restoreMarker, true, "native_proxy"}
+	proxy := true
+	if in.WebProxy != nil {
+		proxy = *in.WebProxy
+	}
+	remark := safeRemark(in.Remark)
+	policy := safeWebdavPolicy(in.WebdavPolicy)
+	payload := in
+	payload.AllowLanHTTP = false
+	payload.Remark = remark
+	payload.WebProxy = &proxy
+	payload.WebdavPolicy = policy
+
 	var result struct{ ID uint64 }
-	err := c.call(ctx, "/api/admin/storage/create", body, &result)
+	err := c.call(ctx, "/api/admin/storage/create", payload, &result)
 	if err != nil || result.ID == 0 {
 		// OpenList can persist the record before Init fails. Report the
 		// actual row instead of retrying a potentially successful write.
 		list, check := c.Storages(ctx)
 		if check == nil {
 			for _, v := range list {
-				if v.Restore && v.Driver == in.Driver && v.Mount == in.Mount {
+				if !v.System && v.Driver == in.Driver && v.Mount == in.Mount {
+					if in.Disabled && v.Enabled {
+						if id, parseErr := strconv.ParseUint(v.ID, 10, 64); parseErr == nil && id > 0 {
+							_ = c.ToggleMount(ctx, id, false)
+							if refreshed, err2 := c.getStorage(ctx, id); err2 == nil {
+								return refreshed, nil
+							}
+						}
+					}
 					return v, nil
 				}
 			}
 		}
 		return Storage{}, ErrUpstream
 	}
-	var row rawStorage
-	err = c.call(ctx, "/api/admin/storage/get?id="+strconv.FormatUint(result.ID, 10), nil, &row)
-	if err != nil || uint64(row.ID) != result.ID || row.Mount != in.Mount || row.Driver != in.Driver || row.Remark != restoreMarker {
+	if in.Disabled {
+		_ = c.ToggleMount(ctx, result.ID, false)
+	}
+	row, err := c.getStorageRaw(ctx, result.ID)
+	if err != nil || uint64(row.ID) != result.ID || row.Mount != in.Mount || row.Driver != in.Driver {
 		return Storage{}, ErrUpstream
+	}
+	return row.public(), nil
+}
+
+func (c Client) getStorageRaw(ctx context.Context, id uint64) (rawStorage, error) {
+	var row rawStorage
+	err := c.call(ctx, "/api/admin/storage/get?id="+strconv.FormatUint(id, 10), nil, &row)
+	return row, err
+}
+
+func (c Client) getStorage(ctx context.Context, id uint64) (Storage, error) {
+	row, err := c.getStorageRaw(ctx, id)
+	if err != nil {
+		return Storage{}, err
 	}
 	return row.public(), nil
 }
@@ -75,6 +129,7 @@ type DriverField struct {
 }
 
 type DriverForm struct {
+	Common     []DriverField `json:"common,omitempty"`
 	Additional []DriverField `json:"additional"`
 }
 
@@ -93,52 +148,66 @@ func sameConfig(a, b string) bool {
 }
 
 // ReplaceAddition never copies credentials to a new endpoint. Keep the
-// original storage's order, signing and cache policy, and verify the result.
+// original storage's order, signing, remark and policy, and verify the result.
 func (c Client) ReplaceAddition(ctx context.Context, id uint64, in BackupMount, cache *int) (Storage, error) {
 	var old struct {
 		BackupMount
-		ID       uint64
-		Remark   string
-		Disabled bool
+		ID       uint64 `json:"id"`
+		Disabled bool   `json:"disabled"`
 	}
 	path := "/api/admin/storage/get?id=" + strconv.FormatUint(id, 10)
 	if err := c.call(ctx, path, nil, &old); err != nil {
 		return Storage{}, err
 	}
-	if old.ID != id || old.Driver != in.Driver || old.Mount != in.Mount || old.Remark != restoreMarker || old.Disabled {
+	if old.ID != id || old.Driver != in.Driver || old.Mount != in.Mount || (old.Driver == "Local" && old.Mount == "/本机文件") {
 		return Storage{}, ErrUpstream
 	}
-	body := struct {
-		BackupMount
-		ID     uint64 `json:"id"`
-		Remark string `json:"remark"`
-		Proxy  bool   `json:"web_proxy"`
-		Policy string `json:"webdav_policy"`
-	}{old.BackupMount, id, restoreMarker, true, "native_proxy"}
+	body := old.BackupMount
+	body.AllowLanHTTP = false
+	if body.WebdavPolicy == "" {
+		body.WebdavPolicy = "native_proxy"
+	}
+	if body.WebProxy == nil {
+		proxy := true
+		body.WebProxy = &proxy
+	}
 	// A policy-only edit cannot modify any connection parameter.
 	if cache != nil {
 		body.CacheExpiration = *cache
 	} else {
 		body.Addition = in.Addition
 	}
+	reqBody := struct {
+		BackupMount
+		ID       uint64 `json:"id"`
+		Disabled bool   `json:"disabled"`
+	}{body, id, old.Disabled}
+
 	var saved rawStorage
-	if c.call(ctx, "/api/admin/storage/update", body, nil) == nil &&
+	okState := func(r rawStorage) bool {
+		if old.Disabled {
+			return r.Disabled
+		}
+		return !r.Disabled && r.Status == "work"
+	}
+	if c.call(ctx, "/api/admin/storage/update", reqBody, nil) == nil &&
 		c.call(ctx, path, nil, &saved) == nil && uint64(saved.ID) == id &&
-		saved.Mount == in.Mount && saved.Driver == in.Driver && saved.Remark == restoreMarker && saved.Status == "work" && (cache == nil || saved.CacheExpiration == *cache) {
+		saved.Mount == in.Mount && saved.Driver == in.Driver && okState(saved) && (cache == nil || saved.CacheExpiration == *cache) {
 		return saved.public(), nil
 	}
 	// OpenList may persist a failed Init. Restore the previous configuration.
 	recovery, cancel := context.WithTimeout(context.WithoutCancel(ctx), 12*time.Second)
 	defer cancel()
-	body.BackupMount = old.BackupMount
+	reqBody.BackupMount = old.BackupMount
+	reqBody.BackupMount.AllowLanHTTP = false
 	check := func() bool {
 		var row rawStorage
-		return c.call(recovery, path, nil, &row) == nil && uint64(row.ID) == id && row.Remark == restoreMarker &&
-			row.Driver == old.Driver && row.Mount == old.Mount && !row.Disabled && row.Status == "work" &&
+		return c.call(recovery, path, nil, &row) == nil && uint64(row.ID) == id &&
+			row.Driver == old.Driver && row.Mount == old.Mount && okState(row) &&
 			row.CacheExpiration == old.CacheExpiration && sameConfig(row.Addition, old.Addition)
 	}
 	if !check() {
-		_ = c.call(recovery, "/api/admin/storage/update", body, nil)
+		_ = c.call(recovery, "/api/admin/storage/update", reqBody, nil)
 		if !check() {
 			return Storage{}, ErrUnconfirmed
 		}
@@ -154,7 +223,7 @@ func (c Client) BackupStorage(ctx context.Context, v Storage) (BackupMount, erro
 		Disabled bool
 	}
 	id, err := strconv.ParseUint(v.ID, 10, 64)
-	if err != nil || !v.Managed || !v.Enabled || id == 0 {
+	if err != nil || !v.Managed || v.System || !v.Enabled || id == 0 {
 		return BackupMount{}, ErrUpstream
 	}
 	if err = c.call(ctx, "/api/admin/storage/get?id="+v.ID, nil, &row); err != nil || row.ID != id || row.Driver != v.Driver || row.Mount != v.Mount || row.Disabled {

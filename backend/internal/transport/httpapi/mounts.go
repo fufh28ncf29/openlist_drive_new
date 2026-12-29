@@ -28,6 +28,14 @@ func (s *server) mounts(w response, r *http.Request, route, site string, v store
 	}
 	s.mountMu.Lock()
 	defer s.mountMu.Unlock()
+	if route == "offline-tools" {
+		tools, err := a.client.OfflineTools(ctx)
+		if err != nil {
+			remoteError(w, err)
+			return 0, nil
+		}
+		return 200, tools
+	}
 	if route == "drivers" {
 		names, err := a.client.Drivers(ctx)
 		if err != nil {
@@ -51,9 +59,10 @@ func (s *server) mounts(w response, r *http.Request, route, site string, v store
 					fields = append(fields, map[string]any{"name": key, "type": kind, "required": true})
 				}
 			}
-			additional := forms[name].Additional
-			okRestore := restorable(name)
-			supported := okRestore && len(additional) > 0
+			form := forms[name]
+			additional := form.Additional
+			okRestore := !sandboxRestrictedDriver(name)
+			reasonCode, reason := driverRestriction(name)
 			item := map[string]any{
 				"name":        name,
 				"fields":      fields,
@@ -61,22 +70,38 @@ func (s *server) mounts(w response, r *http.Request, route, site string, v store
 				"webdavProxy": true,
 				"writable":    site == "local" && name == "WebDav",
 				"restorable":  okRestore,
-				"supported":   supported,
+				"supported":   okRestore,
+				"common":      form.Common,
 				"additional":  additional,
 			}
-			if reason := unsupportedDriverReason(name, okRestore, len(additional)); reason != "" {
+			if reasonCode != "" {
+				item["reasonCode"] = reasonCode
+			}
+			if reason != "" {
 				item["unsupportedReason"] = reason
 			}
-			if g := driverGuideFor(name); g != nil {
+			if g := driverGuideFor(name, additional); g != nil {
 				item["guide"] = g
 			}
 			out = append(out, item)
 		}
 		return 200, out
 	}
-	if site != "local" || !s.LocalKernel {
+	if site == "local" && !s.LocalKernel {
 		w.fail(403, "forbidden")
 		return 0, nil
+	}
+	if route == "storages-reload" {
+		if len(raw) != 0 && wire.Object(raw, &struct{}{}) != nil {
+			w.fail(400, "invalid_request")
+			return 0, nil
+		}
+		if err := a.client.LoadAllStorages(ctx); err != nil {
+			remoteError(w, err)
+			return 0, nil
+		}
+		s.started = time.Now()
+		return 200, map[string]bool{"ok": true}
 	}
 	list, err := a.client.Storages(ctx)
 	if err != nil {
@@ -108,7 +133,7 @@ func (s *server) mounts(w response, r *http.Request, route, site string, v store
 		if r.Method == "GET" {
 			return 200, current
 		}
-		if !current.Managed {
+		if current.System || !current.Managed {
 			w.fail(403, "forbidden")
 			return 0, nil
 		}
@@ -161,19 +186,22 @@ func (s *server) mounts(w response, r *http.Request, route, site string, v store
 			}
 			return 200, map[string]bool{"ok": true}
 		}
-		if current.Restore && current.Enabled {
+		if current.Restore {
 			var in openlist.BackupMount
 			var policy struct {
 				Cache *int `json:"cacheMinutes"`
 			}
 			if wire.Object(raw, &policy) == nil && policy.Cache != nil {
 				if *policy.Cache < 0 || *policy.Cache > 525600 {
-					w.fail(422, "validation_failed")
+					w.fail(422, ReasonInvalidConfig)
 					return 0, nil
 				}
 				in.Mount, in.Driver = current.Mount, current.Driver
-			} else if wire.Object(raw, &in) != nil || in.Driver != current.Driver || in.Mount != current.Mount || !validBackupMount(in) {
-				w.fail(422, "validation_failed")
+			} else if wire.Object(raw, &in) != nil || in.Driver != current.Driver || in.Mount != current.Mount {
+				w.fail(422, ReasonInvalidConfig)
+				return 0, nil
+			} else if reason := validateBackupMountReason(in, nil); reason != "" {
+				w.fail(422, reason)
 				return 0, nil
 			} else if !sourceReady(in, list) {
 				w.fail(409, "source_unavailable")

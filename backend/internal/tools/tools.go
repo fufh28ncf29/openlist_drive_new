@@ -193,7 +193,7 @@ type Info struct {
 }
 
 func input(file string) []string {
-	return []string{"-v", "error", "-protocol_whitelist", "file", "-format_whitelist", "mov,matroska,webm,avi,flac,mp3,wav,aac,ogg,jpeg_pipe,png_pipe,webp_pipe,gif", "-i", file}
+	return []string{"-v", "error", "-protocol_whitelist", "file", "-format_whitelist", "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts,flv,asf,rm,flac,mp3,wav,aac,ogg,heif,jpeg_pipe,png_pipe,webp_pipe,gif", "-i", file}
 }
 func Probe(ctx context.Context, file string) (Info, error) {
 	raw, err := run(ctx, "ffprobe", 20*time.Second, 1<<20, nil, append(input(file), "-show_streams", "-show_format", "-of", "json")...)

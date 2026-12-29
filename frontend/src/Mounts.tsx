@@ -2,7 +2,6 @@ import { useState } from "react";
 import { write, type Site } from "./api";
 import {
   MetasPanel,
-  RemoteDriversReadonly,
   roleLabel,
   SiteSettingsPanel,
   UnsupportedDriversBlock,
@@ -26,6 +25,8 @@ type Mount = {
   rev: string;
   driver: string;
   mountPath: string;
+  remark?: string;
+  system?: boolean;
   managed: boolean;
   imported: boolean;
   enabled: boolean;
@@ -35,19 +36,24 @@ type Mount = {
 
 type AdminTab = "storages" | "users" | "metas" | "settings";
 
-const localRoot = "/sites/local/storages";
-
-function LocalStoragesPanel({
+function StoragesPanel({
+  siteId,
+  isLocal,
   onBusy,
 }: {
+  siteId: string;
+  isLocal: boolean;
   onBusy: (busy: boolean) => void;
 }) {
-  const list = usePages<Mount>(localRoot);
-  const drivers = useResource<Driver[]>("/sites/local/drivers");
+  const storageRoot = `/sites/${siteId}/storages`;
+  const list = usePages<Mount>(storageRoot);
+  const drivers = useResource<Driver[]>(`/sites/${siteId}/drivers`);
   const [mode, set] = useState<"browse" | "save" | "remove" | "restore" | "driver">("browse");
   const [importing, setImporting] = useState(false);
   const [selected, select] = useState<Mount>();
   const w = useWork();
+
+  const availableDrivers = drivers.data?.filter((d) => d.restorable) || [];
 
   function lock(busy: boolean) {
     setImporting(busy);
@@ -66,7 +72,7 @@ function LocalStoragesPanel({
         onBusy(true);
         try {
           await write(
-            selected ? localRoot + "/" + selected.id : localRoot,
+            selected ? storageRoot + "/" + selected.id : storageRoot,
             {
               driver: "WebDav",
               enabled: true,
@@ -92,15 +98,16 @@ function LocalStoragesPanel({
   if (mode === "driver") {
     return (
       <DriverForm
+        siteId={siteId}
         target={selected}
-        drivers={drivers.data?.filter((d) => d.restorable && d.additional?.length) || []}
+        drivers={availableDrivers}
         back={done}
         lock={lock}
       />
     );
   }
   if (mode === "restore") {
-    return <Restore back={done} busy={importing} setBusy={lock} />;
+    return <Restore siteId={siteId} back={done} busy={importing} setBusy={lock} />;
   }
   if (mode !== "browse") {
     return (
@@ -111,7 +118,7 @@ function LocalStoragesPanel({
         {mode === "remove" && selected ? (
           <div className="work-block">
             <p>
-              从本机移除 {selected.mountPath}{" "}
+              从{isLocal ? "本机" : "远端站点"}移除 {selected.mountPath}{" "}
               和对应目录索引？服务器上的文件会保留。
             </p>
             <button
@@ -122,7 +129,7 @@ function LocalStoragesPanel({
                   onBusy(true);
                   try {
                     await write(
-                      localRoot + "/" + selected.id,
+                      storageRoot + "/" + selected.id,
                       undefined,
                       "DELETE",
                       selected.rev,
@@ -183,8 +190,7 @@ function LocalStoragesPanel({
               />
             </label>
             <small>
-              本机 OpenList
-              会在应用私有数据库中保存连接信息和密码。建议使用权限受限的专用密码。
+              OpenList 会在私有数据库中保存连接信息和密码。建议使用权限受限的专用密码。
             </small>
           </WorkForm>
         )}
@@ -196,20 +202,43 @@ function LocalStoragesPanel({
   return (
     <>
       <div className="work-row">
-        <strong>本机存储</strong>
-        <button className="btn primary" disabled={w.busy} onClick={() => set("restore")}>
-          导入备份
-        </button>
+        <strong>{isLocal ? "本机存储" : "远端站点存储"}</strong>
+        <div className="work-actions">
+          <button
+            className="btn"
+            disabled={w.busy}
+            onClick={() =>
+              w.run(async () => {
+                onBusy(true);
+                try {
+                  await write(storageRoot + "/reload", {}, "POST");
+                  done();
+                } finally {
+                  onBusy(false);
+                }
+              }, "已重新加载全部存储")
+            }
+          >
+            全部重载
+          </button>
+          <button className="btn primary" disabled={w.busy} onClick={() => set("restore")}>
+            导入备份
+          </button>
+        </div>
       </div>
-      {drivers.data?.some((d) => d.restorable && d.additional?.length) && (
+      {availableDrivers.length > 0 && (
         <button className="btn" disabled={w.busy} onClick={() => set("driver")}>
           添加存储
         </button>
       )}
-      <p className="muted break-all">
-        已加载驱动 ·{" "}
-        {drivers.data?.map((d) => d.name).join("、") || "读取中"}
-      </p>
+      <details className="work-block">
+        <summary>
+          已加载官方驱动 · {drivers.data ? `${drivers.data.length} 个` : "读取中"}
+        </summary>
+        <p className="muted break-all">
+          {drivers.data?.map((d) => d.name).join("、") || "读取中"}
+        </p>
+      </details>
       {drivers.error && <Empty error={drivers.error} />}
       <UnsupportedDriversBlock drivers={drivers.data} />
       <div className="work-stack">
@@ -226,10 +255,11 @@ function LocalStoragesPanel({
                     : "加载失败"}
               </small>
             </div>
-            {m.managed && (
+            {m.remark && <small className="break-all">备注：{m.remark}</small>}
+            {m.managed && !m.system && (
               <>
                 {m.options.address && <small className="break-all">{m.options.address}</small>}
-                {m.imported && m.enabled && (
+                {m.imported && (
                   <details>
                     <summary>调整缓存时间（保留连接凭据）</summary>
                     <form
@@ -242,7 +272,7 @@ function LocalStoragesPanel({
                         void w.run(async () => {
                           onBusy(true);
                           try {
-                            await write(localRoot + "/" + m.id, { cacheMinutes }, "PUT", m.rev);
+                            await write(storageRoot + "/" + m.id, { cacheMinutes }, "PUT", m.rev);
                           } finally {
                             onBusy(false);
                             done();
@@ -276,7 +306,7 @@ function LocalStoragesPanel({
                         onBusy(true);
                         try {
                           await write(
-                            localRoot + "/" + m.id,
+                            storageRoot + "/" + m.id,
                             { enabled: !m.enabled },
                             "PUT",
                             m.rev,
@@ -291,10 +321,7 @@ function LocalStoragesPanel({
                     {m.enabled ? "停用" : "启用"}
                   </button>
                   {m.imported &&
-                    m.enabled &&
-                    drivers.data?.some(
-                      (d) => d.name === m.driver && d.restorable && d.additional?.length,
-                    ) && (
+                    drivers.data?.some((d) => d.name === m.driver && d.restorable) && (
                       <button
                         className="btn"
                         disabled={w.busy}
@@ -335,7 +362,7 @@ function LocalStoragesPanel({
         ))}
         {list.footer}
       </div>
-      {drivers.data?.some((d) => d.name === "WebDav" && d.writable) && (
+      {isLocal && drivers.data?.some((d) => d.name === "WebDav" && d.writable) && (
         <button
           className="btn primary"
           onClick={() => {
@@ -351,13 +378,6 @@ function LocalStoragesPanel({
   );
 }
 
-function RemoteDriversPanel({ siteId }: { siteId: string }) {
-  const drivers = useResource<Driver[]>("/sites/" + siteId + "/drivers");
-  if (drivers.error) return <Empty error={drivers.error} retry={() => drivers.refetch()} />;
-  if (!drivers.data) return <Spinner />;
-  return <RemoteDriversReadonly drivers={drivers.data} />;
-}
-
 export function Mounts({
   close,
   siteId = "local",
@@ -366,7 +386,7 @@ export function Mounts({
   siteId?: string;
 }) {
   const [target, setTarget] = useState(siteId);
-  const [tab, setTab] = useState<AdminTab>(siteId === "local" ? "storages" : "users");
+  const [tab, setTab] = useState<AdminTab>("storages");
   const [busy, setBusy] = useState(false);
 
   const sites = useResource<Site[]>("/sites");
@@ -382,7 +402,7 @@ export function Mounts({
       : `远端站点 ${target}`;
 
   const tabs: readonly [AdminTab, string][] = [
-    ["storages", isLocal ? "存储与驱动" : "驱动与向导"],
+    ["storages", "存储与驱动"],
     ["users", "用户与权限"],
     ["metas", "路径元信息"],
     ["settings", "站点设置"],
@@ -410,8 +430,8 @@ export function Mounts({
         </div>
         <small className="break-all">
           {isLocal
-            ? "当前操作仅影响本机内嵌 OpenList；远端站点不会成为默认管理目标。"
-            : `${currentSite?.baseUrl || target} · 修改将直接生效于远端站点，存储挂载与备份恢复仅限本机内嵌实例。`}
+            ? "当前操作仅影响本机 OpenList；远端站点不会成为默认管理目标。"
+            : `${currentSite?.baseUrl || target} · 修改将直接生效于远端站点，请确认已选定正确目标。`}
         </small>
         {authSites.length > 1 && (
           <label>
@@ -420,9 +440,8 @@ export function Mounts({
               disabled={busy}
               value={target}
               onChange={(e) => {
-                const next = e.target.value;
-                setTarget(next);
-                setTab(next === "local" ? "storages" : "users");
+                setTarget(e.target.value);
+                setTab("storages");
               }}
             >
               {authSites.map((s) => (
@@ -466,12 +485,9 @@ export function Mounts({
             ))}
           </div>
 
-          {tab === "storages" &&
-            (isLocal ? (
-              <LocalStoragesPanel key={target} onBusy={setBusy} />
-            ) : (
-              <RemoteDriversPanel key={target} siteId={target} />
-            ))}
+          {tab === "storages" && (
+            <StoragesPanel key={target} siteId={target} isLocal={isLocal} onBusy={setBusy} />
+          )}
           {tab === "users" && (
             <UsersPanel
               key={target}

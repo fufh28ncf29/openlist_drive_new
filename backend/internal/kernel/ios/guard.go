@@ -22,12 +22,20 @@ func generated(old, dir, tail string) bool {
 		return true
 	}
 	for _, profile := range []string{"profile", "profile-dev"} {
-		suffix := base + "app.openlist.drive.unified/" + profile + "/OpenList"
-		if strings.HasSuffix(old, suffix+"/"+tail) && strings.HasSuffix(dir, suffix) {
+		suffix := "/" + profile + "/OpenList"
+		if strings.HasSuffix(dir, suffix) && strings.Contains(old, base) && strings.HasSuffix(old, suffix+"/"+tail) {
 			return true
 		}
 	}
 	return false
+}
+
+// PrepareDir validates writability and safely repairs relocated container paths.
+func PrepareDir(dir string) error {
+	if err := drivePrepare(dir); err != nil {
+		return errors.Join(ErrPrepare, err)
+	}
+	return nil
 }
 
 // Repair only generated paths from a previous iOS sandbox. Never substitute a

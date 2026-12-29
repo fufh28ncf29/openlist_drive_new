@@ -36,6 +36,8 @@ public final class NativePlayer {
             Dialog dialog = new Dialog(a, android.R.style.Theme_Material_NoActionBar_Fullscreen);
             FrameLayout frame = new FrameLayout(a);
             PlayerView view = new PlayerView(a);
+            view.setShowSubtitleButton(true);
+            view.setControllerShowTimeoutMs(4000);
             frame.addView(view, new FrameLayout.LayoutParams(-1, -1));
             Button close = new Button(a);
             close.setText("关闭");
@@ -46,7 +48,14 @@ public final class NativePlayer {
             dialog.getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
                 View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
-            ExoPlayer player = new ExoPlayer.Builder(a).build();
+            androidx.media3.common.AudioAttributes audio = new androidx.media3.common.AudioAttributes.Builder()
+                .setUsage(androidx.media3.common.C.USAGE_MEDIA)
+                .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build();
+            ExoPlayer player = new ExoPlayer.Builder(a)
+                .setAudioAttributes(audio, true)
+                .setHandleAudioBecomingNoisy(true)
+                .build();
             view.setPlayer(player);
             Runnable sample = new Runnable() {
                 @Override public void run() {

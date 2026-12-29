@@ -905,12 +905,15 @@ export function UnsupportedDriversBlock({ drivers }: { drivers?: Driver[] }) {
   if (!unsupported.length) return null;
   return (
     <details className="work-block">
-      <summary>未支持驱动及原因（{unsupported.length} 项）</summary>
+      <summary>平台受限驱动及原因（{unsupported.length} 项）</summary>
       <div className="work-stack">
         {unsupported.map((d) => (
           <div key={d.name} className="work-row">
-            <strong>{d.name}</strong>
-            <small>{d.unsupportedReason || "当前驱动暂未开放创建"}</small>
+            <strong>
+              {d.name}
+              {d.reasonCode === "platform_sandbox_restricted" ? " · [平台沙盒限制]" : ""}
+            </strong>
+            <small>{d.unsupportedReason || "当前驱动受平台安全边界限制"}</small>
           </div>
         ))}
       </div>

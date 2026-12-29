@@ -1,6 +1,12 @@
-//go:build openlist_real
+//go:build openlist_real && openlist_embedded
 
 package kernel
 
-// host/link.py supplies the pinned OpenList adapter in the build workspace.
-func Default() Engine { return Embedded{Host: linkedOpenList()} }
+// Prefer the unmodified official OpenList binary when staged (desktop);
+// otherwise run the full in-process OpenList host (iOS / Android / embedded tests).
+func Default() Engine {
+	if bin := ResolveBinary(); bin != "" {
+		return NewProcess(bin)
+	}
+	return Embedded{Host: linkedOpenList()}
+}

@@ -1,7 +1,7 @@
 name: Linked OpenList
 on:
   push:
-    paths: ['frontend/src/**','frontend/tests/**','frontend/dev/**','frontend/playwright.config.ts','backend/host/**','backend/internal/kernel/**','backend/internal/runtime/**','backend/internal/store/**','.github/workflows/embedded.yml']
+    paths: ['frontend/src/**','frontend/tests/**','frontend/dev/**','frontend/playwright.config.ts','backend/host/**','backend/internal/kernel/**','backend/internal/runtime/**','backend/internal/store/**','backend/internal/openlist/**','backend/internal/transport/httpapi/**','packaging/media-lock.json','.github/workflows/embedded.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -32,18 +32,26 @@ jobs:
         with:
           go-version: '1.27.x'
           cache-dependency-path: pinned-core/go.sum
-      - name: Link and authenticate embedded OpenList
+      - name: Link and verify full 94-driver embedded and official prebuilt OpenList
         run: |
+          python3 -c '
+          import pathlib, sys
+          sys.path.insert(0, "packaging")
+          import media_bundle
+          media_bundle.stage_openlist("openlist-v4.2.10-linux-amd64.tar.gz", pathlib.Path("'"$RUNNER_TEMP"'/openlist"))
+          '
           python3 backend/host/link.py pinned-core pinned-lib "$RUNNER_TEMP/linked"
+          export OPENLIST_CORE_DIR="$PWD/pinned-core"
           cd "$RUNNER_TEMP/linked/backend"
-          go test -mod=mod -tags openlist_real,openlist_embedded -timeout 120s -run '^TestLinkedCore$' -v ./internal/runtime
-          go build -mod=mod -tags openlist_real,openlist_embedded -o "$RUNNER_TEMP/drive-sidecar" ./cmd/drive-sidecar
+          go test -mod=mod -tags openlist_real,openlist_embedded -timeout 180s -run '^TestLinkedCore$' -v ./internal/runtime
+          DRIVE_OPENLIST="$RUNNER_TEMP/openlist" go test -mod=mod -tags openlist_real,openlist_embedded -timeout 180s -run '^TestOfficialBinaryKernel$' -v ./internal/runtime
+          go build -mod=mod -tags openlist_real -o "$RUNNER_TEMP/drive-sidecar" ./cmd/drive-sidecar
       - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: Browser flows against linked host and isolated media fixtures
+      - name: Browser flows against official OpenList host and isolated media fixtures
         working-directory: frontend
         run: |
           sudo apt-get update -qq
@@ -52,5 +60,6 @@ jobs:
           npm run typecheck
           export CHROMIUM_PATH="$(command -v google-chrome)"
           export DRIVE_FFMPEG="$(command -v ffmpeg)" DRIVE_FFPROBE="$(command -v ffprobe)"
+          export DRIVE_OPENLIST="$RUNNER_TEMP/openlist"
           DRIVE_REAL_HOST=1 DRIVE_SIDECAR="$RUNNER_TEMP/drive-sidecar" npm test
           npm test

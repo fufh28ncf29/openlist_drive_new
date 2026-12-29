@@ -135,7 +135,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: actions/cache@v4
-        if: matrix.host == 'desktop'
+        if: matrix.host == 'desktop' || matrix.host == 'ios'
         with:
           path: ${{ runner.temp }}/media-cache
           key: media-${{ runner.os }}-${{ hashFiles('packaging/media-lock.json') }}
@@ -271,16 +271,21 @@ jobs:
           [[ ${#files[@]} -eq 1 ]]
           mv SHA256SUMS.txt "SHA256SUMS-$PLATFORM.txt"
           cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
-          四端实机测试版。各端校验通过后独立上传，以附件列表为准。请先备份数据。
+          四端实机测试版（P0 底层架构重构与 iOS LiveContainer 优化）。各端校验通过后独立上传，以附件列表为准。请先备份数据。
 
-          在视频预览中选择原生播放器。桌面随包提供 mpv、FFmpeg 和 ffprobe，Android 使用 Media3，iOS 使用 AVPlayer。各平台格式支持依设备而异。
+          ### 本版核心变更
+          - **恢复 OpenList 官方完整 87 驱动包 / 94 个驱动**，补齐压缩包引擎与离线下载工具注册，废除 21 驱动硬编码白名单与笼统的「当前内核不支持此驱动」提示，落地六类结构化原因码、停用项按需导入、局域网 HTTP 显式确认与 `Crypt`/`Alias`/`Chunk`/`Strm` 通用依赖排序。
+          - **桌面端（Windows / macOS）**：改为直接随包托管官方未修改预编译 `OpenList v4.2.10`（AGPL-3.0）与 `rclone v1.76.1`（MIT），同时随包提供 `mpv v0.42.0`、`FFmpeg` 和 `ffprobe`（已放宽 TS/FLV/WMV 等常见封装支持）。
+          - **iPhone / iPad（针对 LiveContainer 深度优化，参考 OpenListDrive-Glass 构成）**：采用延迟加载动态框架 `DriveEngine.framework`（启动前设置 `GODEBUG=asyncpreemptoff=1`，主程序不静态链接 Go 运行时、保留 `@loader_path/Frameworks` RPATH、支持改包名重签后的容器路径迁移），并内嵌官方预编译 `MobileVLCKit 3.7.3`（LGPL-2.1+）在 `AVPlayer` 不兼容 MKV/FLV/AVI/DTS/ASS 时自动接管播放。
+          - **Android ARM64**：完整 94 驱动零裁剪联编（16 KB ELF 页对齐），升级 Media3 1.6.1 并启用字幕/轨道按钮与音频焦点管理。
 
+          ### 各端安装说明
           - Windows x64 使用 EXE，未做发行签名。
           - macOS 使用 DMG，universal 包支持 Intel 和 Apple Silicon，应用为本地签名，未经公证。
           - Android ARM64 使用 APK。文件名带 temporary 表示一次性签名，使用独立应用 ID，可与旧版并存，数据独立。请保留旧版直至确认数据已迁移。
-          - iPhone 和 iPad 使用未签名 IPA，需要自行签名安装。LiveContainer 仍待实机验证。
+          - iPhone 和 iPad 使用未签名 IPA（已移除签名残留与多余插件目录，可直接导入 LiveContainer 或自行签名安装）。
 
-          每个安装文件附对应的 SHA-256 校验值。自动化检查不代表真机验收。
+          每个安装文件附对应的 SHA-256 校验值。自动化构建与内核联调通过不代表四端物理真机最终验收。
           NOTES
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --prerelease --target "$ORIGINAL_SHA" --title "OpenList Drive · $TAG" --notes-file "$RUNNER_TEMP/notes.md" || gh release view "$TAG" >/dev/null

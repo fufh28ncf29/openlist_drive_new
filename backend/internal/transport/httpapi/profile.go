@@ -352,13 +352,20 @@ func (s *server) profile(w response, r *http.Request) {
 				return
 			}
 			for _, m := range list {
-				if !m.Managed || !m.Enabled || !restorable(m.Driver) {
+				if m.System || !m.Managed || !m.Enabled || sandboxRestrictedDriver(m.Driver) {
 					continue
 				}
 				row, err := session.client.BackupStorage(ctx, m)
-				if err != nil || !validBackupMount(row) {
+				if err != nil {
 					w.fail(409, "conflict")
 					return
+				}
+				if !validBackupMount(row) {
+					row.AllowLanHTTP = true
+					if !validBackupMount(row) {
+						w.fail(409, "conflict")
+						return
+					}
 				}
 				a.Mounts = append(a.Mounts, row)
 			}

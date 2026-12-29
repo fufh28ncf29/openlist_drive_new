@@ -98,9 +98,14 @@ test("OpenList official JSON preview, encrypted files, restore and conflict hand
   expect(writes).toHaveLength(1);
   expect(JSON.parse(writes[0]).driver).toBe("Crypt");
   writes.length = 0;
+  await expect(page.getByText("已加载官方驱动 · 94 个")).toBeVisible();
   await button("导入备份").click();
   await choose({ encrypted:"", settings:[{value:"server-token"}], storages:[
-    row, {...row, driver:"Local", mount_path:"/本机文件"}, {...row, driver:"unavailable", mount_path:"/不支持"},
+    row,
+    {...row, driver:"Local", mount_path:"/本机文件"},
+    {...row, driver:"unavailable", mount_path:"/不支持"},
+    {...row, driver:"Virtual", mount_path:"/虚拟测试", addition: JSON.stringify({num_file: 0, num_folder: 0})},
+    {...row, driver:"WebDav", mount_path:"/内网NAS", addition: JSON.stringify({address:"http://192.168.1.10:5244/dav", username:"nas", password:"lan-secret", root_folder_path:"/"})},
     {...row, mount_path:"/另一挂载"}, row,
     {...row, driver:"Crypt", mount_path:"/孤立", addition: JSON.stringify({password:"p", remote_path:"/不存在/文件"})},
     ...["甲","乙"].map((v,i) => ({...row, driver:"Crypt", mount_path:"/"+v,
@@ -108,11 +113,14 @@ test("OpenList official JSON preview, encrypted files, restore and conflict hand
   ] });
   await button("预览备份").click();
   await expect(page.getByText(/路径重复/)).toBeVisible();
-  await expect(page.getByText(/不支持此驱动/)).toBeVisible();
-  await expect(page.getByText(/未找到密文源挂载/)).toBeVisible();
+  await expect(page.getByText(/\[平台沙盒限制\]/)).toBeVisible();
+  await expect(page.getByText(/\[内核未注册驱动\]/)).toBeVisible();
+  await expect(page.getByText(/未找到源挂载/)).toBeVisible();
   await expect(page.getByText(/循环依赖/)).toBeVisible();
+  await expect(page.getByLabel(/允许导入局域网 HTTP/)).toBeVisible();
   await expect(page.locator("dialog")).not.toContainText("fixture-only");
   await page.getByLabel("选择 /另一挂载").uncheck();
+  await page.getByLabel("选择 /虚拟测试").uncheck();
   expect(writes).toHaveLength(0);
   await button("确认导入 1 项").click();
   await expect(page.getByRole("status").filter({hasText:"已加载 1"})).toBeVisible();

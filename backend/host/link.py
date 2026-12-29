@@ -38,13 +38,15 @@ for unit in ["admin.go","server.go","runtime.go"]:
 shutil.copytree(src/"internal",lib/"internal")
 shutil.copy2(base/"service.go.in",lib/"drive.go")
 shutil.copy2(base/"adapter.go.in",drive/"internal/kernel/adapter.go")
-# Only API routes are used. Do not load an upstream web distribution.
-router=up/"server/router.go"
-code=router.read_text(encoding="utf-8")
-static="static.Static(g, func(handlers ...gin.HandlerFunc) {\n\t\te.NoRoute(handlers...)\n\t})"
-if static not in code:
-    raise SystemExit("unexpected upstream router")
-router.write_text(code.replace(static,""),encoding="utf-8")
+# Supply a minimal embedded placeholder dist so upstream static.Static() boots
+# without patching OpenList's server/router.go.
+dist = up / "public/dist"
+dist.mkdir(parents=True, exist_ok=True)
+(dist / "index.html").write_text("<!doctype html><title>OpenList</title>", encoding="utf-8")
+for sub in ("assets", "images", "streamer", "static"):
+    folder = dist / sub
+    folder.mkdir(exist_ok=True)
+    (folder / ".keep").write_text("", encoding="utf-8")
 def mod(*args):
     subprocess.run(["go","mod","edit",*args],cwd=drive,check=True)
 manifest=json.loads(subprocess.check_output(["go","mod","edit","-json"],cwd=up))

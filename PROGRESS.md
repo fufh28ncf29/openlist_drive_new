@@ -1,23 +1,22 @@
 # OpenList Drive New · 项目交接
 
-2026-12-30 · [项目要求](AGENTS.md) · [P0 到 P2 待办与验收](docs/ROADMAP.md) · [Glass 功能对照](docs/GLASS_COMPARISON.md) · [备份、恢复与故障处理](docs/P0_RECOVERY.md)
+2026-12-29 · [项目要求](AGENTS.md) · [专项审计](docs/ARCHITECTURE_AUDIT.md) · [重构计划](docs/REFACTOR_PLAN.md) · [P0 到 P2 待办与验收](docs/ROADMAP.md) · [Glass 功能对照](docs/GLASS_COMPARISON.md) · [备份、恢复与故障处理](docs/P0_RECOVERY.md)
 
-**[PR #4](https://github.com/fufh28ncf29/openlist_drive_new/pull/4) 完成 P1-02 共享代码和自动化回归。四端实机、生产站点仍待验收。** 本轮从 [main · 4789f39](https://github.com/fufh28ncf29/openlist_drive_new/tree/4789f39) 接手。[#1](https://github.com/fufh28ncf29/openlist_drive_new/pull/1) 的阅读与旧库恢复、[#2](https://github.com/fufh28ncf29/openlist_drive_new/pull/2) 的传输、同步与播放、[#3](https://github.com/fufh28ncf29/openlist_drive_new/pull/3) 的应用内后台均已合并。[主线后端](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52548144058) 与 [主线内核联调](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52548144000) 均通过。P0 与 P1-01 仍需真机、真实旧库与生产站点验收。
-
-上次四端测试包 [v0.3.0-device.6](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.6) 来自 `7b8d7d8`，不含近期 P0、P1-01 与本轮 P1-02 改动。本轮按要求触发四端 [测试版发布](https://github.com/fufh28ncf29/openlist_drive_new/releases)。以同一标签下四份 SOURCE、SHA256SUMS 和安装包齐全为准。Android 长期签名暂缓，iOS 仍需自行签名。
+**已完成专项架构审计（[PR #6](https://github.com/fufh28ncf29/openlist_drive_new/pull/6)）并落地 P0-R1 / P0-R2 与 iOS LiveContainer 深度优化（参考 `OpenListDrive-Glass`），本轮将完成全量 CI 核验并触发四端实机测试版 Release。** 桌面端已切换为直接随包托管官方未修改预编译 `OpenList v4.2.10`（AGPL-3.0）与 `rclone v1.76.1`（MIT）；移动端零裁剪全量导入 87 个驱动包 / 94 个官方驱动、`internal/archive` 与 `internal/offline_download`（零篡改 `router.go`）；iOS 采用 LiveContainer 专用延迟加载 `DriveEngine.framework`（`GODEBUG=asyncpreemptoff=1` + `@loader_path/Frameworks`）并随包嵌入官方 `MobileVLCKit 3.7.3`（LGPL-2.1+）；Android 保持 16 KB ELF 页对齐并升级 Media3 1.6.1。四端物理真机、真实云盘账号授权与生产远端站点仍待实机验收。
 
 ## 各阶段实现和待验项
 
 | 编号 | 可以核对的行为 | 下一项验收 |
 | --- | --- | --- |
+| **P0-R1 / P0-R2**（全量官方驱动与重构） | 桌面端由 [process.go](backend/internal/kernel/process.go) 托管官方预编译 `OpenList v4.2.10` 并打包官方 `rclone v1.76.1`；移动端 [service.go.in](backend/host/service.go.in) 零裁剪全量导入 87 包 / 94 驱动 + `archive` + `offline_download`，[link.py](backend/host/link.py) 零修改 `server/router.go`；彻底废除 21 驱动白名单，落地六类结构化原因码、停用项按需导入、局域网 HTTP / 自签显式确认、`Crypt`/`Alias`/`Chunk`/`Strm` 通用依赖排序、全非系统存储编辑/重载（`load_all`）、远端管理员存储管理与动态离线工具（`/api/public/offline_download_tools`） | 四端真机与真实多网盘官方备份导入实测、交互式 OAuth/扫码与 P0-R3 移动端 FFmpeg 补齐 |
 | [P1-02](docs/ROADMAP.md#p1-02) | 文件搜索可切换目录索引与站点全局。搜索结果只带账号内路径，打开时刷新父目录再取真实 ID。文件页按需读取当前挂载容量。大 PDF 通过分段请求打开，翻页复用 PDF.js 文档 | 独立 WebDAV 可直连，Go 可限制整站或目录写入，远端 OpenList 支持限时分享和撤销。仍需验证真实索引、权限、配额、外部访问及复杂 PDF 峰值内存 |
-| [P1-01](docs/ROADMAP.md#p1-01) | 服务端实时校验 `/api/me` 角色并拦截非管理员（`403`），前端非管理员展示无权提示且不触发后台请求；侧栏默认管理本机内嵌 `local`，远端站点需显式进入并展示远端警示且禁用本地挂载写入；用户编辑先经「权限变更复查」确认差异，硬防停用/删除管理员或当前账号及缩窄管理员基础路径；元信息不回显密码且支持留空保留/显式清除；站点设置自动脱敏私钥/令牌并仅开放白名单可写项；驱动表单展示字段 `help`、授权步骤向导及未支持驱动原因（含 `Local` 沙盒边界） | 四端实机与生产远端 OpenList 站点核对管理员/普通用户切换、真实多用户权限与站点设置持久化 |
-| [P0-01](docs/ROADMAP.md#p0-01) | iOS 新旧沙盒路径预检、坏库保护、启动阶段与 Go 堆采样、登录前诊断导出 | Android、iPhone、iPad、LiveContainer 无外部服务器冷启动和恢复，采集系统峰值 |
-| [P0-02](docs/ROADMAP.md#p0-02) | 官方 JSON 导入按源盘依赖排序，检查已加载状态；失败项独立重试；初始化失败读回已存行防重复；单改缓存保留原凭据，配置回退后读回核验 | 真实授权过期、WebDAV 与 Crypt 重启后列目录 |
-| [P0-03](docs/ROADMAP.md#p0-03) | New 站点资料加密导出、预览明细（`reasons`）、EPUB 版本绑定、同范围目录去重、事务恢复与一次撤销；Glass 单/多库离线转换兼容多平台表结构与跨库冲突撤回；Go 可逆 EPUB CFI 校验映射与模拟掉电 WAL/截断重启测试 | 隔离目录下用真实旧设备 `metadata.db` / `glass-engine.db` 核对前后数量与路径，以及四端实机导入与阅读验收 |
-| [P0-04](docs/ROADMAP.md#p0-04) | mpv、Media3、AVPlayer 进度桥，按播放会话和文件版本保存；已自动化验证 10→40 分钟跨重启续播（偏差 0ms ≤ 3s）、换片/退出/TTL 到期/版本变更撤销、播放异常回退内置预览及无 Range 源拒收分段（416） | 移动端与桌面真机播放 MKV/HEVC/多音轨/字幕、弱网、大于 2 GiB 原片及四端实机续播误差 |
-| [P0-05](docs/ROADMAP.md#p0-05) | 空侧与批量删除保护，缺页拒绝；强 ETag 跨进程下载断点续传（前缀 SHA-256 + 尾截断 + 冲突/取消清理）；分片上传每片摘要持久化与掉电前缀复核；全 7 范围双机离线并发 LWW、墓碑删除、未索引阻断恢复、待推送 scope 保护及前端实时刷新 | 同一真实云盘账号两台物理设备的断网、弱网、杀进程与掉电实测 |
-| [P0-06](docs/ROADMAP.md#p0-06) | 按行虚拟化、年月输入、双指调大小、分页去重与保留已加载结果。失败扫描保留上次相册 | 实机折叠与旋转、焦点及选区、真实万项库性能 |
+| [P1-01](docs/ROADMAP.md#p1-01) | 服务端实时校验 `/api/me` 角色并拦截非管理员（`403`）；本机与显式切换后的远端均支持完整存储管理（含 94 驱动搜索筛选、全部重载）、用户与 16 位权限复查防锁死、路径元信息不回显密码、站点设置脱敏白名单与动态推断全部 94 驱动授权向导 | 四端实机与生产远端 OpenList 站点核对管理员/普通用户切换、真实多用户权限与站点设置持久化 |
+| [P0-01](docs/ROADMAP.md#p0-01) | **iOS LiveContainer 延迟加载优化（参考 Glass）**：[prepare.py](native/prepare.py) / [build.rs](frontend/src-tauri/build.rs) / [host.rs](frontend/src-tauri/src/host.rs) / [export.py](packaging/export.py) 将 Go + 全量 OpenList 隔离进 `Frameworks/DriveEngine.framework`（启动前设置 `GODEBUG=asyncpreemptoff=1`、`@loader_path/Frameworks` RPATH、无签名残留、CI 模拟改包名深度重签校验），[guard.go](backend/internal/kernel/ios/guard.go) 兼容改包名重签容器迁移 | Android、iPhone、iPad、LiveContainer 无外部服务器冷启动和恢复，采集系统峰值 |
+| [P0-02](docs/ROADMAP.md#p0-02) | 已由 P0-R1/P0-R2 根治 76.6% 驱动缺失问题；全量 94/94 驱动对比与多类型合成备份回归已在真实官方二进制与真实内嵌内核双路径通过 | 真实多网盘授权、WebDAV/SMB/Alias/Crypt 重启后列目录 |
+| [P0-03](docs/ROADMAP.md#p0-03) | New 站点资料加密导出（支持全部非系统驱动）、预览明细（`reasons`）、EPUB 版本绑定、同范围目录去重、事务恢复与一次撤销；Glass 单/多库离线转换兼容多平台表结构与跨库冲突撤回 | 隔离目录下用真实旧设备 `metadata.db` / `glass-engine.db` 核对前后数量与路径，以及四端实机导入与阅读验收 |
+| [P0-04](docs/ROADMAP.md#p0-04) | 桌面 `mpv v0.42.0` + 放宽封装白名单的 FFmpeg/ffprobe；iOS `AVPlayer` + 按需加载官方 `MobileVLCKit 3.7.3`（不兼容 MKV/FLV/DTS/ASS 自动接管）；Android Media3 1.6.1（字幕/轨道按钮与音频焦点）；已自动化验证 10→40 分钟跨重启续播 | 移动端与桌面真机播放 MKV/HEVC/多音轨/字幕、弱网、大于 2 GiB 原片及四端实机续播误差 |
+| [P0-05](docs/ROADMAP.md#p0-05) | 空侧与批量删除保护，缺页拒绝；强 ETag 跨进程下载断点续传；分片上传每片摘要持久化与掉电前缀复核；全 7 范围双机离线并发 LWW；桌面已随包提供官方 `rclone v1.76.1` | 同一真实云盘账号两台物理设备的断网、弱网、杀进程与掉电实测，以及 P1-R1 接管 rclone 挂载/并发传输 |
+| [P0-06](docs/ROADMAP.md#p0-06) | 按行虚拟化、年月输入、双指调大小、分页去重与保留已加载结果。失败扫描保留上次相册 | 实机折叠与旋转、焦点及选区、真实万项库性能，以及移动端视频缩略图/实况元数据补齐 |
 
 ## 回归证据
 

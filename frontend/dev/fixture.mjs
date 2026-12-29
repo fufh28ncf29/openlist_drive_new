@@ -249,6 +249,9 @@ export async function upstream() {
     }
     if (p === "/api/admin/driver/names") return send(Object.keys(driverList));
     if (p === "/api/admin/driver/list") return send(driverList);
+    if (p === "/api/public/offline_download_tools") return send(["SimpleHttp", "aria2"]);
+    if (p === "/api/admin/storage/list") return send({ content: [], total: 0 });
+    if (p === "/api/admin/storage/load_all") return send(null);
     if (p === "/api/admin/user/list") {
       const list = [...users.values()];
       return send({ content: list, total: list.length });

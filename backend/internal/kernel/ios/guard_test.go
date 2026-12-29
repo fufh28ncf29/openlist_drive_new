@@ -2,8 +2,10 @@ package ios
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -67,5 +69,40 @@ func TestProfileRelocation(t *testing.T) {
 	now, _ := os.ReadFile(file)
 	if bytes.Contains(now, []byte("/old/")) || !bytes.Contains(now, []byte("/custom/log/log.log")) {
 		t.Fatal("unexpected profile rewrite")
+	}
+}
+
+func TestLiveContainerResignedBundleRelocation(t *testing.T) {
+	dir := t.TempDir() + "/Library/Application Support/test.resign.lc/profile/OpenList"
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "config.json")
+	raw := []byte(`{"database":{"db_file":"/var/mobile/Containers/Data/Application/OLD-UUID/Library/Application Support/app.openlist.drive.unified/profile/OpenList/data.db"},"temp_dir":"/var/mobile/Containers/Data/Application/OLD-UUID/Library/Application Support/app.openlist.drive.unified/profile/OpenList/temp"}`)
+	if err := os.WriteFile(file, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "data.db"), []byte("sqlite"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := PrepareDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	now, _ := os.ReadFile(file)
+	var cfg struct {
+		Database struct {
+			DBFile string `json:"db_file"`
+		} `json:"database"`
+		TempDir string `json:"temp_dir"`
+	}
+	if err := json.Unmarshal(now, &cfg); err != nil {
+		t.Fatalf("invalid rewritten config.json: %v", err)
+	}
+	gotDB := filepath.ToSlash(cfg.Database.DBFile)
+	gotTmp := filepath.ToSlash(cfg.TempDir)
+	if bytes.Contains(now, []byte("OLD-UUID")) ||
+		!strings.HasSuffix(gotDB, "test.resign.lc/profile/OpenList/data.db") ||
+		!strings.HasSuffix(gotTmp, "test.resign.lc/profile/OpenList/temp") {
+		t.Fatalf("LiveContainer resigned bundle relocation failed: db=%q temp=%q", gotDB, gotTmp)
 	}
 }

@@ -715,17 +715,21 @@ test("OpenList admin console: remote distinction, driver guides, permission diff
   await expect(dialog.locator('[data-scope="remote"]')).toBeVisible();
   await expect(dialog).toContainText("远端站点 · 示例空间");
 
-  // Inspect driver guide & unsupported driver reasons on remote site.
-  await dialog.getByRole("tab", { name: "驱动与向导" }).click();
-  await expect(dialog).toContainText("仅限只读查看远端驱动与授权向导");
-  await expect(dialog).toContainText("授权与配置向导");
-  await dialog.getByLabel("查看驱动授权向导").selectOption("Quark");
+  // Remote admin now exposes full storage & dynamic driver management + sandbox restriction on Local.
+  await dialog.getByRole("tab", { name: "存储与驱动" }).click();
+  await expect(dialog).toContainText("远端站点存储");
+  await expect(dialog).toContainText("已加载官方驱动");
+  await dialog.getByText(/平台受限驱动及原因/).click();
+  await expect(dialog).toContainText("Local");
+  await expect(dialog).toContainText("平台沙盒限制");
+  await expect(dialog).toContainText("/本机文件");
+  await dialog.getByRole("button", { name: "添加存储" }).click();
+  await dialog.getByLabel("存储驱动").selectOption("Quark");
   await expect(dialog).toContainText("Quark 授权与配置向导");
   await expect(dialog).toContainText("网页会话 Cookie");
-  await dialog.getByText(/未支持驱动及原因/).click();
-  await expect(dialog).toContainText("Local");
-  await expect(dialog).toContainText("/本机文件");
-  await expect(dialog).toContainText("ExperimentalCustom");
+  await dialog.getByLabel("存储驱动").selectOption("ExperimentalCustom");
+  await expect(dialog).toContainText("ExperimentalCustom 授权与配置向导");
+  await dialog.getByRole("button", { name: "返回存储列表" }).click();
 
   // Users & permissions: admin anti-lockout guard + create + permission diff review + delete.
   await dialog.getByRole("tab", { name: "用户与权限" }).click();
@@ -864,12 +868,13 @@ test("switch between indexed and station-wide results and resolve an unseen file
 });
 
 test("140 MiB PDF uses bounded ranges and keeps a single document across page turns", async ({page: p}) => {
+  await entry(p, "电脑备份").click();
+  await expect(entry(p, "大图册.pdf")).toBeVisible();
   const ranges: string[] = [];
   p.on("request", r => {
     if (r.method() === "GET" && new URL(r.url()).pathname.endsWith("/content"))
       ranges.push(r.headers().range ?? "full");
   });
-  await entry(p, "电脑备份").click();
   await entry(p, "大图册.pdf").click();
   const canvas = p.locator(".pdf canvas");
   try {

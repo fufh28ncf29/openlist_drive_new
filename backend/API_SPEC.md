@@ -92,12 +92,12 @@ SitePatch = {name?:str,baseUrl?:str,readOnlyPaths?:str}
 Login = {username:str,password:str,otp?:str} or {token:str}
 Password = {oldPassword:str,newPassword:str}
 Account = {id:ID,username:str,role:"admin/guest/general",admin:bool,basePath:str,permissions:str[]}
-Driver = {name:str,proxyStream:bool,webdavProxy:bool,fields:Field[],writable?:bool,restorable?:bool,supported?:bool,unsupportedReason?:str,guide?:DriverGuide,additional?:DriverField[] or null}
+Driver = {name:str,proxyStream:bool,webdavProxy:bool,fields:Field[],writable?:bool,restorable?:bool,supported?:bool,reasonCode?:str,unsupportedReason?:str,guide?:DriverGuide,common?:DriverField[] or null,additional?:DriverField[] or null}
 DriverField = {name:str,type:str,required:bool,default:str,options:str,help?:str}
 DriverGuide = {category:str,authMode:str,summary:str,steps:str[]}
 Field = {name:str,type:"text/number/bool/secret",required:bool}
 StorageInput = {driver:str,mountPath:str,enabled:bool,options:obj,secrets?:Map<str>}
-Storage = Ref & {driver:str,mountPath:str,enabled:bool,options:obj,status:str,managed?:bool,imported?:bool}
+Storage = Ref & {driver:str,mountPath:str,remark?:str,enabled:bool,options:obj,status:str,system?:bool,managed?:bool,imported?:bool}
 AdminUser = Ref & {username:str,role:"admin/guest/general",basePath:str,disabled:bool,permission:int,permissions:str[],otp:bool}
 UserInput = {username:str,password?:str,basePath:str,disabled:bool,permissions:str[]}
 AdminMeta = Ref & {path:str,hasPassword:bool,passwordSub:bool,write:bool,writeSub:bool,hide:str,hideSub:bool,readme:str,readmeSub:bool,header:str,headerSub:bool}
@@ -109,9 +109,9 @@ SiteSettingUpdate = {key:str,value:str}
 
 capabilities 固定键包含 localKernel、systemSQLite、range、rclone、ffmpeg、ffprobe、trash、versions、remoteLyrics、bookSources、nas。Storage 的 mountPath 仅指 OpenList 内部虚拟目录。options 仅允许驱动声明的非秘密字段。远端连接默认 HTTPS，回环和获明确授权的局域网站点除外。重定向不得将认证头跨源转发。
 
-阶段 4 先开放本机站点 local 的驱动与存储管理。WebDav 创建要求 enabled=true、单层 mountPath、options.address 为 HTTPS、options.username 非空、secrets.password 非空。PUT 仅允许更新本应用创建的挂载密码，省略 secrets 时保持原值。修改和移除需 If-Match，移除只解绑并清理目录索引。上游保存凭据，前端响应不返回密码、任意 addition 或驱动错误文本。loaded 表示驱动已加载，连接在实际打开目录时验证。对 managed 挂载也可 PUT {"enabled":bool} 切换状态，仍需 If-Match。
+本机与显式切换后的远端管理员站点均支持驱动查看、存储管理（列表、新建、编辑、启停、移除、`POST /v1/sites/{siteId}/storages/reload` 全部重载）、`GET /v1/sites/{siteId}/offline-tools` 动态离线工具列表及官方备份恢复；仅系统托管的 `/本机文件`（`system: true`）受保护不可覆盖或删除。修改和移除需 If-Match，移除只解绑并清理目录索引。上游保存凭据，前端响应不返回密码、任意 addition 或驱动错误文本。loaded 表示驱动已加载，连接在实际打开目录时验证。对非系统挂载均可 PUT `{"enabled":bool}` 切换状态或调整 `cacheMinutes`，仍需 If-Match。
 
-官方备份 JSON 在前端预览，按选中项逐一 POST，使用独立 Idempotency-Key。BackupMount 为 backend/internal/openlist/restore.go 中定义的字段子集，至少含 driver、mount_path 和 JSON 字符串 addition。服务端校验已注册驱动、允许列表、路径和现有挂载，重新分配 ID。Storage.status 为 error 时记录已持久化但驱动加载失败。DriverField 来自内核表单定义，含 name、type、default、options、required、help。仅 restorable 驱动可通过该入口创建，未支持驱动在 `unsupportedReason` 说明拒绝原因，已纳入指南的驱动返回 `guide` 授权步骤。
+官方备份 JSON 在前端预览，按选中项逐一 POST，使用独立 Idempotency-Key。BackupMount 为 backend/internal/openlist/restore.go 中定义的字段子集，支持保留 `disabled`、`remark`、`web_proxy`、`webdav_policy`、`down_proxy_url` 及局域网确认标记 `allowLanHttp`。服务端已废除硬编码驱动白名单，实时核验运行中 OpenList 内核已注册驱动（87 包 / 94 驱动）、`Local` 沙盒路径隔离、局域网 HTTP 显式确认与 `Crypt`/`Alias`/`Chunk`/`Strm` 依赖顺序，并严格区分六类结构化错误码：`driver_not_registered`、`platform_sandbox_restricted`、`auth_required`、`invalid_config`、`client_feature_pending`、`data_safety_risk`。DriverField 来自内核 `/api/admin/driver/list` 定义，所有官方及未来新增驱动均动态渲染表单并自动推断 `guide` 授权步骤。
 
 ### 2.1 P0 恢复与原生播放接口（已接入）
 
