@@ -23,12 +23,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {platform: iOS, os: macos-26-intel, host: ios, target: aarch64-apple-ios}
+          - {platform: iOS, os: macos-15-intel, host: ios, target: aarch64-apple-ios}
           - {platform: Windows, os: windows-latest, host: desktop}
           - {platform: macOS, os: macos-26-intel, host: desktop}
           - {platform: Android, os: ubuntu-latest, host: android, target: aarch64-linux-android}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 75
     defaults:
       run:
         shell: bash
@@ -60,6 +60,12 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-native-${{ matrix.platform }}-${{ hashFiles('frontend/src-tauri/Cargo.lock') }}
       - name: Prepare native toolchains
         run: |
           rustup default stable
