@@ -13,9 +13,16 @@ import (
 	"time"
 
 	rt "github.com/fufh28ncf29/openlist_drive_new/backend/internal/runtime"
+	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/transport/httpapi"
 )
 
 func TestLinkedCore(t *testing.T) {
+	var playback = make(chan string, 1)
+	httpapi.NativeLaunch = func(url string, at int64) bool {
+		playback <- url
+		return at == 1234
+	}
+	defer func() { httpapi.NativeLaunch = nil }()
 	dir := t.TempDir()
 	r, err := rt.Start(dir)
 	if err != nil {
@@ -106,6 +113,28 @@ func TestLinkedCore(t *testing.T) {
 		}
 		return data
 	}
+	change("POST", "/player", `{"fileId":"`+page.Data.Items[0].ID+`","positionMs":1234}`, "", 200)
+	link := <-playback
+	if !strings.HasPrefix(link, strings.TrimSuffix(r.Info.BaseURL, "/v1")+"/stream/") || strings.Contains(link, r.Info.Token) {
+		t.Fatal("invalid player link")
+	}
+	checkStream := func(want int) {
+		t.Helper()
+		req, _ := http.NewRequest("GET", link, nil)
+		req.Header.Set("Range", "bytes=3-6")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal("playback request failed")
+		}
+		defer res.Body.Close()
+		body, err := io.ReadAll(res.Body)
+		if err != nil || res.StatusCode != want || want == 206 && string(body) != "3456" {
+			t.Fatal("invalid native response", res.StatusCode)
+		}
+	}
+	checkStream(206)
+	change("DELETE", "/player", "", "", 200)
+	checkStream(403)
 	var mounted struct {
 		Data struct {
 			ID, Rev string

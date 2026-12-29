@@ -37,6 +37,7 @@ export function Video({
     [confirm, ask] = useState(false);
   const [job, setJob] = useState<Job>();
   const [busy, lock] = useState(false);
+  const [external, markExternal] = useState(false);
   const [rate, speed] = useState(1);
   const [retry, reload] = useState(0);
   const status = useQuery({
@@ -48,6 +49,26 @@ export function Video({
     !!status.data?.capabilities.ffmpeg && Number(size || 0) <= 2 ** 31;
   const src = mediaURL(artifact ? "compat-" + artifact : id);
 
+  async function nativePlay() {
+    if (busy) return;
+    const v = node.current;
+    v?.pause();
+    lock(true);
+    try {
+      const seconds = v && !v.error && v.currentTime > 0 ? v.currentTime : position.current;
+      await write("/player", {fileId: id, positionMs: Math.round(seconds * 1000)});
+      markExternal(true);
+      tell("原生播放器已启动");
+    } catch {
+      tell("原生播放器启动失败，可重试或使用内置预览");
+    } finally {
+      lock(false);
+    }
+  }
+  useEffect(() => {
+    if (!external) return;
+    return () => { void write("/player", undefined, "DELETE").catch(() => {}); };
+  }, [external, id]);
   function save(v: HTMLVideoElement, finished = false) {
     if (
       live ||
@@ -300,7 +321,7 @@ export function Video({
         )}
       </div>
       {!live && (
-        <div className="movie-tools">
+        <div className="movie-tools" style={{flexWrap:"wrap",height:"auto"}}>
           <IconButton
             label="后退 10 秒"
             icon={RotateCcw}
@@ -341,6 +362,11 @@ export function Video({
                 <Film size={16} /> 兼容播放
               </button>
             )
+          )}
+          {status.data?.capabilities.nativePlayer && (
+            external ? <button onClick={() => {
+              markExternal(false); tell("");
+            }}>结束串流</button> : <button disabled={busy} onClick={nativePlay}>原生播放</button>
           )}
           <IconButton label="全屏播放" icon={Maximize} onClick={fullscreen} />
         </div>

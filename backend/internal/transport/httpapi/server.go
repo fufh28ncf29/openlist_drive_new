@@ -46,6 +46,7 @@ type Config struct {
 }
 
 type server struct {
+	player  playerState
 	mountMu sync.Mutex
 	started time.Time
 	vault   credentials
@@ -97,7 +98,7 @@ func (w response) fail(status int, code string) {
 }
 
 var routes = map[string]string{
-	"/v1/status": "GET", "/v1/roots": "GET", "/v1/kernel": "GET",
+	"/v1/player": "POST, DELETE", "/v1/status": "GET", "/v1/roots": "GET", "/v1/kernel": "GET",
 	"/v1/settings": "GET, PATCH", "/v1/events/tickets": "POST", "/v1/events": "GET",
 }
 
@@ -127,6 +128,10 @@ func (s *server) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		h.Set("Access-Control-Expose-Headers", "ETag, X-Request-Id, Content-Range, Accept-Ranges, Content-Disposition")
 	}
 	path := r.URL.Path
+	if strings.HasPrefix(path, "/stream/") {
+		s.playStream(w, r)
+		return
+	}
 	methods, ok := routes[path]
 	route, id := remoteRoute(path)
 	if route != "" {
@@ -182,6 +187,8 @@ func (s *server) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch path {
+	case "/v1/player":
+		s.play(w, r)
 	case "/v1/events":
 		nonce, err := base64.StdEncoding.DecodeString(r.Header.Get("Sec-WebSocket-Key"))
 		if !ws || r.Header.Get("Sec-WebSocket-Version") != "13" || err != nil || len(nonce) != 16 {
@@ -192,7 +199,7 @@ func (s *server) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	case "/v1/events/tickets":
 		s.idempotent(w, r)
 	case "/v1/status":
-		caps := map[string]bool{"persistentCredentials": s.vault.provider != nil, "localKernel": s.LocalKernel, "systemSQLite": runtime.GOOS == "ios", "range": true, "rclone": false, "ffmpeg": false, "ffprobe": false, "trash": false, "versions": false, "remoteLyrics": true, "bookSources": true, "nas": true}
+		caps := map[string]bool{"persistentCredentials": s.vault.provider != nil, "localKernel": s.LocalKernel, "nativePlayer": NativeLaunch != nil || mpvPath() != "", "systemSQLite": runtime.GOOS == "ios", "range": true, "rclone": false, "ffmpeg": false, "ffprobe": false, "trash": false, "versions": false, "remoteLyrics": true, "bookSources": true, "nas": true}
 		for _, t := range tools.List() {
 			caps[t.Name] = t.Available
 		}
