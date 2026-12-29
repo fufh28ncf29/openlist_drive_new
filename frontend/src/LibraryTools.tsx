@@ -36,6 +36,20 @@ export function Timeline({
   );
   return (
     <Modal label="按月查看" close={close}>
+      <form onSubmit={e => {
+        e.preventDefault();
+        const value = String(new FormData(e.currentTarget).get("month"));
+        if (!/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(value)) return;
+        const [year, month] = value.split("-").map(Number);
+        choose({ start: new Date(year, month - 1, 1).toISOString(),
+          end: new Date(year, month, 1).toISOString(), firstId: "", count: "" });
+      }}>
+        <label>跳到年月
+          <input name="month" type="month" min="1000-01" max="9998-12"
+            pattern="[1-9][0-9]{3}-(0[1-9]|1[0-2])" placeholder="YYYY-MM" required />
+        </label>
+        <button className="btn" type="submit">定位月份</button>
+      </form>
       <button className="action" onClick={() => choose()}>
         全部日期
       </button>

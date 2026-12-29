@@ -94,7 +94,7 @@ func TestTwoDeviceReplication(t *testing.T) {
 	mustWrite(t, cloud, "book.txt", "favorite")
 	a, b := fixtureAt(t, cloud), fixtureAt(t, cloud)
 	config := func(f *fixture, id string) string {
-		input := fmt.Sprintf(`{"enabled":true,"deviceId":%q,"root":{"siteId":%q,"path":"/meta"},"scopes":["preferences","favorites"]}`, id, f.site)
+		input := fmt.Sprintf(`{"enabled":true,"deviceId":%q,"root":{"siteId":%q,"path":"/meta"},"scopes":["preferences","favorites","progress","tags"]}`, id, f.site)
 		f.call("PUT", "/sync/metadata", input, 200, nil)
 		var list struct{ Items []store.File }
 		f.call("GET", "/files?siteId="+f.site+"&path=/", "", 200, &list)
@@ -114,6 +114,11 @@ func TestTwoDeviceReplication(t *testing.T) {
 	change.Header.Set("If-Match", strconv.Quote(prefs.Rev))
 	check(t, change, 200)
 	a.call("PUT", "/favorites/"+fileA, "", 200, nil)
+	for path, body := range map[string]string{"progress": `{"positionMs":4200,"completed":false}`, "tags": `{"values":["example"]}`} {
+		update := req(a.app.Info, "PUT", "/media/"+fileA+"/"+path, body)
+		update.Header.Set("If-None-Match", "*")
+		check(t, update, 200)
+	}
 	replicate := func(f *fixture) { f.run("/sync/metadata/runs", "") }
 	replicate(a)
 	replicate(b)
@@ -124,8 +129,19 @@ func TestTwoDeviceReplication(t *testing.T) {
 	}
 	var peers []store.Peer
 	b.call("GET", "/sync/peers", "", 200, &peers)
-	if len(peers) != 1 || peers[0].Through != "2" {
+	if len(peers) != 1 || peers[0].Through != "4" {
 		t.Fatalf("bad peer cursor: %+v", peers)
+	}
+	var progress struct {
+		Position int `json:"positionMs"`
+	}
+	var detail struct {
+		Tags struct{ Values []string }
+	}
+	b.call("GET", "/media/"+fileB+"/progress", "", 200, &progress)
+	b.call("GET", "/media/"+fileB, "", 200, &detail)
+	if progress.Position != 4200 || len(detail.Tags.Values) != 1 || detail.Tags.Values[0] != "example" {
+		t.Fatal("metadata not visible", progress, detail)
 	}
 	var item store.File
 	b.call("GET", "/files/"+fileB, "", 200, &item)
@@ -140,7 +156,7 @@ func TestTwoDeviceReplication(t *testing.T) {
 		t.Fatal("tombstone not applied")
 	}
 	objects, err := os.ReadDir(filepath.Join(cloud, "meta"))
-	if err != nil || len(objects) != 3 {
+	if err != nil || len(objects) != 5 {
 		t.Fatal("echo or missing delta", err, len(objects))
 	}
 }

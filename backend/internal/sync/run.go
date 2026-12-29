@@ -3,12 +3,14 @@ package syncer
 import (
 	"context"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/jobs"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/store"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/transfer"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/transport/events"
+	"golang.org/x/text/unicode/norm"
 )
 
 func Execute(ctx context.Context, db *store.Store, bus *events.Bus, env transfer.Env, run Run, report jobs.Report) error {
@@ -63,7 +65,13 @@ func Execute(ctx context.Context, db *store.Store, bus *events.Bus, env transfer
 		keys = map[string]bool{f.Relative: true}
 	}
 	ordered := make([]string, 0, len(keys))
+	folded := map[string]string{}
 	for k := range keys {
+		name := strings.ToLower(norm.NFC.String(k))
+		if prev, ok := folded[name]; ok && prev != k {
+			return jobs.Conflict
+		}
+		folded[name] = k
 		ordered = append(ordered, k)
 	}
 	sort.Strings(ordered)
@@ -80,6 +88,9 @@ func Execute(ctx context.Context, db *store.Store, bus *events.Bus, env transfer
 		reason := "both_changed"
 		if run.Resolve != nil {
 			action = run.Choice
+			if removal(action, p) && (r.Delete != "trash" || action == "local" && r.Direction == "download" || action == "remote" && r.Direction == "upload") {
+				return jobs.Conflict
+			}
 		} else if removal(action, p) && (guard || r.Delete != "trash" || pending[k].Reason == "delete_review") {
 			action = "ask"
 			reason = "delete_review"

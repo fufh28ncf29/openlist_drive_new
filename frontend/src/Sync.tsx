@@ -35,7 +35,7 @@ type Result = {
   outcome: string;
   problem?: { message: string };
 };
-type Conflict = { id: string; rev: string; relative: string; reason: string };
+type Conflict = { id: string; rev: string; relative: string; reason: string; localRev: string | null; remoteRev: string | null };
 const directions = { both: "双向同步", upload: "仅上传", download: "仅下载" };
 export function Results({
   id,
@@ -286,9 +286,14 @@ function Conflicts({ rule, close }: { rule: Rule; close: () => void }) {
             <div className="work-actions">
               {Object.entries({
                 keepBoth: "保留两份",
-                local: "使用本地",
-                remote: "使用远端",
+                local: c.localRev === null ? "将远端文件移到 .drive-trash" : "使用本地",
+                remote: c.remoteRev === null ? "将本地文件移到 .drive-trash" : "使用远端",
                 skip: "跳过",
+              }).filter(([choice]) => {
+                if (choice === "keepBoth") return c.localRev !== null && c.remoteRev !== null;
+                if (choice === "local" && c.localRev === null) return rule.deletePolicy === "trash" && rule.direction !== "download";
+                if (choice === "remote" && c.remoteRev === null) return rule.deletePolicy === "trash" && rule.direction !== "upload";
+                return true;
               }).map(([choice, label]) => (
                 <button
                   className="btn"

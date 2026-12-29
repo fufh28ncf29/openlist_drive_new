@@ -31,7 +31,8 @@ import {
   Server,
   House,
 } from "lucide-react";
-import { cache, get, initialize, subscribe, type Site } from "./api";
+import { submit, useWork } from "./workspace";
+import { cache, download, get, initialize, subscribe, type Site } from "./api";
 import {
   Action,
   Empty,
@@ -496,6 +497,23 @@ function Drive({
     </div>
   );
 }
+function StartupReport({ stage }: { stage?: string }) {
+  const work = useWork();
+  return (
+    <div role="alert" className="toast" style={{ pointerEvents: "auto" }}>
+      <p>{stage === "profile_preflight"
+        ? "本机目录或数据库检查失败，已保留原配置。请检查容器数据目录和写权限。"
+        : "本机内核启动失败，请重启应用或连接远程站点"}</p>
+      <button className="underline" disabled={work.busy} onClick={() => work.run(async () => {
+        const job = await submit("/diagnostics/export", { includeLogs: true, includeAudit: false });
+        if (!job.artifact) throw Error("诊断暂不可用");
+        await download("/artifacts/" + job.artifact.id, job.artifact.name);
+      })}>导出启动诊断</button>
+      {work.status}
+    </div>
+  );
+}
+
 function App() {
   const [theme, setTheme] = usePreference<Theme>("drive.theme", "system"),
     [active, choose] = usePreference("drive.site", ""),
@@ -573,11 +591,7 @@ function App() {
     return (
       <>
         {(kernel.data?.state === "failed" || kernel.error) && (
-          <p role="alert" className="toast">
-            {kernel.data?.stage === "profile_preflight"
-              ? "本机目录或数据库检查失败，已保留原配置。请检查容器数据目录和写权限。"
-              : "本机内核启动失败，请重启应用或连接远程站点"}
-          </p>
+          <StartupReport stage={kernel.data?.stage} />
         )}
         <Login sites={sites.data} select={switchSite} />
       </>

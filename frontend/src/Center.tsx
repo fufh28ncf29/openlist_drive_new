@@ -400,7 +400,7 @@ export function Center({
         ) : (
           <>
             {kind === "photos" ? (
-              <PhotoGrid items={items} target={height} selection={selection}
+              <PhotoGrid items={items} target={height} zoom={change} selection={selection}
                 click={(pictures, index) => picking ? toggle(items[index].id) : open(pictures, index)}
                 toggle={toggle}
                 more={feed.hasNextPage && !feed.isFetching && !feed.isFetchNextPageError}
@@ -517,9 +517,10 @@ export function Center({
 }
 
 
-function PhotoGrid({ items, target, selection, click, toggle, more, next }: {
+function PhotoGrid({ items, target, zoom, selection, click, toggle, more, next }: {
   items: Item[];
   target: number;
+  zoom: (height: number) => void;
   selection: string[];
   click: (pictures: Picture[], index: number) => void;
   toggle: (id: string) => void;
@@ -528,6 +529,7 @@ function PhotoGrid({ items, target, selection, click, toggle, more, next }: {
 }) {
   const root = useRef<HTMLDivElement>(null);
   const [width, resize] = useState(0);
+  const pinch = useRef<{ distance: number; start: number } | null>(null);
   const selected = useMemo(() => new Set(selection), [selection]);
   const { days, pictures } = useMemo(() => {
     const date = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "long", day: "numeric" });
@@ -583,7 +585,21 @@ function PhotoGrid({ items, target, selection, click, toggle, more, next }: {
   }, [last, more, next, rows.length, items.length]);
   return (
     <div ref={root} className="collection photos" data-count={items.length}
-      style={{ display: "block", position: "relative", height: virtual.getTotalSize(), padding: 0 }}>
+      onTouchStart={e => {
+        if (e.touches.length !== 2) return;
+        const [a,b] = [e.touches[0], e.touches[1]];
+        const distance = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+        if (distance > 8) pinch.current = { distance, start: target };
+      }}
+      onTouchMove={e => {
+        if (e.touches.length !== 2 || !pinch.current) return;
+        const [a,b] = [e.touches[0], e.touches[1]];
+        const distance = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+        zoom(Math.min(300, Math.max(64, Math.round(pinch.current.start * distance / pinch.current.distance))));
+      }}
+      onTouchEnd={() => { pinch.current = null; }}
+      onTouchCancel={() => { pinch.current = null; }}
+      style={{ display: "block", position: "relative", height: virtual.getTotalSize(), padding: 0, touchAction: "pan-y" }}>
       {visible.map((slot) => {
         const r = rows[slot.index], h = r.height - r.header - 3;
         return (
