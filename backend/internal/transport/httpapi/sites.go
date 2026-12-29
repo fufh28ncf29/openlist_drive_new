@@ -26,7 +26,7 @@ var remoteMethods = map[string]string{
 	"metas": "GET, POST", "meta": "GET, PUT, DELETE",
 	"site-settings": "GET, PUT",
 	"sites":         "GET, POST", "site": "GET, PATCH, DELETE", "login": "POST", "logout": "POST", "me": "GET",
-	"files": "GET", "file": "GET", "content": "GET", "search": "GET", "status": "GET",
+	"files": "GET", "file": "GET", "content": "GET", "search": "GET", "status": "GET", "resolve": "GET", "capacity": "GET",
 }
 
 func remoteRoute(path string) (string, string) {
@@ -36,6 +36,12 @@ func remoteRoute(path string) (string, string) {
 	}
 	if len(parts) == 1 && (parts[0] == "sites" || parts[0] == "files" || parts[0] == "search") {
 		return parts[0], ""
+	}
+	if path == "/v1/search/resolve" {
+		return "resolve", ""
+	}
+	if path == "/v1/capacity" {
+		return "capacity", ""
 	}
 	if path == "/v1/index/status" {
 		return "status", ""
@@ -102,7 +108,7 @@ func (s *server) serveRemote(w response, r *http.Request, route, id string) {
 		w.fail(400, "invalid_request")
 		return
 	}
-	if allowed("files, search, file, content, status", route) {
+	if allowed("files, search, file, content, status, resolve, capacity", route) {
 		s.browse(w, r, params, route, id)
 		return
 	}

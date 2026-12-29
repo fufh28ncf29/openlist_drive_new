@@ -2,12 +2,15 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"io"
 	"mime"
 	"net/http"
 	"net/url"
+	"path"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/files"
@@ -112,12 +115,68 @@ func (s *server) browse(w response, r *http.Request, params url.Values, route, i
 		catalog.FreshSince = s.started
 		s.mountMu.Unlock()
 	}
+	if route == "resolve" || route == "capacity" {
+		if !queryOK(params, "siteId, path") || route == "resolve" && dir == "/" {
+			w.fail(400, "invalid_request")
+			return
+		}
+		if route == "capacity" {
+			quota, err := a.client.Capacity(ctx, dir)
+			if err != nil {
+				remoteError(w, err)
+			} else if ctx.Err() != nil {
+				w.fail(403, "forbidden")
+			} else {
+				w.send(200, "data", quota)
+			}
+			return
+		}
+		if err = catalog.Refresh(ctx, site, a.client, path.Dir(dir), w.id, true); err != nil {
+			remoteError(w, err)
+			return
+		}
+		f, err := s.Store.ByPath(ctx, site.ID, dir)
+		if err != nil {
+			remoteError(w, err)
+			return
+		}
+		if ctx.Err() != nil {
+			w.fail(403, "forbidden")
+			return
+		}
+		files.Describe(&f)
+		w.send(200, "data", f)
+		return
+	}
 	if q.Search {
 		if !queryOK(params, "siteId, path, q, scope, kind, cursor, limit, tags") || !params.Has("q") {
 			w.fail(400, "invalid_request")
 			return
 		}
-		if params.Has("tags") || params.Get("scope") == "remote" {
+		if params.Get("scope") == "remote" {
+			q.Text = strings.TrimSpace(params.Get("q"))
+			if params.Has("kind") || params.Has("tags") {
+				w.fail(422, "capability_unavailable")
+				return
+			}
+			if len(q.Text) == 0 || len(q.Text) > 512 {
+				w.fail(400, "invalid_request")
+				return
+			}
+			page, err := catalog.Remote(ctx, a.client, site, q, cursor)
+			switch {
+			case ctx.Err() != nil:
+				w.fail(403, "forbidden")
+			case errors.Is(err, index.ErrSearchUnavailable):
+				w.fail(422, "capability_unavailable")
+			case err != nil:
+				remoteError(w, err)
+			default:
+				w.send(200, "data", page)
+			}
+			return
+		}
+		if params.Has("tags") {
 			w.fail(422, "capability_unavailable")
 			return
 		}

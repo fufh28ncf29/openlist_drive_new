@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -34,7 +35,28 @@ func TestRemoteBrowseAndRecovery(t *testing.T) {
 		}
 		switch r.URL.Path {
 		case "/api/me":
-			fmt.Fprint(w, `{"code":200,"data":{"id":7,"username":"viewer","permission":1}}`)
+			fmt.Fprint(w, `{"code":200,"data":{"id":7,"username":"viewer","permission":1,"base_path":"/private"}}`)
+		case "/api/fs/search":
+			var in struct {
+				Parent, Keywords string
+				Page             int
+				Limit            int `json:"per_page"`
+			}
+			if json.NewDecoder(r.Body).Decode(&in) != nil || in.Parent != "/" || in.Limit != 1 {
+				t.Error("bad remote query")
+			}
+			switch in.Keywords {
+			case "Demo":
+				if in.Page == 1 {
+					fmt.Fprint(w, `{"code":200,"data":{"total":2,"content":[{"parent":"/private","name":"Demo 1.mp4","size":5,"sign":"never-send"}]}}`)
+				} else {
+					fmt.Fprint(w, `{"code":200,"data":{"total":2,"content":[{"parent":"/private/Album","name":"Demo 2","is_dir":true}]}}`)
+				}
+			case "bad":
+				fmt.Fprint(w, `{"code":200,"data":{"total":1,"content":[{"parent":"/private-two","name":"other"}]}}`)
+			default:
+				w.WriteHeader(404)
+			}
 		case "/api/fs/list":
 			lists.Add(1)
 			var in struct {
@@ -57,6 +79,12 @@ func TestRemoteBrowseAndRecovery(t *testing.T) {
 				t.Error("unexpected page")
 			}
 		case "/api/fs/get":
+			var get struct{ Path string }
+			_ = json.NewDecoder(r.Body).Decode(&get)
+			if get.Path == "/Album" {
+				fmt.Fprint(w, `{"code":200,"data":{"is_dir":true,"mount_details":{"total_space":100,"used_space":35,"free_space":65},"raw_url":"never-send"}}`)
+				return
+			}
 			fmt.Fprint(w, `{"code":200,"data":{"name":"Demo 1.mp4","sign":"private-sign","raw_url":"https://untrusted.invalid/"}}`)
 		case "/p/Demo 1.mp4":
 			if r.URL.Query().Get("sign") != "private-sign" || r.Header.Get("Range") != "bytes=1-3" {
@@ -153,7 +181,38 @@ func TestRemoteBrowseAndRecovery(t *testing.T) {
 	}
 	ignoreRange.Store(true)
 	check(t, stream(), 416)
+	remote := "/search" + dir + "&scope=remote&limit=1&q="
+	before := lists.Load()
+	first, _ := check(t, req(b, "GET", remote+"Demo", ""), 200)
+	var hits index.Hits
+	if json.Unmarshal(first, &hits) != nil || hits.Next == nil || len(hits.Items) != 1 || hits.Items[0].Path != file.Path || strings.Contains(string(first), "/private") || strings.Contains(string(first), "never-send") {
+		t.Fatal("unexpected remote response")
+	}
+	token := "&cursor=" + url.QueryEscape(*hits.Next)
+	check(t, req(b, "GET", remote+"other"+token, ""), 410)
+	second, _ := check(t, req(b, "GET", remote+"Demo"+token, ""), 200)
+	if json.Unmarshal(second, &hits) != nil || hits.Next != nil || len(hits.Items) != 1 || hits.Items[0].Path != "/Album/Demo 2" || hits.Items[0].Kind != "folder" {
+		t.Fatal("bad remote page")
+	}
+	check(t, req(b, "GET", remote+"bad", ""), 502)
+	check(t, req(b, "GET", remote+"unavailable", ""), 422)
+	check(t, req(b, "GET", remote+"%20", ""), 400)
+	if lists.Load() != before {
+		t.Fatal("search must not crawl parent directories")
+	}
+	resolved, _ := check(t, req(b, "GET", "/search/resolve"+dir+"Demo%201.mp4", ""), 200)
+	var opened store.File
+	if json.Unmarshal(resolved, &opened) != nil || opened.ID != file.ID || lists.Load() != before+2 {
+		t.Fatal("lost catalog identity")
+	}
+	check(t, req(b, "GET", "/search/resolve"+dir+"deleted.txt", ""), 404)
+	quota, _ := check(t, req(b, "GET", "/capacity"+dir+"Album", ""), 200)
+	if !strings.Contains(string(quota), `"freeBytes":"65"`) || strings.Contains(string(quota), "never-send") {
+		t.Fatal("bad capacity")
+	}
 	post(root+"/logout", "out", "", 200)
+	check(t, req(b, "GET", remote+"Demo", ""), 403)
+	check(t, req(b, "GET", "/capacity"+dir+"Album", ""), 403)
 	check(t, req(b, "GET", detail, ""), 403)
 	_, headers := check(t, req(b, "GET", root, ""), 200)
 	del := req(b, "DELETE", root, "")
