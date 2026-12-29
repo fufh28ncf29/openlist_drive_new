@@ -144,3 +144,20 @@ func (c Client) ReplaceAddition(ctx context.Context, id uint64, in BackupMount, 
 	}
 	return Storage{}, ErrRestored
 }
+
+// BackupStorage is used only for an explicitly requested encrypted export.
+func (c Client) BackupStorage(ctx context.Context, v Storage) (BackupMount, error) {
+	var row struct {
+		BackupMount
+		ID       uint64
+		Disabled bool
+	}
+	id, err := strconv.ParseUint(v.ID, 10, 64)
+	if err != nil || !v.Managed || !v.Enabled || id == 0 {
+		return BackupMount{}, ErrUpstream
+	}
+	if err = c.call(ctx, "/api/admin/storage/get?id="+v.ID, nil, &row); err != nil || row.ID != id || row.Driver != v.Driver || row.Mount != v.Mount || row.Disabled {
+		return BackupMount{}, ErrUpstream
+	}
+	return row.BackupMount, nil
+}

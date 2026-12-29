@@ -98,6 +98,8 @@ func (w response) fail(status int, code string) {
 }
 
 var routes = map[string]string{
+	"/v1/profile/export": "POST", "/v1/profile/preview": "POST", "/v1/profile/restore": "POST",
+	"/v1/profile/undo": "POST", "/v1/profile/mounts": "POST", "/v1/profile/mount": "POST",
 	"/v1/player": "GET, POST, DELETE", "/v1/status": "GET", "/v1/roots": "GET", "/v1/kernel": "GET",
 	"/v1/settings": "GET, PATCH", "/v1/events/tickets": "POST", "/v1/events": "GET",
 }
@@ -187,6 +189,8 @@ func (s *server) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch path {
+	case "/v1/profile/export", "/v1/profile/preview", "/v1/profile/restore", "/v1/profile/undo", "/v1/profile/mounts", "/v1/profile/mount":
+		s.profile(w, r)
 	case "/v1/player":
 		s.play(w, r)
 	case "/v1/events":
@@ -224,7 +228,11 @@ func (s *server) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 }
 
 func read(w response, r *http.Request) ([]byte, bool) {
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
+	limit := int64(maxBody)
+	if strings.HasPrefix(r.URL.Path, "/v1/profile/") {
+		limit = 17 << 20
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	if err != nil {
 		var large *http.MaxBytesError
 		if errors.As(err, &large) {
