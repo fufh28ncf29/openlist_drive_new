@@ -31,6 +31,7 @@ func (x cinemaRun) read(f store.File, limit int64) ([]byte, error) {
 	}
 	return b, err
 }
+
 type sidecarIndex struct {
 	files  map[string]*store.File
 	videos int
