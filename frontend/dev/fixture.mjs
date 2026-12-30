@@ -147,6 +147,8 @@ function seed() {
       });
   for (let i = 0; i < 254; i++)
     files.set("/我的照片/IMG_" + (1000 + i) + ".jpg", pics[i % 12]);
+  files.set("/旅行影像/沿途.nfo", Buffer.from("<movie><title>沿途</title></movie>"));
+  files.set("/旅行影像/沿途-poster.jpg", pics[0]);
   const pdf = new PDFDocument();
   for (let n = 1; n <= 2; n++) {
     const g = pdf.beginPage(350, 450);

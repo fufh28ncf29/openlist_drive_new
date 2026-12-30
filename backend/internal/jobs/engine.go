@@ -52,6 +52,7 @@ type PlanRef struct {
 	Rev string `json:"rev"`
 }
 type Job struct {
+	Folder   string    `json:"folder,omitempty"`
 	Library  string    `json:"libraryId,omitempty"`
 	Plan     *PlanRef  `json:"plan,omitempty"`
 	Artifact *Artifact `json:"artifact,omitempty"`
@@ -265,6 +266,7 @@ func (e *Engine) Action(id, rev, action string) (Task, string, error) {
 		case "retry":
 			child, state, err := Create(t.Job.Kind, t.Job.Site, t.Input, t.Owners)
 			child.Job.Library = t.Job.Library
+			child.Job.Folder = t.Job.Folder
 			child.Job.Parent = id
 			for _, r := range t.Results {
 				if r.Outcome == "ok" {

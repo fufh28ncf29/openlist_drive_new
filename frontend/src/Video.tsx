@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { RotateCcw, RotateCw, Maximize, RefreshCw, Film } from "lucide-react";
+import { RotateCcw, RotateCw, Maximize, RefreshCw, Film, MonitorPlay, Square, Gauge } from "lucide-react";
 import { get, write, mediaURL, type Job, type Status } from "./api";
 import { IconButton, Spinner } from "./ui";
 
@@ -286,6 +286,7 @@ export function Video({
           ref={node}
           key={src + retry}
           controls={!external}
+          onRateChange={(e) => speed(e.currentTarget.playbackRate)}
           playsInline
           src={src}
           onLoadedMetadata={({ currentTarget: v }) => {
@@ -369,54 +370,69 @@ export function Video({
         )}
       </div>
       {!live && (
-        <div className="movie-tools" style={{flexWrap:"wrap",height:"auto"}}>
-          <IconButton
-            label="后退 10 秒"
-            icon={RotateCcw}
-            onClick={() => jump(-10)}
-          />
-          <IconButton
-            label="前进 10 秒"
-            icon={RotateCw}
-            onClick={() => jump(10)}
-          />
-          <select
-            value={rate}
-            aria-label="播放速度"
-            onChange={(e) => {
-              const n = Number(e.target.value);
-              speed(n);
-              if (node.current) node.current.playbackRate = n;
-            }}
-          >
-            {[0.5, 0.75, 1, 1.25, 1.5, 2].map((n) => (
-              <option key={n} value={n}>
-                {n}×
-              </option>
-            ))}
-          </select>
-          {artifact ? (
-            <IconButton
-              icon={RefreshCw}
-              label="切回原片"
-              onClick={() => {
-                fail("");
-                converted("");
-              }}
-            />
-          ) : (
-            supported && !external && (
-              <button disabled={busy} onClick={() => ask(true)}>
-                <Film size={16} /> 兼容播放
-              </button>
-            )
-          )}
+        <div className="movie-tools" role="group" aria-label="播放控制">
+          {!external && (
+            <>
+              <div className="movie-skip">
+                <IconButton
+                  label="后退 10 秒"
+                  icon={RotateCcw}
+                  onClick={() => jump(-10)}
+                />
+                <IconButton
+                  label="前进 10 秒"
+                  icon={RotateCw}
+                  onClick={() => jump(10)}
+                />
+              </div>
+              <label className="movie-rate" title="播放速度">
+                <Gauge size={17} aria-hidden="true" />
+                <span aria-hidden="true">{rate}×</span>
+                <select
+                  value={rate}
+                  aria-label="播放速度"
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    speed(n);
+                    if (node.current) node.current.playbackRate = n;
+                  }}
+                >
+                  {[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((n) => (
+                    <option key={n} value={n}>
+                      {n}×
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="movie-divider" />
+              {artifact ? (
+                <IconButton
+                  icon={RefreshCw}
+                  label="切回原片"
+                  onClick={() => {
+                    fail("");
+                    converted("");
+                  }}
+                />
+              ) : (
+                supported && !external && (
+                  <button aria-label="兼容播放" title="兼容播放" disabled={busy} onClick={() => ask(true)}>
+                    <Film size={19} /> <span>兼容播放</span>
+                  </button>
+                )
+              )}
+            </>
+          )
           {status.data?.capabilities.nativePlayer && (
             external ? <button onClick={() => {
               void write("/player", undefined, "DELETE", external).catch(() => tell("请重试结束串流"));
-            }}>结束串流</button> : <button disabled={busy} onClick={nativePlay}>原生播放</button>
+            }}><Square size={17} />结束串流</button> : (
+              <button disabled={busy} aria-label="原生播放" title="原生播放" onClick={nativePlay}>
+                <MonitorPlay size={20} /><span>原生播放</span>
+              </button>
+            )
           )}
-          <IconButton label="全屏播放" icon={Maximize} onClick={fullscreen} />
+          {!external && <IconButton label="全屏播放" icon={Maximize} onClick={fullscreen} />}
         </div>
       )}
     </div>

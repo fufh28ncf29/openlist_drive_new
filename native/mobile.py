@@ -82,10 +82,13 @@ dependencies {
 
 def generate(target):
     out = TAURI / "gen" / ("android" if target == "android" else "apple")
+    cli = ROOT / "frontend/node_modules/.bin" / ("tauri.cmd" if os.name == "nt" else "tauri")
     if not out.exists():
-        cli = ROOT / "frontend/node_modules/.bin" / ("tauri.cmd" if os.name == "nt" else "tauri")
         subprocess.run([cli, target, "init", "--ci", "--skip-targets-install"],
                        cwd=ROOT / "frontend", check=True)
+    # Before init the CLI writes only to icons/. Regenerate into the real
+    # resource directories so template launcher icons cannot survive init.
+    subprocess.run([cli, "icon", "logo.svg"], cwd=ROOT / "frontend", check=True)
     if target == "android":
         wire_android(out)
     elif not list(out.glob("*.xcodeproj/project.pbxproj")):

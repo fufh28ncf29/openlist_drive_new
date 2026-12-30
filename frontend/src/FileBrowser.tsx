@@ -18,6 +18,7 @@ import {
   CloudUpload,
   Share2,
   FolderPlus,
+  FolderDown,
   Check,
   Star,
   FolderOpen,
@@ -845,7 +846,21 @@ function IndexedBrowser({
               >
                 {first.favorite ? "取消收藏" : "添加收藏"}
               </Action>
-              {first.kind !== "folder" && (
+              {first.kind === "folder" ? (
+                <Action
+                  icon={FolderDown}
+                  onClick={() =>
+                    run(async () => {
+                      const job = await write<Job>("/folder-downloads", {
+                        fileId: first.id, rev: first.rev,
+                      });
+                      notify("已加入下载任务 · " + (job.folder ?? first.name));
+                    }, "")
+                  }
+                >
+                  下载文件夹
+                </Action>
+              ) : (
                 <Action
                   icon={Download}
                   onClick={() =>

@@ -433,7 +433,11 @@ test("seek, resume after reopen, and stream an optional compatibility copy", asy
   await expect
     .poll(() => video.evaluate((v) => (v as HTMLVideoElement).readyState))
     .toBeGreaterThan(1);
-  await p.getByLabel("播放速度").selectOption("1.5");
+  const bar = p.getByRole("group", { name: "播放控制" });
+  const rate = p.getByLabel("播放速度");
+  expect((await rate.boundingBox())!.width).toBeLessThan(100);
+  expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBeTruthy();
+  await rate.selectOption("1.5");
   await expect(video).toHaveJSProperty("playbackRate", 1.5);
   const saved = p.waitForResponse(
     (r) =>
@@ -1177,3 +1181,23 @@ test("direct WebDAV login and browsing do not require OpenList management", asyn
   }
 });
 
+
+test("folder downloads and local art work without a movie probe", async ({ page: p }) => {
+  const folder = entry(p, "旅行影像");
+  await folder.click({ button: "right" });
+  const queued = p.waitForResponse(r => r.url().endsWith("/folder-downloads") && r.status() === 202);
+  await button(p, "下载文件夹").click();
+  await queued;
+  const probes: string[] = [];
+  p.on("request", r => {
+    if (r.url().includes("/tools/media") || r.url().includes("/thumbnail?")) probes.push(r.url());
+  });
+  await folder.click();
+  await expect(entry(p, "沿途.webm").locator(".with-poster img")).toBeVisible();
+  await expect(entry(p, "沿途.nfo")).toHaveCount(0);
+  await expect(entry(p, "沿途-poster.jpg")).toHaveCount(0);
+  expect(probes).toEqual([]);
+  await p.getByRole("button", { name: /名称.*升序/ }).first().click();
+  await button(p, "显示 NFO 和海报文件").click();
+  await expect(entry(p, "沿途.nfo")).toBeVisible();
+});
