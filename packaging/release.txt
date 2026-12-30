@@ -1,1 +1,1 @@
-2026-12-29 • P0-R1/P0-R2 + iOS LiveContainer • all four clients • official 94-driver OpenList, rclone, deferred DriveEngine.framework & arm64 MobileVLCKit
+2026-12-30 • Wave 1 + Wave 2 mature components • all four clients • Android Jellyfin FFmpeg 16KB, foliate-js, bilingual lyrics, TMDB/Bangumi, desktop rclone/Finder mounts, full Synology DSM & Photos, FFmpeg 8.1.4 + uosc/thumbfast, imagemeta, fsnotify & PDF text layer
