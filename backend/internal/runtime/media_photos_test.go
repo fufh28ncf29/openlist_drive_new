@@ -173,3 +173,29 @@ func TestAlbumTimeoutKeepsLastSnapshot(t *testing.T) {
 		t.Fatal("retry failed")
 	}
 }
+
+func TestPhotoScanSkipsSystemJunk(t *testing.T) {
+	f := fixtureAt(t, t.TempDir())
+	var pngData bytes.Buffer
+	if err := png.Encode(&pngData, image.NewRGBA(image.Rect(0, 0, 16, 16))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(f.remote, "@eaDir"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(f.remote, "#recycle"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, f.remote, "real.png", pngData.String())
+	mustWrite(t, f.remote, "._real.png", pngData.String())
+	mustWrite(t, f.remote, "@eaDir/real.png", pngData.String())
+	mustWrite(t, f.remote, "#recycle/old.png", pngData.String())
+	var lib photos.Library
+	f.call("POST", "/libraries", fmt.Sprintf(`{"root":{"siteId":%q,"path":"/"},"kind":"photos","recursive":true,"exclude":[]}`, f.site), 201, &lib)
+	f.run("/libraries/"+lib.ID+"/scans", `{"mode":"full","refreshMetadata":false}`)
+	var album struct{ Items []photos.Photo }
+	f.call("GET", "/photos?libraryId="+lib.ID, "", 200, &album)
+	if len(album.Items) != 1 {
+		t.Fatalf("expected @eaDir/#recycle/._* to be skipped, got %d items", len(album.Items))
+	}
+}

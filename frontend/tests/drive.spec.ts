@@ -1166,6 +1166,81 @@ test("Wave 2: PDF text layer/zoom, desktop mounts planner, and Synology DSM/Phot
   }
 });
 
+test("NAS Add dialog supports direct password login, remember-me, and immediate DSM management", async ({
+  page: p,
+}) => {
+  let authed = false;
+  const dsm = createServer((req, res) => {
+    const u = new URL(req.url || "/", "http://127.0.0.1");
+    const sendJSON = (data: unknown) => {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ success: true, data }));
+    };
+    if (u.pathname === "/webapi/query.cgi") {
+      return sendJSON({
+        "SYNO.API.Auth": { path: "entry.cgi", minVersion: 1, maxVersion: 7 },
+        "SYNO.Storage.CGI.Storage": { path: "entry.cgi", minVersion: 1, maxVersion: 1 },
+      });
+    }
+    let body = "";
+    req.on("data", (chunk) => (body += chunk));
+    req.on("end", () => {
+      const form = new URLSearchParams(body);
+      const method = form.get("method") || "";
+      if (method === "login") {
+        if (form.get("account") !== "syno_admin" || form.get("passwd") !== "pw123456") {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ success: false, error: { code: 400 } }));
+          return;
+        }
+        authed = true;
+        return sendJSON({ sid: "direct-sid", synotoken: "tok-direct" });
+      }
+      if (!authed) {
+        res.writeHead(403).end();
+        return;
+      }
+      if (method === "load_info") {
+        return sendJSON({
+          volumes: [{ id: "volume1", size: { total: "1000000", used: 250000 }, status: "normal" }],
+          disks: [{ id: "disk1", model: "IronWolf", status: "normal", temp: "34" }],
+        });
+      }
+      return sendJSON({});
+    });
+  });
+  await new Promise<void>((resolve) => dsm.listen(0, "127.0.0.1", resolve));
+  try {
+    const addr = dsm.address();
+    if (!addr || typeof addr === "string") throw Error("missing mock DSM port");
+    await button(p, "NAS 管理").click();
+    await button(p, "连接 NAS").click();
+    const dlg = p.getByRole("dialog", { name: "连接 NAS" });
+    await dlg.getByLabel("设备名称").fill("群晖直连机");
+    await dlg.getByLabel("服务地址").fill("http://127.0.0.1:" + addr.port);
+    await dlg.getByLabel("登录账号（可选）").fill("syno_admin");
+    await dlg.getByLabel("登录密码（可选）").fill("pw123456");
+    await button(p, "保存设备").click();
+
+    await expect(p.getByText("群晖直连机")).toBeVisible();
+    await expect(p.getByText("已登录 · syno_admin")).toBeVisible();
+
+    // Clicking 管理服务 on an already-authenticated DSM opens directly onto 卷与硬盘.
+    await button(p, "管理服务").click();
+    const inspect = p.getByRole("dialog");
+    await expect(inspect).toContainText("IronWolf");
+    await p.keyboard.press("Escape");
+
+    // Cleanup
+    p.once("dialog", (d) => d.accept());
+    await button(p, "解绑").click();
+    await expect(p.getByText("群晖直连机")).toHaveCount(0);
+  } finally {
+    dsm.closeAllConnections();
+    dsm.close();
+  }
+});
+
 test("direct WebDAV login and browsing do not require OpenList management", async ({ page: p }) => {
   const dav = createServer((req, res) => {
     if (req.method !== "PROPFIND" || req.url !== "/dav/" ||

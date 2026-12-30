@@ -37,7 +37,34 @@ func (in Input) Valid() bool {
 	}
 	return false
 }
+
+// DefaultIgnore skips NAS/OS system metadata directories and temporary partial
+// files (ported from OpenListDrive-Glass ignore-rules.json plus Synology DSM).
+func DefaultIgnore(name string) bool {
+	low := strings.ToLower(strings.TrimSpace(name))
+	if low == "" {
+		return false
+	}
+	switch low {
+	case "@eadir", "#recycle", "@recycle", "$recycle.bin", "system volume information",
+		".ds_store", "thumbs.db", "desktop.ini",
+		".spotlight-v100", ".trashes", ".fseventsd", ".temporaryitems", ".documentrevisions-v100",
+		".drive-trash", ".synologyworkingdirectory":
+		return true
+	}
+	if strings.HasPrefix(low, "._") || strings.HasPrefix(low, ".trash-") || strings.HasPrefix(low, ".openlistdrive.tmp") {
+		return true
+	}
+	if strings.HasSuffix(low, ".part") || strings.HasSuffix(low, ".crdownload") || strings.HasSuffix(low, ".partial") {
+		return true
+	}
+	return false
+}
+
 func (in Input) Skip(f store.File) bool {
+	if DefaultIgnore(f.Name) {
+		return true
+	}
 	rel := strings.TrimPrefix(f.Path, strings.TrimSuffix(in.Root.Path, "/")+"/")
 	for _, pattern := range in.Exclude {
 		for _, v := range []string{rel, f.Name, f.Path} {

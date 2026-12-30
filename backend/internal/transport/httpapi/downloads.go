@@ -50,7 +50,7 @@ func (s *server) prepareDownload(ctx context.Context, v nas.DownloadInput) (jobs
 		if v.Engine == "qbittorrent" && svc.Kind != "qbittorrent" || v.Engine == "openlist_aria2" && svc.Kind != "openlist" {
 			return bad(os.ErrInvalid)
 		}
-		a, err := s.work.nas.Use(svc)
+		a, err := s.useNas(ctx, svc)
 		if err != nil {
 			return bad(err)
 		}
@@ -99,7 +99,7 @@ func (s *server) downloadSession(ctx context.Context, d nas.Record) (*nas.Sessio
 	if err != nil {
 		return nil, err
 	}
-	a, err := s.work.nas.Use(svc)
+	a, err := s.useNas(ctx, svc)
 	if err != nil {
 		return nil, err
 	}

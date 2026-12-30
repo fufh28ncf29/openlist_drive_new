@@ -302,6 +302,22 @@ export function FilmDetails({
           </button>
           <button
             className="btn"
+            disabled={busy || !id}
+            onClick={() =>
+              run(async () => {
+                await submit("/cinema/writeback", {
+                  fileIds: [id],
+                  kinds: ["nfo", "poster"],
+                  overwrite: false,
+                });
+                refresh("center", "files");
+              }, "已补齐同目录 NFO 与海报")
+            }
+          >
+            补齐 NFO 与海报
+          </button>
+          <button
+            className="btn"
             disabled={busy}
             onClick={() =>
               run(async () => {

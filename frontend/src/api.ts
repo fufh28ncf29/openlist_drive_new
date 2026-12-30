@@ -42,9 +42,12 @@ export type Job = {
   rev: string;
   kind: string;
   state: string;
-  progress: { done: string; total: string | null; unit: string };
+  phase?: string;
+  progress: { done: string; total: string | null; unit: string; bytesPerSecond?: string };
   actions: string[];
   createdAt: string;
+  updatedAt?: string;
+  problem?: { code: string; message: string };
   artifact?: { id: string; name: string };
 };
 export type Status = {
@@ -393,9 +396,19 @@ export function subscribe(onStatus: (online: boolean) => void) {
             { queryKey: ["pages", "/downloads"] },
             { cancelRefetch: false },
           );
-        if (scope === "nas")
+        if (scope === "nas") {
           void cache.invalidateQueries(
             { queryKey: ["resource", "/nas/devices"] },
+            { cancelRefetch: false },
+          );
+          void cache.invalidateQueries(
+            { queryKey: ["nas-photos-sources"] },
+            { cancelRefetch: false },
+          );
+        }
+        if (scope === "desktop")
+          void cache.invalidateQueries(
+            { queryKey: ["resource", "/desktop/mounts"] },
             { cancelRefetch: false },
           );
         if (
@@ -421,13 +434,15 @@ export function subscribe(onStatus: (online: boolean) => void) {
         const keys: Record<string, string[]> = {
           job: ["jobs"],
           files: ["files", "favorites"],
+          index: ["files", "dir-status"],
           library: ["libraries", "center"],
-          photos: ["center"],
+          photos: ["center", "libraries"],
+          media: ["center", "libraries"],
           site: ["sites"],
           kernel: ["status"],
-          music: e.type === "music.queue.changed" ? [] : ["center"],
-          books: ["center"],
-          cinema: ["center"],
+          music: e.type === "music.queue.changed" ? [] : ["center", "libraries"],
+          books: ["center", "libraries"],
+          cinema: ["center", "libraries"],
         };
         for (const k of keys[scope] ?? [])
           void cache.invalidateQueries(

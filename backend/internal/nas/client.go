@@ -3,6 +3,7 @@ package nas
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -34,6 +35,8 @@ type Session struct {
 	route       Route
 	proof       string
 	base        string
+	insecure    bool
+	username    string
 	client      *http.Client
 	token       string
 	synoToken   string
@@ -53,7 +56,10 @@ func (m *Manager) get(s Service) *Session {
 }
 func (m *Manager) Route(s Service) Route {
 	if a := m.get(s); a != nil {
-		return a.route
+		r := a.route
+		r.Authenticated = a.route.Online && a.Owner != ""
+		r.Username = a.username
+		return r
 	}
 	return Route{Service: s.ID}
 }
@@ -120,13 +126,28 @@ func (a *Session) request(ctx context.Context, p string, form url.Values) ([]byt
 	}
 	return data, res, nil
 }
-func fresh(kind, base string) *Session {
+func fresh(kind, base string, insecureTLS bool) *Session {
 	jar, _ := cookiejar.New(nil)
-	return &Session{Kind: kind, base: base, client: &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Jar: jar, Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	tr := &http.Transport{DisableKeepAlives: true}
+	if insecureTLS {
+		tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+	}
+	return &Session{
+		Kind:     kind,
+		base:     base,
+		insecure: insecureTLS,
+		client: &http.Client{
+			Transport:     tr,
+			Jar:           jar,
+			Timeout:       12 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+	}
 }
 
-// Probe without credentials. A backup endpoint must prove the pinned
-// identity; a version number, host name or successful TCP dial never suffices.
+// Probe without credentials. Once a session has connected to a primary endpoint,
+// failing over to a backup endpoint requires proving the pinned identity; during
+// initial discovery (no prior connected endpoint), endpoints are tried in priority order.
 func (a *Session) probe(ctx context.Context) (string, bool) {
 	p := map[string]string{"openlist": "/api/public/settings", "dsm": "/webapi/query.cgi?api=SYNO.API.Info&version=1&method=query&query=SYNO.API.Auth", "qbittorrent": "/api/v2/app/version", "tailscale": "/localapi/v0/status"}[a.Kind]
 	data, res, err := a.request(ctx, p, nil)
@@ -173,14 +194,16 @@ func (m *Manager) Probe(ctx context.Context, s Service) Route {
 		}
 		return 0
 	})
+	hadSession := prev != nil && prev.base != ""
 	for i, e := range eps {
-		if i != 0 && a.proof == "" {
+		if i != 0 && hadSession && a.proof == "" {
 			break
 		}
 		base := strings.TrimRight(e.URL, "/")
+		insecure := allowInsecureTLS(e, s.InsecureTLS)
 		start := time.Now()
 		timeout, cancel := context.WithTimeout(ctx, 4*time.Second)
-		proof, ok := fresh(s.Kind, base).probe(timeout)
+		proof, ok := fresh(s.Kind, base, insecure).probe(timeout)
 		cancel()
 		if !ok || a.proof != "" && proof != a.proof {
 			continue
@@ -189,8 +212,16 @@ func (m *Manager) Probe(ctx context.Context, s Service) Route {
 			*a = *prev
 		}
 		a.base = base
+		a.insecure = insecure
 		a.proof = proof
-		a.route = Route{Service: s.ID, Endpoint: &e.ID, Online: true, Latency: time.Since(start).Milliseconds()}
+		a.route = Route{
+			Service:       s.ID,
+			Endpoint:      &e.ID,
+			Online:        true,
+			Latency:       time.Since(start).Milliseconds(),
+			Authenticated: a.Owner != "",
+			Username:      a.username,
+		}
 		break
 	}
 	if !a.route.Online {
@@ -217,7 +248,7 @@ func (m *Manager) Login(ctx context.Context, s Service, in openlist.Login) (Auth
 	if prev == nil || !prev.route.Online {
 		return Auth{}, openlist.ErrUpstream
 	}
-	a := fresh(s.Kind, prev.base)
+	a := fresh(s.Kind, prev.base, prev.insecure)
 	a.route = prev.route
 	a.proof = prev.proof
 	a.config = prev.config
@@ -290,6 +321,9 @@ func (m *Manager) Login(ctx context.Context, s Service, in openlist.Login) (Auth
 		return Auth{}, os.ErrInvalid
 	}
 	a.Owner = fingerprint([]string{s.ID, a.config, user})
+	a.username = in.Username
+	a.route.Authenticated = true
+	a.route.Username = in.Username
 	m.set(a)
 	return Auth{"authenticated"}, nil
 }

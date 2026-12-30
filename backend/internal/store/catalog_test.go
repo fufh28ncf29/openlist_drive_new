@@ -97,3 +97,85 @@ func TestGroupingAcrossPagesKeepsRawFiles(t *testing.T) {
 		t.Fatal("grouping changed the raw index", len(rows), err)
 	}
 }
+
+func TestSidecarsGlassAndFolderPosters(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "drive.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	site, err := db.SaveSite(ctx, Site{ID: "s", Name: "demo", Base: "https://example.invalid"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Root directory with a TV show folder and a movie folder.
+	if err = db.Publish(ctx, site, "/", "", "v1", []File{
+		{ID: "dir-show", Name: "Show", Path: "/Show", Kind: "folder"},
+		{ID: "dir-movie", Name: "Movie", Path: "/Movie", Kind: "folder"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// TV show root directory with NO direct video files: tvshow.nfo + artworks + Season 01 folder.
+	if err = db.Publish(ctx, site, "/Show", "", "v2", []File{
+		{ID: "s01", Name: "Season 01", Path: "/Show/Season 01", Kind: "folder"},
+		{ID: "tv-nfo", Name: "tvshow.nfo", Path: "/Show/tvshow.nfo", Kind: "other"},
+		{ID: "tv-poster", Name: "poster.jpg", Path: "/Show/poster.jpg", Kind: "photo"},
+		{ID: "tv-fanart", Name: "fanart.jpg", Path: "/Show/fanart.jpg", Kind: "photo"},
+		{ID: "tv-banner", Name: "banner.png", Path: "/Show/banner.png", Kind: "photo"},
+		{ID: "tv-s01-poster", Name: "season01-poster.jpg", Path: "/Show/season01-poster.jpg", Kind: "photo"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Video folder with Glass / Emby / Synology sidecars including -thumbnail, _thumb, .vsmeta, fanart.
+	if err = db.Publish(ctx, site, "/Movie", "", "v3", []File{
+		{ID: "vid", Name: "Clip.mp4", Path: "/Movie/Clip.mp4", Kind: "video"},
+		{ID: "nfo", Name: "Clip.nfo", Path: "/Movie/Clip.nfo", Kind: "other"},
+		{ID: "thumb1", Name: "Clip-thumbnail.jpg", Path: "/Movie/Clip-thumbnail.jpg", Kind: "photo"},
+		{ID: "thumb2", Name: "Clip_thumb.png", Path: "/Movie/Clip_thumb.png", Kind: "photo"},
+		{ID: "fan1", Name: "Clip-fanart.jpg", Path: "/Movie/Clip-fanart.jpg", Kind: "photo"},
+		{ID: "vsmeta", Name: "Clip.mp4.vsmeta", Path: "/Movie/Clip.mp4.vsmeta", Kind: "other"},
+		{ID: "dirthumb", Name: "thumbnail.jpg", Path: "/Movie/thumbnail.jpg", Kind: "photo"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Verify TV show root hides all NFO and artwork even with zero direct videos.
+	showRows, _, err := db.Query(ctx, Query{Site: site.ID, Dir: "/Show", GroupMedia: true, Limit: 20})
+	if err != nil || len(showRows) != 1 || showRows[0].Name != "Season 01" {
+		t.Fatalf("expected only Season 01 visible, got %+v err=%v", showRows, err)
+	}
+	// Verify video folder hides all sidecars and attaches thumbnail as poster.
+	movieRows, _, err := db.Query(ctx, Query{Site: site.ID, Dir: "/Movie", GroupMedia: true, Limit: 20})
+	if err != nil || len(movieRows) != 1 || movieRows[0].Name != "Clip.mp4" || movieRows[0].Poster == nil {
+		t.Fatalf("expected only Clip.mp4 with poster, got %+v err=%v", movieRows, err)
+	}
+	// Verify root folder attaches Show/poster.jpg to Show folder and Movie/thumbnail.jpg to Movie folder.
+	rootRows, _, err := db.Query(ctx, Query{Site: site.ID, Dir: "/", GroupMedia: true, Limit: 20})
+	if err != nil || len(rootRows) != 2 {
+		t.Fatalf("expected 2 root folders, got %+v err=%v", rootRows, err)
+	}
+	posters := map[string]string{}
+	for _, r := range rootRows {
+		if r.Poster != nil {
+			posters[r.Name] = r.Poster.Name
+		}
+	}
+	if posters["Show"] != "poster.jpg" || posters["Movie"] != "thumbnail.jpg" {
+		t.Fatalf("unexpected folder posters: %+v", posters)
+	}
+	// Verify PublishPartial marks complete=false until full Publish marks complete=true.
+	if err = db.PublishPartial(ctx, site, "/Large", "p1", []File{{ID: "f1", Name: "001.txt", Path: "/Large/001.txt", Kind: "other"}}, 10); err != nil {
+		t.Fatal(err)
+	}
+	d, err := db.Directory(ctx, site.ID, "/Large")
+	if err != nil || d.Complete {
+		t.Fatalf("expected incomplete partial directory, got %+v err=%v", d, err)
+	}
+	if err = db.Publish(ctx, site, "/Large", "p1", "p2", []File{{ID: "f1", Name: "001.txt", Path: "/Large/001.txt", Kind: "other"}}); err != nil {
+		t.Fatal(err)
+	}
+	d, err = db.Directory(ctx, site.ID, "/Large")
+	if err != nil || !d.Complete {
+		t.Fatalf("expected complete directory after Publish, got %+v err=%v", d, err)
+	}
+}

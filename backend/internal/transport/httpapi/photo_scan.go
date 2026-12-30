@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/jobs"
@@ -16,9 +17,49 @@ import (
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/transfer"
 )
 
+const (
+	scanWorkers      = 4
+	streamBatchSize  = 32
+	streamFlushEvery = 1200 * time.Millisecond
+)
+
 type libraryScan struct {
 	Mode    string `json:"mode"`
 	Refresh bool   `json:"refreshMetadata"`
+}
+
+func (s *server) flushPhotoStream(ctx context.Context, l photos.Library, jobID string, batch []photos.Asset, totalCount int) error {
+	if len(batch) == 0 {
+		return nil
+	}
+	s.work.mu.Lock()
+	current, err := s.library(ctx, l.ID)
+	if err != nil {
+		s.work.mu.Unlock()
+		return err
+	}
+	if current.Rev != l.Rev {
+		s.work.mu.Unlock()
+		return jobs.Conflict
+	}
+	changes := make([]store.Change, 0, len(batch)+1)
+	for _, a := range batch {
+		changes = append(changes, store.Change{Bucket: assets(l), ID: a.ID, Value: a})
+	}
+	if totalCount > 0 {
+		current.Count = strconv.Itoa(totalCount)
+		changes = append(changes, store.Change{Bucket: libBucket(l.Root.Site), ID: current.ID, Value: current})
+	}
+	err = s.Store.Batch(ctx, changes...)
+	s.work.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if totalCount > 0 {
+		s.libraryChanged(jobID, current, "upsert")
+	}
+	s.photosChanged(jobID, current)
+	return nil
 }
 
 func (s *server) executePhotos(ctx context.Context, env transfer.Env, t jobs.Task, report jobs.Report) error {
@@ -49,18 +90,49 @@ func (s *server) executePhotos(ctx context.Context, env transfer.Env, t jobs.Tas
 	}
 	site := l.Root.Site
 	c := env.Clients[site]
+	initialExisting, err := store.All[photos.Asset](ctx, s.Store, assets(l))
+	if err != nil {
+		return err
+	}
+	initialEmpty := len(initialExisting) == 0
+	oldMap := make(map[string]photos.Asset, len(initialExisting))
+	for _, a := range initialExisting {
+		oldMap[a.ID] = a
+	}
+
 	var items []photos.Source
-	err = s.walkLibrary(ctx, env, l, t.Job.ID, report, func(f store.File) {
-		if f.Kind == "photo" || f.Kind == "video" {
-			items = append(items, photos.Source{File: f})
+	var unflushed []photos.Source
+	streamedCount := 0
+	lastFlush := time.Now()
+	err = s.walkLibraryDirs(ctx, env, l, t.Job.ID, report, func(_ string, dirFiles []store.File) error {
+		for _, f := range dirFiles {
+			if f.Kind == "photo" || f.Kind == "video" {
+				src := photos.Source{File: f}
+				items = append(items, src)
+				if initialEmpty {
+					unflushed = append(unflushed, src)
+				}
+			}
 		}
+		// Only publish mid-walk when the library was empty so a failed re-scan
+		// directory walk preserves the previously committed album snapshot.
+		if initialEmpty && len(unflushed) > 0 && (len(unflushed) >= streamBatchSize || time.Since(lastFlush) >= streamFlushEvery) {
+			paired := photos.Pair(l.ID, unflushed, nil)
+			streamedCount += len(paired)
+			if e := s.flushPhotoStream(ctx, l, t.Job.ID, paired, streamedCount); e != nil {
+				return e
+			}
+			unflushed = unflushed[:0]
+			lastFlush = time.Now()
+		}
+		return nil
 	})
 	if err != nil {
 		return err
 	}
-	// Metadata reads occur outside SQLite transactions. Reuse only the same
-	// content revision. Any upstream error leaves the last album view intact.
-	pending := []store.Change{}
+
+	// Preload cached probe metadata and identify items needing upstream reads.
+	var toRead []int
 	for i := range items {
 		a := &items[i]
 		f := a.File
@@ -70,24 +142,148 @@ func (s *server) executePhotos(ctx context.Context, env transfer.Env, t jobs.Tas
 			return e
 		}
 		if e != nil || scan.Refresh || scan.Mode == "full" {
-			m, e := photos.Read(ctx, c, f)
-			if e != nil {
-				return e
+			toRead = append(toRead, i)
+		}
+	}
+
+	// Publish discovered items immediately after enumeration succeeds so the UI
+	// shows photos right away while EXIF/ffprobe reads continue in the background.
+	if len(items) > 0 && (initialEmpty && len(unflushed) > 0 || !initialEmpty && len(toRead) > 0) {
+		preview := photos.Pair(l.ID, items, oldMap)
+		if e := s.flushPhotoStream(ctx, l, t.Job.ID, preview, len(preview)); e != nil {
+			return e
+		}
+		unflushed = nil
+		lastFlush = time.Now()
+	}
+
+	// Run metadata reads concurrently with bounded workers outside SQLite transactions.
+	pending := []store.Change{}
+	if len(toRead) > 0 {
+		type probeResult struct {
+			idx  int
+			meta media.Metadata
+			err  error
+		}
+		workCtx, cancelWork := context.WithCancel(ctx)
+		defer cancelWork()
+		jobsCh := make(chan int, scanWorkers*2)
+		resCh := make(chan probeResult, scanWorkers*2)
+		workers := scanWorkers
+		if len(toRead) < workers {
+			workers = len(toRead)
+		}
+		var wg sync.WaitGroup
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for idx := range jobsCh {
+					if workCtx.Err() != nil {
+						return
+					}
+					f := items[idx].File
+					m, e := photos.Read(workCtx, c, f)
+					select {
+					case resCh <- probeResult{idx: idx, meta: m, err: e}:
+					case <-workCtx.Done():
+						return
+					}
+				}
+			}()
+		}
+		go func() {
+			defer close(jobsCh)
+			for _, idx := range toRead {
+				select {
+				case jobsCh <- idx:
+				case <-workCtx.Done():
+					return
+				}
 			}
-			mergeProbe(&m, a.Metadata)
-			a.Metadata = m
-			pending = append(pending, store.Change{Bucket: "probe", ID: k, Value: m})
-			if len(pending) == 64 {
-				if e = s.Store.Batch(ctx, pending...); e != nil {
+		}()
+		go func() {
+			wg.Wait()
+			close(resCh)
+		}()
+
+		doneCount := int64(len(items) - len(toRead))
+		totalCount := int64(len(items))
+		dirtyIdx := make([]int, 0, streamBatchSize)
+		for res := range resCh {
+			doneCount++
+			a := &items[res.idx]
+			f := a.File
+			if res.err != nil {
+				if ctx.Err() != nil || errors.Is(res.err, jobs.Offline) {
+					cancelWork()
+					for range resCh {
+					}
+					if ctx.Err() != nil {
+						return ctx.Err()
+					}
+					return res.err
+				}
+				if e := report("metadata", doneCount, totalCount, "items", &jobs.Result{
+					ID:      f.ID,
+					Label:   f.Name,
+					Outcome: "skipped",
+					Problem: &jobs.Problem{Code: "metadata_read_failed", Message: "单文件元数据读取失败，已保留基础信息"},
+				}); e != nil {
+					cancelWork()
+					for range resCh {
+					}
 					return e
 				}
-				pending = nil
+				continue
+			}
+			m := res.meta
+			mergeProbe(&m, a.Metadata)
+			a.Metadata = m
+			pending = append(pending, store.Change{Bucket: "probe", ID: f.ID + ":" + f.Rev, Value: m})
+			dirtyIdx = append(dirtyIdx, res.idx)
+			if len(pending) >= streamBatchSize || len(dirtyIdx) >= streamBatchSize || time.Since(lastFlush) >= streamFlushEvery {
+				if len(pending) > 0 {
+					if e := s.Store.Batch(ctx, pending...); e != nil {
+						cancelWork()
+						for range resCh {
+						}
+						return e
+					}
+					pending = pending[:0]
+				}
+				if len(dirtyIdx) > 0 {
+					updated := make([]photos.Source, 0, len(dirtyIdx))
+					for _, idx := range dirtyIdx {
+						updated = append(updated, items[idx])
+					}
+					batch := photos.Pair(l.ID, updated, oldMap)
+					if e := s.flushPhotoStream(ctx, l, t.Job.ID, batch, 0); e != nil {
+						cancelWork()
+						for range resCh {
+						}
+						return e
+					}
+					dirtyIdx = dirtyIdx[:0]
+				}
+				lastFlush = time.Now()
+			}
+			if e := report("metadata", doneCount, totalCount, "items", nil); e != nil {
+				cancelWork()
+				for range resCh {
+				}
+				return e
 			}
 		}
-		if err = report("metadata", int64(i+1), int64(len(items)), "items", nil); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+	} else if len(items) > 0 {
+		if err = report("metadata", int64(len(items)), int64(len(items)), "items", nil); err != nil {
 			return err
 		}
 	}
+
 	s.work.mu.Lock()
 	defer s.work.mu.Unlock()
 	current, err := s.library(ctx, l.ID)
@@ -219,6 +415,15 @@ func mergeProbe(m *media.Metadata, prev media.Metadata) {
 }
 
 func (s *server) walkLibrary(ctx context.Context, env transfer.Env, l photos.Library, id string, report jobs.Report, visit func(store.File)) error {
+	return s.walkLibraryDirs(ctx, env, l, id, report, func(_ string, files []store.File) error {
+		for _, f := range files {
+			visit(f)
+		}
+		return nil
+	})
+}
+
+func (s *server) walkLibraryDirs(ctx context.Context, env transfer.Env, l photos.Library, id string, report jobs.Report, onDir func(dir string, files []store.File) error) error {
 	site := l.Root.Site
 	c := env.Clients[site]
 	dirs := []string{l.Root.Path}
@@ -243,6 +448,7 @@ func (s *server) walkLibrary(ctx context.Context, env transfer.Env, l photos.Lib
 		if err != nil {
 			return err
 		}
+		kept := make([]store.File, 0, len(files))
 		for _, f := range files {
 			if l.Skip(f) {
 				continue
@@ -254,7 +460,12 @@ func (s *server) walkLibrary(ctx context.Context, env transfer.Env, l photos.Lib
 				seen[f.Path] = true
 				dirs = append(dirs, f.Path)
 			}
-			visit(f)
+			kept = append(kept, f)
+		}
+		if onDir != nil {
+			if err = onDir(dir, kept); err != nil {
+				return err
+			}
 		}
 		if err = report("enumerate", int64(i+1), int64(len(dirs)), "items", nil); err != nil {
 			return err

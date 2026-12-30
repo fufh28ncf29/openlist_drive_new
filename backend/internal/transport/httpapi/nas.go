@@ -87,11 +87,27 @@ func (s *server) service(ctx context.Context, id string) (nas.Device, nas.Servic
 	}
 	return nas.Device{}, nas.Service{}, err
 }
-func (s *server) routes(d *nas.Device) {
+func (s *server) routes(ctx context.Context, d *nas.Device) {
 	d.Routes = []nas.Route{}
 	for _, v := range d.Services {
-		d.Routes = append(d.Routes, s.work.nas.Route(v))
+		r := s.work.nas.Route(v)
+		if saved, user := s.savedNasInfo(ctx, v); saved {
+			r.HasSavedCreds = true
+			if r.Username == "" {
+				r.Username = user
+			}
+		}
+		d.Routes = append(d.Routes, r)
 	}
+}
+func (s *server) useNas(ctx context.Context, svc nas.Service) (*nas.Session, error) {
+	if a, err := s.work.nas.Use(svc); err == nil {
+		return a, nil
+	}
+	if s.tryRestoreNasService(ctx, svc) {
+		return s.work.nas.Use(svc)
+	}
+	return nil, openlist.ErrAuth
 }
 func (s *server) devices(w response, r *http.Request, p []string, key string) {
 	ctx := r.Context()
@@ -102,7 +118,7 @@ func (s *server) devices(w response, r *http.Request, p []string, key string) {
 	}
 	var d nas.Device
 	for i := range list {
-		s.routes(&list[i])
+		s.routes(ctx, &list[i])
 		if len(p) == 3 && p[2] == list[i].ID {
 			d = list[i]
 		}
@@ -168,16 +184,35 @@ func (s *server) devices(w response, r *http.Request, p []string, key string) {
 	} else {
 		var value any = d
 		var reply any = d
+		changes := []store.Change{save("devices", d.ID, nil), audit(w.id, "device."+op, "ok")}
 		if op == "delete" {
 			value = nil
 			reply = map[string]bool{"ok": true}
+			for _, v := range old {
+				changes = append(changes, s.deleteNasCreds(v.ID))
+			}
+		} else {
+			kept := map[string]string{}
+			for _, v := range d.Services {
+				kept[v.ID] = nas.ServiceFingerprint(v)
+			}
+			for _, v := range old {
+				if kept[v.ID] != nas.ServiceFingerprint(v) {
+					changes = append(changes, s.deleteNasCreds(v.ID))
+				}
+			}
 		}
-		if err = s.Store.Batch(ctx, save("devices", d.ID, value), audit(w.id, "device."+op, "ok")); err != nil {
+		changes[0] = save("devices", d.ID, value)
+		if err = s.Store.Batch(ctx, changes...); err != nil {
 			workError(w, err)
 			return
 		}
 		for _, v := range old {
 			s.work.nas.Forget(v.ID)
+		}
+		if op != "delete" {
+			s.routes(ctx, &d)
+			reply = d
 		}
 		w.send(200, "data", reply)
 	}
@@ -198,7 +233,7 @@ func (s *server) runContainer(ctx context.Context, t jobs.Task) error {
 	if err != nil {
 		return err
 	}
-	a, err := s.work.nas.Use(svc)
+	a, err := s.useNas(ctx, svc)
 	if err != nil {
 		return err
 	}
@@ -210,6 +245,15 @@ func (s *server) runContainer(ctx context.Context, t jobs.Task) error {
 	}
 	return err
 }
+
+type nasLoginRequest struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+	OTP      string `json:"otp"`
+	Token    string `json:"token"`
+	Remember bool   `json:"remember"`
+}
+
 func (s *server) nasRequest(w response, r *http.Request, p []string, key string) {
 	ctx := r.Context()
 	if r.Method != "GET" && r.URL.RawQuery != "" {
@@ -289,15 +333,21 @@ func (s *server) nasRequest(w response, r *http.Request, p []string, key string)
 		if !ok {
 			return
 		}
-		var login openlist.Login
+		var req nasLoginRequest
 		if p[3] == "login" {
-			if wire.Object(raw, &login) != nil {
+			if wire.Object(raw, &req) != nil {
 				workError(w, os.ErrInvalid)
 				return
 			}
 		} else if len(raw) > 0 && wire.Object(raw, &struct{}{}) != nil {
 			workError(w, os.ErrInvalid)
 			return
+		}
+		login := openlist.Login{
+			Username: req.Username,
+			Password: req.Password,
+			OTP:      req.OTP,
+			Token:    req.Token,
 		}
 		// Avoid storing a password-verification oracle in SQLite.
 		if p[3] == "login" {
@@ -309,28 +359,51 @@ func (s *server) nasRequest(w response, r *http.Request, p []string, key string)
 		// Session receipts are valid only for this process and device revision.
 		changed := s.memoLocked(w, r, key+"\x00"+s.Instance+d.ID+d.Rev, raw, func() (any, []store.Change, error) {
 			var body any
+			extra := []store.Change{}
 			switch p[3] {
 			case "probe":
 				body = m.Probe(ctx, svc)
 			case "login":
-				body, err = m.Login(ctx, svc, login)
+				var auth nas.Auth
+				auth, err = m.Login(ctx, svc, login)
+				body = auth
+				if err == nil && auth.State == "authenticated" {
+					if req.Remember {
+						if ch, ok := s.sealNasCreds(svc, login); ok {
+							extra = append(extra, ch)
+						}
+					} else {
+						extra = append(extra, s.deleteNasCreds(svc.ID))
+					}
+				}
 			case "logout":
 				err = m.Logout(ctx, svc)
 				body = map[string]bool{"ok": true}
+				if err == nil {
+					extra = append(extra, s.deleteNasCreds(svc.ID))
+				}
 			}
 			if err != nil {
 				_ = s.Store.Batch(ctx, audit(w.id, "nas."+p[3], "failed"))
 				return nil, nil, err
 			}
-			return body, []store.Change{audit(w.id, "nas."+p[3], "ok")}, nil
+			extra = append(extra, audit(w.id, "nas."+p[3], "ok"))
+			return body, extra, nil
 		}, 200)
 		if changed {
-			_ = s.Bus.Publish("nas.route.changed", w.id, m.Route(svc))
+			route := m.Route(svc)
+			if saved, user := s.savedNasInfo(ctx, svc); saved {
+				route.HasSavedCreds = true
+				if route.Username == "" {
+					route.Username = user
+				}
+			}
+			_ = s.Bus.Publish("nas.route.changed", w.id, route)
 			s.work.engine.Wake()
 		}
 		return
 	}
-	a, err := m.Use(svc)
+	a, err := s.useNas(ctx, svc)
 	if err != nil {
 		workError(w, err)
 		return

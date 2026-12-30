@@ -139,8 +139,24 @@ func (x cinemaRun) rename(plan c.Plan) (err error) {
 	}
 	return nil
 }
-func (x cinemaRun) artwork(v c.Record, f store.File, kind string) ([]byte, error) {
-	if kind == "poster" {
+func (x cinemaRun) probeMeta(f store.File) media.Metadata {
+	var meta media.Metadata
+	key := f.ID + ":" + f.Rev
+	if x.s.Store.Load(x.ctx, "probe", key, &meta) == nil && (meta.Duration > 0 || meta.Width > 0) {
+		return meta
+	}
+	if !tools.Has("ffprobe") {
+		return meta
+	}
+	if probed, _, err := media.Process(x.ctx, x.env.Clients[f.Site], x.env.Temp, f, media.Request{Action: "probe", File: f.ID}); err == nil {
+		_ = x.s.Store.Batch(x.ctx, store.Change{Bucket: "probe", ID: key, Value: probed})
+		return probed
+	}
+	return meta
+}
+
+func (x cinemaRun) artwork(v c.Record, f store.File, kind string, meta media.Metadata) ([]byte, error) {
+	if kind == "poster" && x.l.Kind != "personal" {
 		var b []byte
 		var err error
 		if v.Poster != nil {
@@ -169,13 +185,21 @@ func (x cinemaRun) artwork(v c.Record, f store.File, kind string) ([]byte, error
 	if kind == "poster" {
 		edge = 1080
 	}
-	_, b, e := media.Process(x.ctx, x.env.Clients[f.Site], x.env.Temp, f, media.Request{Action: "frame", File: f.ID, Edge: edge})
+	// Match Glass personal.mjs: extract at 12% duration (clamped to <=30s) with fallback to 0ms.
+	var atMs int64
+	if meta.Duration > 2000 {
+		atMs = int64(float64(meta.Duration) * 0.12)
+		if atMs > 30000 {
+			atMs = 30000
+		}
+	}
+	_, b, e := media.Process(x.ctx, x.env.Clients[f.Site], x.env.Temp, f, media.Request{Action: "frame", File: f.ID, Edge: edge, At: atMs})
+	if e != nil && atMs > 0 {
+		_, b, e = media.Process(x.ctx, x.env.Clients[f.Site], x.env.Temp, f, media.Request{Action: "frame", File: f.ID, Edge: edge, At: 0})
+	}
 	return b, e
 }
 func (x cinemaRun) write(videos []store.File, req c.Writeback) error {
-	if x.l.Kind == "personal" {
-		return os.ErrPermission
-	}
 	ctx := x.ctx
 	s := x.s
 	site := x.l.Root.Site
@@ -198,6 +222,7 @@ func (x cinemaRun) write(videos []store.File, req c.Writeback) error {
 		}
 		dir := path.Dir(f.Path)
 		changed := false
+		meta := x.probeMeta(f)
 		for _, kind := range req.Kinds {
 			suffix := map[string]string{"nfo": ".nfo", "poster": "-poster.jpg", "thumb": "-thumb.jpg"}[kind]
 			if suffix == "" {
@@ -215,12 +240,62 @@ func (x cinemaRun) write(videos []store.File, req c.Writeback) error {
 					result.Outcome = "skipped"
 					return nil
 				}
+				peers, e := client.List(ctx, dir, true)
+				if e != nil {
+					return e
+				}
+				present := false
+				sameStemVideos := 0
+				targetStem := strings.ToLower(c.Stem(f.Name))
+				for _, file := range peers {
+					if file.Name == f.Name {
+						present = true
+					}
+					if !file.Directory && strings.EqualFold(c.Stem(file.Name), targetStem) {
+						switch strings.ToLower(path.Ext(file.Name)) {
+						case ".mp4", ".mkv", ".mov", ".m4v", ".avi", ".webm", ".ts", ".m2ts", ".flv", ".wmv", ".mpg", ".mpeg":
+							sameStemVideos++
+						}
+					}
+					if strings.EqualFold(file.Name, path.Base(dst)) && (!req.Overwrite || file.Directory || file.Name != path.Base(dst)) {
+						result.Outcome = "skipped"
+						return nil
+					}
+				}
+				if !present {
+					return stalePlan
+				}
+				if sameStemVideos > 1 {
+					result.Outcome = "skipped"
+					result.Problem = &jobs.Problem{Code: "ambiguous_stem", Message: "同目录存在同名不同格式视频，已跳过写回以避免旁车冲突"}
+					return nil
+				}
 				var b []byte
-				var e error
 				if kind == "nfo" {
-					b, e = v.Encode(f.ID)
+					if x.l.Kind == "personal" {
+						info := c.PersonalInfo{
+							RecordedAt: meta.Taken,
+							DurationMs: meta.Duration,
+							Width:      meta.Width,
+							Height:     meta.Height,
+						}
+						if info.RecordedAt == "" && f.Modified != nil {
+							info.RecordedAt = *f.Modified
+						}
+						for _, tr := range meta.Tracks {
+							if tr.Kind == "video" && info.VideoCodec == "" {
+								info.VideoCodec = tr.Codec
+							}
+							if tr.Kind == "audio" && info.AudioCodec == "" {
+								info.AudioCodec = tr.Codec
+							}
+						}
+						b, e = v.EncodePersonal(info)
+					} else {
+						b, e = v.Encode(f.ID)
+					}
 				} else {
-					b, e = x.artwork(v, f, kind)
+					b, e = x.artwork(v, f, kind, meta)
 				}
 				if e != nil {
 					return e
@@ -234,23 +309,6 @@ func (x cinemaRun) write(videos []store.File, req c.Writeback) error {
 				}
 				var record c.Record
 				if e = s.Store.Load(ctx, titles(current), v.ID, &record); e != nil || record.Rev != v.Rev {
-					return stalePlan
-				}
-				peers, e := client.List(ctx, dir, true)
-				if e != nil {
-					return e
-				}
-				present := false
-				for _, file := range peers {
-					if file.Name == f.Name {
-						present = true
-					}
-					if strings.EqualFold(file.Name, path.Base(dst)) && (!req.Overwrite || file.Directory || file.Name != path.Base(dst)) {
-						result.Outcome = "skipped"
-						return nil
-					}
-				}
-				if !present {
 					return stalePlan
 				}
 				return client.Put(ctx, dst, bytes.NewReader(b), int64(len(b)))
