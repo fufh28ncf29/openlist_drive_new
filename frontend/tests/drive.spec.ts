@@ -423,6 +423,26 @@ test("system health, resource CAS, logs, sites and audit", async ({
   }
 });
 
+test("folder downloads and local art work without a movie probe", async ({ page: p }) => {
+  const folder = entry(p, "旅行影像");
+  await folder.click({ button: "right" });
+  const queued = p.waitForResponse(r => r.url().endsWith("/folder-downloads") && r.status() === 202);
+  await button(p, "下载文件夹").click();
+  await queued;
+  const probes: string[] = [];
+  p.on("request", r => {
+    if (r.url().includes("/tools/media") || r.url().includes("/thumbnail?")) probes.push(r.url());
+  });
+  await folder.click();
+  await expect(entry(p, "沿途.webm").locator(".with-poster img")).toBeVisible();
+  await expect(entry(p, "沿途.nfo")).toHaveCount(0);
+  await expect(entry(p, "沿途-poster.jpg")).toHaveCount(0);
+  expect(probes).toEqual([]);
+  await p.locator('button.plain').filter({ hasText: "名称" }).first().click();
+  await button(p, "显示 NFO 和海报文件").click();
+  await expect(entry(p, "沿途.nfo")).toBeVisible();
+});
+
 test("seek, resume after reopen, and stream an optional compatibility copy", async ({
   page: p,
 }) => {
@@ -1181,25 +1201,4 @@ test("direct WebDAV login and browsing do not require OpenList management", asyn
     dav.closeAllConnections();
     dav.close();
   }
-});
-
-
-test("folder downloads and local art work without a movie probe", async ({ page: p }) => {
-  const folder = entry(p, "旅行影像");
-  await folder.click({ button: "right" });
-  const queued = p.waitForResponse(r => r.url().endsWith("/folder-downloads") && r.status() === 202);
-  await button(p, "下载文件夹").click();
-  await queued;
-  const probes: string[] = [];
-  p.on("request", r => {
-    if (r.url().includes("/tools/media") || r.url().includes("/thumbnail?")) probes.push(r.url());
-  });
-  await folder.click();
-  await expect(entry(p, "沿途.webm").locator(".with-poster img")).toBeVisible();
-  await expect(entry(p, "沿途.nfo")).toHaveCount(0);
-  await expect(entry(p, "沿途-poster.jpg")).toHaveCount(0);
-  expect(probes).toEqual([]);
-  await p.locator('button.plain').filter({ hasText: "名称" }).first().click();
-  await button(p, "显示 NFO 和海报文件").click();
-  await expect(entry(p, "沿途.nfo")).toBeVisible();
 });
