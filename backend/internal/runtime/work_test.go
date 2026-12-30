@@ -258,3 +258,26 @@ func TestWork(t *testing.T) {
 	mustRead(t, f.local, "test.txt", "abcdef")
 	f.call("POST", "/transfers", strings.Replace(download, "test.txt", "../escape", 1), 422, nil)
 }
+
+func TestDownloadFolder(t *testing.T) {
+	remote := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(remote, "旅行", "片段", "空"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, remote, "旅行/片段/a.mp4", "video")
+	mustWrite(t, remote, "旅行/片段/a.nfo", "metadata")
+	f := fixtureAt(t, remote)
+	var page struct{ Items []store.File }
+	f.call("GET", "/files?siteId="+f.site+"&path=/", "", 200, &page)
+	if len(page.Items) != 1 {
+		t.Fatal(page)
+	}
+	dir := page.Items[0]
+	j := f.run("/folder-downloads", fmt.Sprintf(`{"fileId":%q,"rev":%q}`, dir.ID, dir.Rev))
+	base := filepath.Join(f.home, "OpenList", "Files", "下载", filepath.Base(j.Folder), "片段")
+	mustRead(t, base, "a.mp4", "video")
+	mustRead(t, base, "a.nfo", "metadata")
+	if st, err := os.Stat(filepath.Join(base, "空")); err != nil || !st.IsDir() {
+		t.Fatal("missing empty folder", err)
+	}
+}

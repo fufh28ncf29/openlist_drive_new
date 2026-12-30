@@ -4,6 +4,15 @@
 
 **已完成专项架构审计（[PR #6](https://github.com/fufh28ncf29/openlist_drive_new/pull/6)）、P0-R1 / P0-R2 底层重构与 iOS LiveContainer 深度优化（[PR #7](https://github.com/fufh28ncf29/openlist_drive_new/pull/7)）、成熟组件吸纳 Wave 1（[PR #8](https://github.com/fufh28ncf29/openlist_drive_new/pull/8)）与 Wave 2（[PR #9](https://github.com/fufh28ncf29/openlist_drive_new/pull/9)），并已发布同源四端实机测试版 [v0.3.0-device.10](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.10)（`f01c472`）。** 四端物理真机、真实云盘账号授权与生产群晖/远端站点仍待实机验收。
 
+## [PR #10](https://github.com/fufh28ncf29/openlist_drive_new/pull/10) · 四中心、文件管理与播放
+
+基于 Antigravity 的 `370370b` 继续。保留 Wave 1、Wave 2 和完整内核。四端共用前端及业务接口。
+
+- 文件页对照 Glass `5c914e6` 的 `MediaSidecarMatcher.swift` 行为，在 Go 目录查询分页前匹配 NFO、显式 poster、带 NFO 的同名图片、cover 与 thumb。单视频目录支持通用海报。仅参考配对规则，未复制 Swift 代码或引入二进制。预览读取海报，不触发视频抽帧。排序菜单可显示配套文件，原始文件始终可下载。
+- 文件夹菜单加入递归下载，桌面保存至 `~/Downloads/OpenList Drive`，移动端保存至 `/本机文件/下载`。每次新下载生成独立子目录。进度及保存位置见传输任务，取消保留已完成文件。移动端需保留内置本机存储映射。
+- 资料库表单在提交扫描任务后释放。相册、影院、音乐和阅读独立执行，同类扫描仍按顺序。播放预览保留原有进度和解码路径，倍速为单行选择器，移动端保留 44 像素触控区。桌面、移动端和页面图标统一来自 `frontend/logo.svg`。
+- 回归覆盖 `TestCentersDoNotWaitForEachOther`、`TestGroupingAcrossPagesKeepsRawFiles`、`TestDownloadFolder` 与 `frontend/tests/drive.spec.ts`。本地完成 TypeScript 语法、Python 语法、SVG 与 Tauri JSON 解析。[Go 单元、竞态、入口验证](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52789804921)、[媒体工具集成](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52786379145)、[四端原生工程](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52787901372) 均通过。[浏览器回归](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52794081593) 通过真实 OpenList 3 项与模拟站点 29 项，含 390 像素宽播放器、下载入队、无视频抽帧的配套海报与原始文件开关。验证按各工作流触发提交记录，实机项目见[回归清单](docs/ROADMAP.md)。回退可关闭配套文件合并，或撤销 PR。无数据库迁移。
+
 ## 各阶段实现和待验项
 
 | 编号 | 可以核对的行为 | 下一项验收 |

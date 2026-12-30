@@ -18,6 +18,7 @@ import {
   CloudUpload,
   Share2,
   FolderPlus,
+  FolderDown,
   Check,
   Star,
   FolderOpen,
@@ -128,6 +129,7 @@ function IndexedBrowser({
     plain = !search && !starred;
   const [sort, setSort] = usePreference<Sort>("drive.sort", "name"),
     [asc, direction] = usePreference("drive.asc", true);
+  const [groupMedia, groupArt] = usePreference("drive.groupMedia", true);
   const [preferred, resize] = usePreference<number | null>("drive.size", null),
     [grid, setGrid] = usePreference("drive.grid", true);
   const [ids, select] = useState<string[]>([]),
@@ -153,6 +155,7 @@ function IndexedBrowser({
     search,
     sort,
     asc,
+    groupMedia,
   ];
   const query = useInfiniteQuery({
     queryKey,
@@ -170,6 +173,7 @@ function IndexedBrowser({
                 sort,
                 order: asc ? "asc" : "desc",
                 foldersFirst: "true",
+                groupMedia: String(groupMedia),
               }),
         signal,
       );
@@ -790,6 +794,17 @@ function IndexedBrowser({
           >
             切换为{asc ? "降序" : "升序"}
           </Action>
+          {plain && (
+            <Action
+              icon={groupMedia ? List : Check}
+              onClick={() => {
+                groupArt(!groupMedia);
+                close();
+              }}
+            >
+              {groupMedia ? "显示 NFO 和海报文件" : "合并 NFO 和海报文件"}
+            </Action>
+          )}
           {grid && <label className="zoom-control">缩略图大小{zoom}</label>}
         </Menu>
       )}
@@ -831,7 +846,21 @@ function IndexedBrowser({
               >
                 {first.favorite ? "取消收藏" : "添加收藏"}
               </Action>
-              {first.kind !== "folder" && (
+              {first.kind === "folder" ? (
+                <Action
+                  icon={FolderDown}
+                  onClick={() =>
+                    run(async () => {
+                      const job = await write<Job>("/folder-downloads", {
+                        fileId: first.id, rev: first.rev,
+                      });
+                      notify("已加入下载任务 · " + (job.folder ?? first.name));
+                    }, "")
+                  }
+                >
+                  下载文件夹
+                </Action>
+              ) : (
                 <Action
                   icon={Download}
                   onClick={() =>

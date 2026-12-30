@@ -51,15 +51,28 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: Browser flows against official OpenList host and isolated media fixtures
+      - name: Install media dependencies for browser checks
+        timeout-minutes: 6
         working-directory: frontend
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends ffmpeg
+          if ! command -v ffmpeg || ! command -v ffprobe; then
+            sudo apt-get -o Acquire::Retries=2 update -qq
+            sudo apt-get -o Acquire::Retries=2 install -y --no-install-recommends ffmpeg
+          fi
+          {
+            echo "CHROMIUM_PATH=$(command -v google-chrome)"
+            echo "DRIVE_FFMPEG=$(command -v ffmpeg)"
+            echo "DRIVE_FFPROBE=$(command -v ffprobe)"
+            echo "DRIVE_OPENLIST=$RUNNER_TEMP/openlist"
+          } >> "$GITHUB_ENV"
+      - name: Install frontend and typecheck
+        working-directory: frontend
+        run: |
           npm ci
           npm run typecheck
-          export CHROMIUM_PATH="$(command -v google-chrome)"
-          export DRIVE_FFMPEG="$(command -v ffmpeg)" DRIVE_FFPROBE="$(command -v ffprobe)"
-          export DRIVE_OPENLIST="$RUNNER_TEMP/openlist"
-          DRIVE_REAL_HOST=1 DRIVE_SIDECAR="$RUNNER_TEMP/drive-sidecar" npm test
-          npm test
+      - name: Browser flows against official OpenList host
+        working-directory: frontend
+        run: DRIVE_REAL_HOST=1 DRIVE_SIDECAR="$RUNNER_TEMP/drive-sidecar" npm test
+      - name: Browser flows against isolated media fixtures
+        working-directory: frontend
+        run: npm test

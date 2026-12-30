@@ -126,7 +126,7 @@ func workMethods(p string) string {
 	switch p {
 	case "/v1/jobs":
 		return "GET"
-	case "/v1/uploads", "/v1/index/scans", "/v1/files/operations", "/v1/directories", "/v1/transfers":
+	case "/v1/uploads", "/v1/folder-downloads", "/v1/index/scans", "/v1/files/operations", "/v1/directories", "/v1/transfers":
 		return "POST"
 	}
 	if len(parts) < 2 || parts[1] == "" {

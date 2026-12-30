@@ -378,6 +378,7 @@ const kinds: Record<string, string> = {
   "download.submit": "离线下载",
   "download.action": "下载控制",
   "nas.container": "容器操作",
+  "folder.download": "下载文件夹",
   "files.rename": "重命名",
   "files.move": "移动文件",
   "files.copy": "复制文件",
@@ -443,6 +444,7 @@ export function Tasks({ notify }: { notify: (s: string) => void }) {
               <div className="flex-1">
                 <strong>{kinds[j.kind] ?? j.kind}</strong>
                 <small>{date(j.createdAt)}</small>
+                {j.folder && <small className="break-all select-text">{j.folder}</small>}
                 {j.state === "running" && (
                   <progress
                     max={Number(j.progress.total) || 1}

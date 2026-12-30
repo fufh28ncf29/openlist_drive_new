@@ -233,6 +233,7 @@ for (const [title, path] of [
       await expect(p.locator(".collection.photos button")).toHaveCount(1);
     }
     if (title === "视界影院") {
+      await expect(first.locator("img")).toBeVisible();
       await button(p, "命名与刮削").click();
       await button(p, "按已保存策略预览本目录").click();
       await expect(button(p, "返回策略")).toBeVisible();
@@ -422,18 +423,43 @@ test("system health, resource CAS, logs, sites and audit", async ({
   }
 });
 
+test("folder downloads and local art work without a movie probe", async ({ page: p }) => {
+  const folder = entry(p, "旅行影像");
+  await folder.click({ button: "right" });
+  const queued = p.waitForResponse(r => r.url().endsWith("/folder-downloads") && r.status() === 202);
+  await button(p, "下载文件夹").click();
+  await queued;
+  const probes: string[] = [];
+  p.on("request", r => {
+    if (r.url().includes("/tools/media") || r.url().includes("/thumbnail?")) probes.push(r.url());
+  });
+  await folder.click();
+  await expect(entry(p, "沿途.webm").locator(".with-poster img")).toBeVisible();
+  await expect(entry(p, "沿途.nfo")).toHaveCount(0);
+  await expect(entry(p, "沿途-poster.jpg")).toHaveCount(0);
+  expect(probes).toEqual([]);
+  await p.locator('button.plain').filter({ hasText: "名称" }).first().click();
+  await button(p, "显示 NFO 和海报文件").click();
+  await expect(entry(p, "沿途.nfo")).toBeVisible();
+});
+
 test("seek, resume after reopen, and stream an optional compatibility copy", async ({
   page: p,
 }) => {
   await p.setViewportSize({ width: 390, height: 844 });
   await entry(p, "旅行影像").click();
   const movie = entry(p, "沿途.webm");
+  await expect(movie.locator(".with-poster img")).toBeVisible();
   await movie.click();
   const video = p.locator("video");
   await expect
     .poll(() => video.evaluate((v) => (v as HTMLVideoElement).readyState))
     .toBeGreaterThan(1);
-  await p.getByLabel("播放速度").selectOption("1.5");
+  const bar = p.getByRole("group", { name: "播放控制" });
+  const rate = p.getByLabel("播放速度");
+  expect((await rate.boundingBox())!.width).toBeLessThan(100);
+  expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBeTruthy();
+  await rate.selectOption("1.5");
   await expect(video).toHaveJSProperty("playbackRate", 1.5);
   const saved = p.waitForResponse(
     (r) =>
@@ -1176,4 +1202,3 @@ test("direct WebDAV login and browsing do not require OpenList management", asyn
     dav.close();
   }
 });
-

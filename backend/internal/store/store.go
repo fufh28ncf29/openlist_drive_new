@@ -31,6 +31,7 @@ type Settings struct {
 
 // Pin one connection so foreign_keys and busy_timeout cannot drift across a pool.
 type Store struct {
+	art  *mediaPage
 	db   *sql.DB
 	conn *sql.Conn
 	gate chan struct{}

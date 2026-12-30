@@ -57,6 +57,32 @@ func (s *server) prepare(ctx context.Context, parts []string, raw []byte) (jobs.
 	var ids []string
 	var input any
 	switch parts[0] {
+	case "folder-downloads":
+		var v folderRequest
+		if wire.Object(raw, &v) != nil || v.ID == "" || v.Rev == "" {
+			return bad(os.ErrInvalid)
+		}
+		f, err := s.Store.File(ctx, v.ID)
+		if err != nil {
+			return bad(err)
+		}
+		if f.Rev != v.Rev {
+			return bad(store.ErrRevision)
+		}
+		if f.Kind != "folder" || !downloadName(f.Name) || f.Site == "local" && (f.Path == "/本机文件" || f.Path == "/本机文件/下载") {
+			return bad(os.ErrInvalid)
+		}
+		owners, err := s.owners(ctx, []string{f.Site})
+		if err != nil {
+			return bad(err)
+		}
+		in, err := s.folderTarget(f)
+		if err != nil {
+			return bad(err)
+		}
+		task, state, err := jobs.Create("folder.download", f.Site, in, owners)
+		task.Job.Folder = in.Label
+		return task, state, err
 	case "index":
 		var v scan
 		if wire.Object(raw, &v) != nil || v.Site == "" || !files.Path(v.Path) || !allowed("full, incremental", v.Mode) {
@@ -206,6 +232,8 @@ func (s *server) dispatch(parent context.Context, t jobs.Task, report jobs.Repor
 		_ = s.Bus.Publish("files.changed", t.Job.ID, map[string]string{"siteId": p.Site})
 	}
 	switch t.Job.Kind {
+	case "folder.download":
+		return s.downloadFolder(ctx, env, t, report)
 	case "nas.container":
 		return s.runContainer(ctx, t)
 	case "download.add", "download.action":

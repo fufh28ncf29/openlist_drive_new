@@ -60,3 +60,40 @@ func TestUpgradeAndPublish(t *testing.T) {
 		t.Fatal("orphan file", err)
 	}
 }
+
+func TestGroupingAcrossPagesKeepsRawFiles(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "drive.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	site, err := db.SaveSite(ctx, Site{ID: "s", Name: "demo", Base: "https://example.invalid"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files []File
+	for name, kind := range map[string]string{
+		"A.MP4": "video", "a.NFO": "other", "a-poster.jpg": "photo",
+		"a.png": "photo", "B.mp4": "video", "B.jpg": "photo", "notes.nfo": "other", "poster.jpg": "photo",
+	} {
+		files = append(files, File{ID: name, Name: name, Path: "/" + name, Kind: kind})
+	}
+	if err = db.Publish(ctx, site, "/", "", "v1", files); err != nil {
+		t.Fatal(err)
+	}
+	q := Query{Site: site.ID, Dir: "/", GroupMedia: true, Limit: 1}
+	for i, name := range []string{"A.MP4", "B.jpg", "B.mp4", "notes.nfo", "poster.jpg"} {
+		q.Offset = i
+		rows, _, err := db.Query(ctx, q)
+		if err != nil || len(rows) == 0 || rows[0].Name != name || (i == 4 && len(rows) != 1) {
+			t.Fatal(i, rows, err)
+		}
+		if i == 0 && (rows[0].Poster == nil || rows[0].Poster.Name != "a-poster.jpg") || i > 0 && rows[0].Poster != nil {
+			t.Fatal(rows[0])
+		}
+	}
+	if rows, _, err := db.Query(ctx, Query{Site: site.ID, Dir: "/", Limit: 10}); err != nil || len(rows) != len(files) {
+		t.Fatal("grouping changed the raw index", len(rows), err)
+	}
+}

@@ -10,6 +10,7 @@ import (
 )
 
 type File struct {
+	Poster   *Poster  `json:"poster,omitempty"`
 	ID       string   `json:"id"`
 	Rev      string   `json:"rev"`
 	Site     string   `json:"siteId"`
@@ -108,7 +109,7 @@ func (s *Store) File(ctx context.Context, id string) (File, error) {
 
 type Query struct {
 	Site, Dir, Text, Kind, Sort, Order string
-	FoldersFirst, Search               bool
+	FoldersFirst, Search, GroupMedia   bool
 	Offset, Limit                      int
 }
 
@@ -148,6 +149,24 @@ func (s *Store) Query(ctx context.Context, q Query) ([]File, string, error) {
 	if q.Order == "desc" {
 		order += " DESC"
 	}
+	if q.GroupMedia && !q.Search {
+		// Cache only the ordered IDs and poster references. Favorites and
+		// other volatile properties still come from the live SELECT.
+		if err := s.groupMedia(q, snapshot, where+order+",path ASC", args); err != nil {
+			return nil, "", err
+		}
+		if s.art.ids != nil {
+			if q.Offset >= len(s.art.ids) {
+				return []File{}, snapshot, nil
+			}
+			window := s.art.ids[q.Offset:min(len(s.art.ids), q.Offset+q.Limit+1)]
+			where += " AND id IN (?" + strings.Repeat(",?", len(window)-1) + ")"
+			for _, id := range window {
+				args = append(args, id)
+			}
+			q.Offset = 0
+		}
+	}
 	rows, err := s.query(columns+where+order+",path ASC LIMIT ? OFFSET ?", append(args, q.Limit+1, q.Offset)...)
 	if err != nil {
 		return nil, "", err
@@ -158,6 +177,9 @@ func (s *Store) Query(ctx context.Context, q Query) ([]File, string, error) {
 		f, err := readFile(rows)
 		if err != nil {
 			return nil, "", err
+		}
+		if q.GroupMedia && !q.Search {
+			f.Poster = s.art.posters[f.ID]
 		}
 		out = append(out, f)
 	}
@@ -176,6 +198,7 @@ func (s *Store) ByPath(ctx context.Context, site, p string) (File, error) {
 // in the same transaction. Directory enumeration reconciles the next snapshot.
 func (s *Store) Renamed(ctx context.Context, f File, dst string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
+		s.art = nil
 		result, err := tx.Exec("UPDATE files SET path=?,name=?,rev=rev+1 WHERE id=? AND rev=? AND path=?", dst, path.Base(dst), f.ID, f.Rev, f.Path)
 		if err != nil {
 			return err
@@ -205,6 +228,7 @@ func (s *Store) Renamed(ctx context.Context, f File, dst string) error {
 // wildcard characters are ordinary paths. Leave other file IDs untouched.
 func (s *Store) ForgetMount(ctx context.Context, site, mount string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
+		s.art = nil
 		if _, err := tx.Exec("DELETE FROM directories WHERE site=? AND (path=? OR instr(path,?||'/')=1)", site, mount, mount); err != nil {
 			return err
 		}

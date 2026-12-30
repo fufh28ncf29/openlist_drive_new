@@ -4,6 +4,13 @@
 
 已完成全项目底层架构与开源组件复用专项审计（[PR #6](https://github.com/fufh28ncf29/openlist_drive_new/pull/6)）、**P0-R1 / P0-R2 底层重构与 iOS LiveContainer 深度优化**（[PR #7](https://github.com/fufh28ncf29/openlist_drive_new/pull/7)），并先后完成**成熟组件吸纳 Wave 1**（[PR #8](https://github.com/fufh28ncf29/openlist_drive_new/pull/8)：Android Jellyfin FFmpeg 16 KB 软解、`foliate-js` 阅读器、TMDB v3/Bangumi 刮削与网易云/QQ/LRCLIB 双语歌词、OpenList Bleve 索引与压缩包后缀）与 **Wave 2**（[PR #9](https://github.com/fufh28ncf29/openlist_drive_new/pull/9)：桌面 `rclone`/macOS Finder 挂载与 `RcloneAutoTuner`、群晖 QuickConnect/DSM 7/容器日志/镜像网络项目/File Station/Synology Photos 双空间集成、Windows FFmpeg 8.1.4 GPL 动态库+硬编探测、`mpv` `uosc`+`thumbfast`、`imagemeta` EXIF、`fsnotify` 实时目录监听与 PDF 目录/文本层/缩放，详见 [成熟项目吸纳清单](MATURE_COMPONENTS_SCAN.md)），并已同源打包发布四端实机测试版 [v0.3.0-device.10](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.10)（`f01c472`）。下方勾选仅表示共享代码与自动化验证，四端真机、真实授权或真实旧库/生产站点验收均保持待实机状态。长期签名继续暂缓。
 
+### PR #10 回归清单
+
+- [ ] 启动慢速相册扫描后，分别添加视频、音乐和图书目录并打开内容。单独暂停相册，确认其他任务继续。覆盖同站点相同目录与跨站点场景。
+- [ ] 检查多页目录的 `旅行.mp4`、`旅行.nfo`、`旅行-poster.jpg`。视频应只请求海报，独立照片继续可见。打开排序菜单显示全部配套文件。关闭网络仍可读取本机海报。
+- [ ] 右键或长按文件夹，下载含空子目录、视频与配套文件的目录。在任务中心核对保存位置与数量。验证断网重试、空间不足、同名和只读路径。
+- [ ] 四端确认启动器和任务栏图标，窄屏单行切速、快进快退、兼容播放、原生切换和全屏。iOS 复核 LiveContainer，Android 复核桌面自适应图标。
+
 | 阶段 | 交付目标 | 完成判据 |
 | --- | --- | --- |
 | P0　可靠性与数据安全 | 手机独立启动、完整官方 94 驱动、配置可恢复、原生播放可续播、同步不误删、相册不截断 | 分项通过五级验收（源码/单测/真实内核 94 驱动/真实业务/四端真机）。设备缺席的项目保持“待实机” |
@@ -76,8 +83,8 @@
 | <a name="p1-02"></a>[ ] P1-02 代码与自动化已完成，待实机 | 独立 WebDAV、站点搜索、容量、站点及路径只读、限时分享与撤销、PDF 分段预览（Wave 2 已补齐 PDF 目录抽屉、可选中 `TextLayer` 与 50%–250% 缩放） | `Discovery.tsx`、`PDF.tsx`、`Shares.tsx`、`internal/openlist/webdav.go`、`httpapi/shares.go` | 真机核对 DAV 兼容性、跨挂载复制、只读目录上传及断线任务、普通账号权限与外部收件人撤销后访问。验证大 PDF 峰值内存和退出回收。无回收站时不承诺恢复 |
 | <a name="p1-03"></a>[ ] P1-03 待开发 | Windows CFAPI。依赖 P0-05。优先复现旧版下载后释放空间不同步（注：Wave 2 已先通过 `rclone mount` + WinFsp 提供 Windows 系统盘符挂载） | `frontend/src-tauri/src/` 增加 Windows 适配，Go 管理任务和状态；参考 Glass `OpenListDrive.CloudFiles` | 注册根、多挂载、占位、按需读取、固定离线、释放和外部编辑回传。释放后核对磁盘占用、系统状态与应用状态，脏文件拒绝释放，重启后仍一致 |
 | <a name="p1-04"></a>[ ] P1-04 代码与自动化已完成，待实机 | macOS Finder 与桌面虚拟盘挂载（Wave 2 已落地）。移植 Glass `RcloneAutoTuner` 与 `WebDAVMountManager`，支持 macOS 免证书 Finder WebDAV、`rclone nfsmount`/FUSE-T、Windows WinFsp `rclone mount` 与 Linux FUSE，进程内 AES 混淆密码、仅监听回环 RC | `System.tsx`、`internal/tools/rclone_mount.go`、`internal/tools/hw_*.go`、`httpapi/desktop_mounts.go` | 实机核对 macOS 多卷挂载/卸载、Finder 拖入与外部编辑、Windows WinFsp 盘符挂载及缺驱动回退提示 |
-| <a name="p1-05"></a>[ ] P1-05 部分（Wave 2 已接入 `fsnotify` 实时监听） | 任意授权目录、已接入 `fsnotify v1.10.1` 递归防抖目录监听（自动跳过 `.drive-trash` / `.drive-*.part`）；仍待补齐递归传输队列限速与 ETA | `Sync.tsx`、`Panels.tsx`、`internal/sync/watcher.go`、`internal/jobs`、`internal/transfer`、宿主目录授权 | 嵌套目录实时触发与暂停续传、断电重试、重名和磁盘不足不丢原件。验证 Windows 大小写冲突、macOS 权限撤销及移动端挂起 |
-| <a name="p1-06"></a>[ ] P1-06 部分（Wave 1 已补齐 TMDB v3 + Bangumi） | 自摄缺项补齐优先；影视库已移植 Glass TMDB v3（支持脱敏 API Key）+ Bangumi 官方 API 候选与详情（与豆瓣/IMDb 并列），仍待补齐个人库缺项写回 | `Cinema.tsx`、`internal/media/cinema`、`httpapi/cinema_*.go` | 分别测试 NFO 和海报齐全、各缺一个、全缺四种情况。已有文件不覆盖，自摄零外查，显式授权才补写。影视纠错只改目标影片，冲突可回退 |
+| <a name="p1-05"></a>[ ] P1-05 部分（Wave 2 已接入 `fsnotify` 实时监听） | 任意授权目录、已接入 `fsnotify v1.10.1` 递归防抖目录监听（自动跳过 `.drive-trash` / `.drive-*.part`）；已接入文件管理器的文件夹递归下载；仍待补齐批量控制、限速与 ETA | `Sync.tsx`、`Panels.tsx`、`internal/sync/watcher.go`、`internal/jobs`、`internal/transfer`、宿主目录授权 | 嵌套目录实时触发与暂停续传、断电重试、重名和磁盘不足不丢原件。验证 Windows 大小写冲突、macOS 权限撤销及移动端挂起 |
+| <a name="p1-06"></a>[ ] P1-06 部分（Wave 1 已补齐 TMDB v3 + Bangumi） | 已恢复文件页同名 NFO 隐藏、海报优先与原始文件开关。自摄缺项补齐优先；影视库已移植 Glass TMDB v3（支持脱敏 API Key）+ Bangumi 官方 API 候选与详情（与豆瓣/IMDb 并列），仍待补齐个人库缺项写回 | `Cinema.tsx`、`internal/media/cinema`、`httpapi/cinema_*.go` | 分别测试 NFO 和海报齐全、各缺一个、全缺四种情况。已有文件不覆盖，自摄零外查，显式授权才补写。影视纠错只改目标影片，冲突可回退 |
 | <a name="p1-07"></a>[ ] P1-07 部分（Wave 1 已补齐网易云/QQ/LRCLIB 双语歌词） | 已移植 Glass 多源同步双语歌词（本地优先 `auto` + 按需 `online`/`lrclib`/`netease`/`qq` 与译文对齐）；仍待补齐跨页连续播放、后台音频会话与锁屏/耳机控制 | `Center.tsx`、`Music.tsx`、`internal/media/music`、平台媒体会话 | 从分页末曲播放能自动取下一页，切页面和锁屏不重播。来电暂停恢复、拔耳机、歌单重启可复测。无同意不联网查词，来源失败保留本地 LRC |
 | <a name="p1-08"></a>[ ] P1-08 部分（Wave 1 已吸纳 Glass `foliate-js` 阅读器） | 已直接吸纳 Glass `shared/book-reader`（`foliate-js` 16 模块）落地 `FoliateReader.tsx`，支持 EPUB/MOBI/AZW3/KF8/FB2/CBZ 原版排版、4 主题、单双栏/滚动、TOC、全文搜索与多色 CFI 批注书签（保留纯文本切换）；仍待扩展 Legado 规则与朗读/导出 | `FoliateReader.tsx`、`Books.tsx`、`frontend/public/book-reader/`、`internal/media/books`、`httpapi/sources.go` | 用固定合法测试源跑导入、搜索、书架、目录、正文和更新。逐类报告支持率与失败规则；不直接执行陌生脚本。重开保留进度、批注及导出结果 |
 | <a name="p1-09"></a>[ ] P1-09 代码与自动化已完成，待实机 | 群晖 DSM 完整生态（Wave 2 已落地）：QuickConnect 全球/中国控制服解析与 `pingpong.cgi` `ezid` 核验、DSM Auth v7 + `X-SYNO-TOKEN` + `SYNO.API.Info`、容器真实 `stdout`/`stderr` 日志、镜像、网络、Compose 项目、File Station、Tailscale 与下载双通道 | [NAS 约定](../backend/internal/nas/README.md)、`internal/nas/{quickconnect,dsm,dsm_extended}.go`、`Nas.tsx`、`httpapi/nas.go`、`httpapi/downloads.go` | 真实群晖 DSM 7 实测 QuickConnect 解析、OTP、容器日志/启停、镜像/网络/项目、File Station 与下载双通道不串任务 |

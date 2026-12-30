@@ -847,35 +847,85 @@ select {
 }
 .movie-tools {
   display: flex;
-  gap: clamp(2px, 1vw, 12px);
+  flex: none;
+  gap: clamp(2px, 1vw, 10px);
   align-items: center;
   justify-content: center;
-  flex-wrap: wrap;
-  padding: 6px 2px;
-  background: #10131b;
+  padding: 5px 4px calc(5px + env(safe-area-inset-bottom, 0px));
+  background: #0c0e13;
+  border-top: 1px solid #ffffff14;
+}
+.movie-skip {
+  display: flex;
+  border-radius: 22px;
+  background: #ffffff0d;
+}
+.movie-divider {
+  height: 19px;
+  width: 1px;
+  background: #ffffff30;
 }
 .movie-tools button,
-.movie-tools select,
+.movie-tools .movie-rate,
 .movie-hint button {
-  background: #272c38;
-  border-radius: 14px;
+  background: transparent;
+  border-radius: 22px;
   min-height: 44px;
-  padding: 0 10px;
+  min-width: 44px;
+  width: auto;
+  padding: 0 11px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  color: #fff;
+  gap: 6px;
+  color: #f5f7ff;
   font-size: 14px;
+  white-space: nowrap;
+  cursor: pointer;
 }
-.movie-tools select {
-  border: 0;
+.movie-tools .movie-rate {
+  position: relative;
+  width: 86px;
+  margin: 0;
+  color: #b6dbff;
+  font-variant-numeric: tabular-nums;
+  background: #20334b;
+}
+.movie-tools .movie-rate select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
   color-scheme: dark;
+}
+.movie-tools .movie-rate:focus-within,
+.movie-tools button:focus-visible {
+  outline: 2px solid #95caff;
+  outline-offset: 1px;
 }
 .movie-tools .icon {
   width: 44px;
   height: 44px;
 }
+.movie-tools button:active,
+.movie-tools .movie-rate:hover {
+  background: #31445b;
+}
+@media (max-width: 600px) {
+  .movie-tools button span,
+  .movie-tools .movie-divider { display: none; }
+  .movie-tools button { padding: 0 8px; }
+  .movie-tools .movie-rate { width: 76px; padding: 0 5px; }
+}
+@media (max-width: 339px) {
+  .movie-tools { gap: 1px; padding-inline: 0; }
+  .movie-tools .movie-rate { width: 53px; }
+  .movie-tools .movie-rate svg { display: none; }
+}
+.thumb.video.with-poster img { object-fit: contain; background: #10131b; }
 .movie-hint {
   position: relative;
   max-width: min(400px, calc(100% - 80px));
