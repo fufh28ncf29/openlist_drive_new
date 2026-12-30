@@ -1197,7 +1197,7 @@ test("folder downloads and local art work without a movie probe", async ({ page:
   await expect(entry(p, "沿途.nfo")).toHaveCount(0);
   await expect(entry(p, "沿途-poster.jpg")).toHaveCount(0);
   expect(probes).toEqual([]);
-  await p.getByRole("button", { name: /名称.*升序/ }).first().click();
+  await p.locator('button.plain').filter({ hasText: "名称" }).first().click();
   await button(p, "显示 NFO 和海报文件").click();
   await expect(entry(p, "沿途.nfo")).toBeVisible();
 });

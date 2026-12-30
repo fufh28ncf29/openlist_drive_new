@@ -48,7 +48,7 @@ var mediaTypes = map[string]string{
 
 func Describe(f *store.File) {
 	if f.Kind == "folder" {
-		f.Actions = []string{"list"}
+		f.Actions = []string{"list", "download"}
 		return
 	}
 	f.Actions = []string{"inline", "download"}

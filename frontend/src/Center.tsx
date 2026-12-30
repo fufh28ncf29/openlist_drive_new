@@ -123,9 +123,15 @@ export function Center({
     refetchInterval: (q) =>
       q.state.data?.items.some((j) => ["running", "queued"].includes(j.state)) ? 3000 : false,
   });
-  const active = scans.data?.items.find(
-    (j) => j.libraryId === id && ["running", "queued"].includes(j.state),
-  );
+  const recent = scans.data?.items.find((j) => j.libraryId === id);
+  const active = recent && ["running", "queued"].includes(recent.state) ? recent : undefined;
+  useEffect(() => {
+    // Recover even when the completion event raced the initial feed request
+    // or the view was suspended while another center was open.
+    if (recent?.state !== "succeeded") return;
+    void cache.invalidateQueries({ queryKey: ["center", kind, site, id] });
+    void cache.invalidateQueries({ queryKey: ["libraries", site] });
+  }, [id, kind, site, recent?.id, recent?.state]);
   const [filter, filterBy] = useState(""),
     [query, search] = useState(""),
     [period, choose] = useState<Period>(),
@@ -462,7 +468,11 @@ export function Center({
         ) : !id ? (
           <Empty>添加一个目录，开始整理{title}。</Empty>
         ) : !items.length ? (
-          <Empty>此目录暂时没有匹配的内容</Empty>
+          <Empty>
+            {recent?.state === "failed" ? "扫描失败，请在传输任务中查看详情或重试" :
+              recent?.state === "waiting" ? "正在等待站点连接，可继续添加其他目录" :
+              "此目录暂时没有匹配的内容"}
+          </Empty>
         ) : (
           <>
             {kind === "photos" ? (

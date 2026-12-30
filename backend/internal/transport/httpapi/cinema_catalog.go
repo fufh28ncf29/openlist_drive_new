@@ -31,39 +31,44 @@ func (x cinemaRun) read(f store.File, limit int64) ([]byte, error) {
 	}
 	return b, err
 }
-func (x cinemaRun) local(f store.File, peers []store.File) (c.NFO, *store.File, error) {
-	var n c.NFO
-	var nfo, poster, sharedArt, sharedNFO *store.File
-	count := 0
-	for _, v := range peers {
+type sidecarIndex struct {
+	files  map[string]*store.File
+	videos int
+}
+
+func (x cinemaRun) companions(peers []store.File) sidecarIndex {
+	idx := sidecarIndex{files: map[string]*store.File{}}
+	for i := range peers {
+		v := &peers[i]
 		if v.Kind == "video" {
-			count++
-		}
-		if v.Kind == "folder" || x.l.Skip(v) {
-			continue
-		}
-		kind, _ := c.Companion(f, v)
-		switch kind {
-		case "nfo":
-			nfo = &v
-		case "poster":
-			if poster == nil || strings.HasSuffix(strings.ToLower(c.Stem(v.Name)), "-poster") {
-				poster = &v
-			}
-		}
-		switch strings.ToLower(v.Name) {
-		case "poster.jpg", "poster.png", "poster.webp":
-			sharedArt = &v
-		case "movie.nfo":
-			sharedNFO = &v
+			idx.videos++
+		} else if v.Kind != "folder" && !x.l.Skip(*v) {
+			idx.files[strings.ToLower(v.Name)] = v
 		}
 	}
-	if count == 1 && x.l.Kind != "personal" {
-		if nfo == nil {
-			nfo = sharedNFO
-		}
-		if poster == nil {
-			poster = sharedArt
+	return idx
+}
+
+func (x cinemaRun) local(f store.File, idx sidecarIndex) (c.NFO, *store.File, error) {
+	var n c.NFO
+	stem := strings.ToLower(c.Stem(f.Name))
+	nfo := idx.files[stem+".nfo"]
+	if nfo == nil && idx.videos == 1 && x.l.Kind != "personal" {
+		nfo = idx.files["movie.nfo"]
+	}
+	var poster *store.File
+	// Preserve cinema's legacy same-name fallback even without an NFO.
+	keys := store.ArtworkKeys(stem, nfo != nil, idx.videos == 1)
+	if nfo == nil {
+		keys = append(keys, stem)
+	}
+findArt:
+	for _, key := range keys {
+		for _, ext := range []string{".jpg", ".jpeg", ".png", ".webp", ".avif"} {
+			if image := idx.files[key+ext]; image != nil {
+				poster = image
+				break findArt
+			}
 		}
 	}
 	if nfo == nil {
@@ -128,12 +133,17 @@ func (x *cinemaRun) catalog(videos []store.File, req c.Scrape, full bool) error 
 	}
 	groups := map[string]string{}
 	pending := map[string]*c.Record{}
+	art := map[string]sidecarIndex{}
 	for i, f := range videos {
 		if !inScope(l, f) {
 			return os.ErrPermission
 		}
 		parsed := c.Parse(f.Name)
-		n, poster, e := x.local(f, peers[path.Dir(f.Path)])
+		dir := path.Dir(f.Path)
+		if _, ok := art[dir]; !ok {
+			art[dir] = x.companions(peers[dir])
+		}
+		n, poster, e := x.local(f, art[dir])
 		if e != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()

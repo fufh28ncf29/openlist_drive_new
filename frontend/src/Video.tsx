@@ -422,7 +422,7 @@ export function Video({
                 )
               )}
             </>
-          )
+          )}
           {status.data?.capabilities.nativePlayer && (
             external ? <button onClick={() => {
               void write("/player", undefined, "DELETE", external).catch(() => tell("请重试结束串流"));

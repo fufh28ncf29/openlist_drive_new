@@ -72,15 +72,7 @@ func (s *Store) groupMedia(q Query, snapshot, sql string, args []any) error {
 		for _, f := range nfo {
 			hidden[f.ID] = true
 		}
-		keys := []string{stem + "-poster", stem + "_poster", stem + ".poster"}
-		if len(nfo) != 0 {
-			keys = append(keys, stem)
-		}
-		keys = append(keys, stem+"-cover", stem+"-thumb")
-		if len(videos) == 1 {
-			keys = append(keys, "poster", "folder", "cover")
-		}
-		for _, k := range keys {
+		for _, k := range ArtworkKeys(stem, len(nfo) != 0, len(videos) == 1) {
 			for _, ext := range []string{".jpg", ".jpeg", ".png", ".webp", ".avif"} {
 				for _, p := range names[k+ext] {
 					hidden[p.ID] = true
@@ -101,4 +93,18 @@ func (s *Store) groupMedia(q Query, snapshot, sql string, args []any) error {
 	}
 	s.art = m
 	return nil
+}
+
+// ArtworkKeys is shared by the read-only browser and cinema scan. Matching
+// an ordinary photo to a video by stem alone could swallow a Live Photo.
+func ArtworkKeys(stem string, nfo, single bool) []string {
+	keys := []string{stem + "-poster", stem + "_poster", stem + ".poster"}
+	if nfo {
+		keys = append(keys, stem)
+	}
+	keys = append(keys, stem+"-cover", stem+"-thumb")
+	if single {
+		keys = append(keys, "poster", "folder", "cover")
+	}
+	return keys
 }
