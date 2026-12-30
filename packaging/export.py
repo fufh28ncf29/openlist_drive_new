@@ -216,7 +216,7 @@ def android():
     )
     unsigned = single(project / "app/build/outputs/apk", "**/*release-unsigned.apk")
     with ZipFile(unsigned) as archive:
-        for lib in ("libdrive.so", "libdrive_shell.so"):
+        for lib in ("libdrive.so", "libdrive_shell.so", "libffmpegJNI.so"):
             with tempfile.TemporaryDirectory() as tmp:
                 validate_android_lib(Path(archive.extract("lib/arm64-v8a/" + lib, tmp)))
         if archive.testzip() is not None:

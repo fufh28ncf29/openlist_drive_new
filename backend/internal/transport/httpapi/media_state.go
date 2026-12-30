@@ -97,7 +97,7 @@ func (s *server) mediaState(w response, r *http.Request, f store.File, kind stri
 		value = in
 	case "progress":
 		var in position
-		if wire.Object(raw, &in) != nil || in.Completed == nil || in.Position != nil && *in.Position < 0 || in.Duration != nil && (*in.Duration < 0 || in.Position != nil && *in.Position > *in.Duration) || in.Page != nil && (*in.Page < 0 || in.Chapter != "") || in.Offset != nil && *in.Offset < 0 || in.CFI != "" && (in.Chapter == "" || in.Page != nil || books.ValidateCFI(in.CFI) != nil) {
+		if wire.Object(raw, &in) != nil || in.Completed == nil || in.Position != nil && *in.Position < 0 || in.Duration != nil && (*in.Duration < 0 || in.Position != nil && *in.Position > *in.Duration) || in.Page != nil && (*in.Page < 0 || in.Chapter != "") || in.Offset != nil && *in.Offset < 0 || in.CFI != "" && (in.Page != nil || books.ValidateCFI(in.CFI) != nil) {
 			workError(w, os.ErrInvalid)
 			return
 		}

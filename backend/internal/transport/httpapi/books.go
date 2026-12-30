@@ -181,11 +181,19 @@ func (s *server) bookRequest(w response, r *http.Request, p []string, key string
 		}
 		var parts []b.Part
 		var idx *b.EPUBIndex
-		if in.Chapter != "" {
+		if in.Chapter != "" || (in.CFI != "" && v.Format == "epub") {
 			parts, idx, e = s.bookPartsAndIndex(ctx, v, f)
 			if e != nil {
 				workError(w, e)
 				return
+			}
+		}
+		if idx != nil && in.CFI != "" && in.Chapter == "" {
+			if loc, err := idx.ResolveCFI(in.CFI); err == nil {
+				in.Chapter = loc.ChapterID
+				st, ed := loc.Start, loc.End
+				in.Start, in.End = &st, &ed
+				in.CFI = loc.CanonicalCFI
 			}
 		}
 		if !in.Valid(parts) {

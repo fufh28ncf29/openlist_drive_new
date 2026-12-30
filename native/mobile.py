@@ -44,6 +44,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.6.1")
     implementation("androidx.media3:media3-ui:1.6.1")
     implementation("androidx.media3:media3-datasource-okhttp:1.6.1")
+    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.6.1+2")
 }
 """
     if os.environ.get("TEMPORARY_KEY") == "true":
@@ -66,7 +67,11 @@ dependencies {
         activity.write_text(code.replace("super.onCreate(savedInstanceState)",
                             hook + "\n    super.onCreate(savedInstanceState)"), encoding="utf-8")
     rules = project / "app/proguard-rules.pro"
-    keep = "-keep class drive.host.AndroidVault { *; }\n-keep class drive.host.NativePlayer { *; }"
+    keep = (
+        "-keep class drive.host.AndroidVault { *; }\n"
+        "-keep class drive.host.NativePlayer { *; }\n"
+        "-keep class org.jellyfin.media3.decoder.ffmpeg.** { *; }"
+    )
     if keep not in rules.read_text(encoding="utf-8"):
         with rules.open("a", encoding="utf-8") as handle:
             handle.write("\n" + keep + "\n")

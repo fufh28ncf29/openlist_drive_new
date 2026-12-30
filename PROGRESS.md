@@ -1,24 +1,32 @@
 # OpenList Drive New · 项目交接
 
-2026-12-29 · [项目要求](AGENTS.md) · [专项审计](docs/ARCHITECTURE_AUDIT.md) · [重构计划](docs/REFACTOR_PLAN.md) · [P0 到 P2 待办与验收](docs/ROADMAP.md) · [Glass 功能对照](docs/GLASS_COMPARISON.md) · [备份、恢复与故障处理](docs/P0_RECOVERY.md)
+2026-12-30 · [项目要求](AGENTS.md) · [成熟项目吸纳清单](docs/MATURE_COMPONENTS_SCAN.md) · [专项审计](docs/ARCHITECTURE_AUDIT.md) · [重构计划](docs/REFACTOR_PLAN.md) · [P0 到 P2 待办与验收](docs/ROADMAP.md) · [Glass 功能对照](docs/GLASS_COMPARISON.md) · [备份、恢复与故障处理](docs/P0_RECOVERY.md)
 
-**已完成专项架构审计（[PR #6](https://github.com/fufh28ncf29/openlist_drive_new/pull/6)）、P0-R1 / P0-R2 底层重构与 iOS LiveContainer 深度优化（[PR #7](https://github.com/fufh28ncf29/openlist_drive_new/pull/7)），并已发布同源四端实机测试版 [v0.3.0-device.9](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.9)。** 桌面端已切换为直接随包托管官方未修改预编译 `OpenList v4.2.10`（AGPL-3.0）与 `rclone v1.76.1`（MIT）；移动端零裁剪全量导入 87 个驱动包 / 94 个官方驱动、`internal/archive` 与 `internal/offline_download`（零篡改 `router.go`）；iOS 采用 LiveContainer 专用延迟加载 `DriveEngine.framework`（`GODEBUG=asyncpreemptoff=1` + `@loader_path/Frameworks`）并随包嵌入 `arm64` 瘦身版官方 `MobileVLCKit 3.7.3`（LGPL-2.1+）；Android 保持 16 KB ELF 页对齐并升级 Media3 1.6.1。四端物理真机、真实云盘账号授权与生产远端站点仍待实机验收。
+**已完成专项架构审计（[PR #6](https://github.com/fufh28ncf29/openlist_drive_new/pull/6)）、P0-R1 / P0-R2 底层重构与 iOS LiveContainer 深度优化（[PR #7](https://github.com/fufh28ncf29/openlist_drive_new/pull/7)），已发布同源四端实机测试版 [v0.3.0-device.9](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.9)，并在此基础上完成成熟开源项目与自有仓库全量扫描（[MATURE_COMPONENTS_SCAN.md](docs/MATURE_COMPONENTS_SCAN.md)）及 Wave 1 首批高收益组件吸纳。** 本轮不打包、不发 Release；四端物理真机、真实云盘账号授权与生产远端站点仍待实机验收。
 
 ## 各阶段实现和待验项
 
 | 编号 | 可以核对的行为 | 下一项验收 |
 | --- | --- | --- |
-| **P0-R1 / P0-R2**（全量官方驱动与重构） | 桌面端由 [process.go](backend/internal/kernel/process.go) 托管官方预编译 `OpenList v4.2.10` 并打包官方 `rclone v1.76.1`；移动端 [service.go.in](backend/host/service.go.in) 零裁剪全量导入 87 包 / 94 驱动 + `archive` + `offline_download`，[link.py](backend/host/link.py) 零修改 `server/router.go`；彻底废除 21 驱动白名单，落地六类结构化原因码、停用项按需导入、局域网 HTTP / 自签显式确认、`Crypt`/`Alias`/`Chunk`/`Strm` 通用依赖排序、全非系统存储编辑/重载（`load_all`）、远端管理员存储管理与动态离线工具（`/api/public/offline_download_tools`） | 四端真机与真实多网盘官方备份导入实测、交互式 OAuth/扫码与 P0-R3 移动端 FFmpeg 补齐 |
+| **成熟组件吸纳 Wave 1** | 1) Android 集成 [`org.jellyfin.media3:media3-ffmpeg-decoder:1.6.1+2`](native/mobile.py)（GPL-3.0，16 KB 对齐）并在 [`NativePlayer.java`](native/player/NativePlayer.java) 开启 `EXTENSION_RENDERER_MODE_ON` + 回退解锁 AC-3/EAC-3/DTS/TrueHD/FLAC/ALAC，[`mobile_check.py`](packaging/mobile_check.py)/[`export.py`](packaging/export.py) 强校 `libffmpegJNI.so` 页对齐；2) 直接吸纳 Glass `shared/book-reader`（`foliate-js` 16 模块）落地 [`FoliateReader.tsx`](frontend/src/FoliateReader.tsx)，支持 EPUB/MOBI/AZW3/KF8/FB2/CBZ 原版排版、4 主题、单双栏/滚动、目录、全文搜索与多色 CFI 批注书签；3) 移植 Glass Go 网易云/QQ/LRCLIB 双语歌词（[`music.go`](backend/internal/media/music/music.go)）与 TMDB v3/Bangumi 刮削器（[`providers.go`](backend/internal/media/cinema/providers.go)）；4) 暴露 `OpenList v4.2.10` 内置 Bleve 索引控制（`GET/POST /v1/sites/:id/index`）、压缩包引擎后缀（`GET /v1/sites/:id/archive-extensions`）及安全站点项 `search_index`/`auto_update_index` | Android 真机实测 DTS/AC-3/TrueHD 音轨软解；四端真机验证 MOBI/AZW3/FB2/CBZ/EPUB 翻页与批注；推进 Wave 2（桌面 `rclone` + macOS Finder 挂载 + 群晖完整生态迁移） |
+| **P0-R1 / P0-R2**（全量官方驱动与重构） | 桌面端由 [process.go](backend/internal/kernel/process.go) 托管官方预编译 `OpenList v4.2.10` 并打包官方 `rclone v1.76.1`；移动端 [service.go.in](backend/host/service.go.in) 零裁剪全量导入 87 包 / 94 驱动 + `archive` + `offline_download`，[link.py](backend/host/link.py) 零修改 `server/router.go`；彻底废除 21 驱动白名单，落地六类结构化原因码、停用项按需导入、局域网 HTTP / 自签显式确认、`Crypt`/`Alias`/`Chunk`/`Strm` 通用依赖排序、全非系统存储编辑/重载（`load_all`）、远端管理员存储管理与动态离线工具（`/api/public/offline_download_tools`） | 四端真机与真实多网盘官方备份导入实测、交互式 OAuth/扫码与移动端 FFmpeg 抽帧补齐 |
 | [P1-02](docs/ROADMAP.md#p1-02) | 文件搜索可切换目录索引与站点全局。搜索结果只带账号内路径，打开时刷新父目录再取真实 ID。文件页按需读取当前挂载容量。大 PDF 通过分段请求打开，翻页复用 PDF.js 文档 | 独立 WebDAV 可直连，Go 可限制整站或目录写入，远端 OpenList 支持限时分享和撤销。仍需验证真实索引、权限、配额、外部访问及复杂 PDF 峰值内存 |
-| [P1-01](docs/ROADMAP.md#p1-01) | 服务端实时校验 `/api/me` 角色并拦截非管理员（`403`）；本机与显式切换后的远端均支持完整存储管理（含 94 驱动搜索筛选、全部重载）、用户与 16 位权限复查防锁死、路径元信息不回显密码、站点设置脱敏白名单与动态推断全部 94 驱动授权向导 | 四端实机与生产远端 OpenList 站点核对管理员/普通用户切换、真实多用户权限与站点设置持久化 |
+| [P1-01](docs/ROADMAP.md#p1-01) | 服务端实时校验 `/api/me` 角色并拦截非管理员（`403`）；本机与显式切换后的远端均支持完整存储管理（含 94 驱动搜索筛选、全部重载）、用户与 16 位权限复查防锁死、路径元信息不回显密码、站点设置脱敏白名单（含 `search_index`/`auto_update_index`）、OpenList Bleve 索引控制与压缩包后缀探测、动态推断全部 94 驱动授权向导 | 四端实机与生产远端 OpenList 站点核对管理员/普通用户切换、真实多用户权限与站点设置持久化 |
 | [P0-01](docs/ROADMAP.md#p0-01) | **iOS LiveContainer 延迟加载优化（参考 Glass）**：[prepare.py](native/prepare.py) / [build.rs](frontend/src-tauri/build.rs) / [host.rs](frontend/src-tauri/src/host.rs) / [export.py](packaging/export.py) 将 Go + 全量 OpenList 隔离进 `Frameworks/DriveEngine.framework`（启动前设置 `GODEBUG=asyncpreemptoff=1`、`@loader_path/Frameworks` RPATH、无签名残留、CI 模拟改包名深度重签校验），[guard.go](backend/internal/kernel/ios/guard.go) 兼容改包名重签容器迁移 | Android、iPhone、iPad、LiveContainer 无外部服务器冷启动和恢复，采集系统峰值 |
 | [P0-02](docs/ROADMAP.md#p0-02) | 已由 P0-R1/P0-R2 根治 76.6% 驱动缺失问题；全量 94/94 驱动对比与多类型合成备份回归已在真实官方二进制与真实内嵌内核双路径通过 | 真实多网盘授权、WebDAV/SMB/Alias/Crypt 重启后列目录 |
 | [P0-03](docs/ROADMAP.md#p0-03) | New 站点资料加密导出（支持全部非系统驱动）、预览明细（`reasons`）、EPUB 版本绑定、同范围目录去重、事务恢复与一次撤销；Glass 单/多库离线转换兼容多平台表结构与跨库冲突撤回 | 隔离目录下用真实旧设备 `metadata.db` / `glass-engine.db` 核对前后数量与路径，以及四端实机导入与阅读验收 |
-| [P0-04](docs/ROADMAP.md#p0-04) | 桌面 `mpv v0.42.0` + 放宽封装白名单的 FFmpeg/ffprobe；iOS `AVPlayer` + 按需加载官方 `MobileVLCKit 3.7.3`（不兼容 MKV/FLV/DTS/ASS 自动接管）；Android Media3 1.6.1（字幕/轨道按钮与音频焦点）；已自动化验证 10→40 分钟跨重启续播 | 移动端与桌面真机播放 MKV/HEVC/多音轨/字幕、弱网、大于 2 GiB 原片及四端实机续播误差 |
-| [P0-05](docs/ROADMAP.md#p0-05) | 空侧与批量删除保护，缺页拒绝；强 ETag 跨进程下载断点续传；分片上传每片摘要持久化与掉电前缀复核；全 7 范围双机离线并发 LWW；桌面已随包提供官方 `rclone v1.76.1` | 同一真实云盘账号两台物理设备的断网、弱网、杀进程与掉电实测，以及 P1-R1 接管 rclone 挂载/并发传输 |
+| [P0-04](docs/ROADMAP.md#p0-04) | 桌面 `mpv v0.42.0` + 放宽封装白名单的 FFmpeg/ffprobe；iOS `AVPlayer` + 按需加载官方 `MobileVLCKit 3.7.3`（不兼容 MKV/FLV/DTS/ASS 自动接管）；Android Media3 1.6.1 + Jellyfin FFmpeg 软解扩展 `1.6.1+2`（16 KB 对齐）；已自动化验证 10→40 分钟跨重启续播 | 移动端与桌面真机播放 MKV/HEVC/多音轨/字幕、弱网、大于 2 GiB 原片及四端实机续播误差 |
+| [P0-05](docs/ROADMAP.md#p0-05) | 空侧与批量删除保护，缺页拒绝；强 ETag 跨进程下载断点续传；分片上传每片摘要持久化与掉电前缀复核；全 7 范围双机离线并发 LWW；桌面已随包提供官方 `rclone v1.76.1` | 同一真实云盘账号两台物理设备的断网、弱网、杀进程与掉电实测，以及 Wave 2 接管 rclone 挂载/并发传输 |
 | [P0-06](docs/ROADMAP.md#p0-06) | 按行虚拟化、年月输入、双指调大小、分页去重与保留已加载结果。失败扫描保留上次相册 | 实机折叠与旋转、焦点及选区、真实万项库性能，以及移动端视频缩略图/实况元数据补齐 |
 
 ## 回归证据
+
+### 成熟项目扫描与 Wave 1 组件吸纳本地回归（Linux x64，PR #8 待 CI 验证）
+
+- **Go 后端检查**：`gofmt -l backend/` 零差异，`go vet ./...` 与 `go test -race ./...` 全包通过（新增 `TestMultiSourceBilingualLyrics` 与 `TestBangumiAndTMDBAdapters` 覆盖网易云/QQ/LRCLIB 双语合并及 Bangumi/TMDB v3 API）。
+- **真实官方预编译内核回归**：`TestOfficialBinaryKernel` 使用官方 `OpenList v4.2.10` 验证 94/94 驱动、`/sites/local/archive-extensions`（≥10 种格式）与 `/sites/local/index`（默认 `search_index=none` 时优雅降级返回 `enabled=false`）。
+- **前端与打包测试**：`npm run build`（`tsc --noEmit` + `vite build`）通过；Playwright 全量 27/27 通过（含 `foliate-js` EPUB 排版渲染、Glass CFI 书签恢复、纯文本一键切换及 Bleve 索引与压缩包能力面板）；`python3 -m unittest discover -s packaging -v` 11/11 通过。
+- **Android 16 KB 对齐实查**：已实测 Maven Central `org.jellyfin.media3:media3-ffmpeg-decoder:1.6.1+2` 的 `minCompileSdk=35` 且 `arm64-v8a/libffmpegJNI.so` 全部 LOAD 段为 `0x4000` 对齐，并由 CI `Native host checks` 执行真实 Gradle 编译与合并库 16 KB 强校验。
 
 ### P0-R1 / P0-R2 与 iOS LiveContainer 优化 CI 证据（[PR #7](https://github.com/fufh28ncf29/openlist_drive_new/pull/7)，合并提交 `5e4dd90`）
 

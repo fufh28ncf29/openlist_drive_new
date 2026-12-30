@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { ChevronLeft, ChevronRight, Bookmark, Trash2 } from "lucide-react";
 import { write, url, message } from "./api";
+import { FoliateReader } from "./FoliateReader";
 import {
   usePages,
   useResource,
@@ -205,7 +206,42 @@ export function Sources({
     </Modal>
   );
 }
+const FOLIATE_FORMATS = new Set(["epub", "mobi", "azw3", "kf8", "fb2", "cbz"]);
+
 export function Reader({ book, close }: { book: Item; close: () => void }) {
+  const fmt = (book.format || "").toLowerCase();
+  const supportsFoliate = Boolean(book.fileId) && FOLIATE_FORMATS.has(fmt);
+  const supportsPlain = fmt === "epub" || fmt === "txt" || fmt === "md" || fmt === "online" || !supportsFoliate;
+  const [plainMode, setPlainMode] = useState(!supportsFoliate);
+
+  if (supportsFoliate && !plainMode) {
+    return (
+      <Modal className="book-modal" label={book.title || "阅读"} close={close}>
+        <FoliateReader
+          book={book}
+          onSwitchPlain={supportsPlain ? () => setPlainMode(true) : undefined}
+        />
+      </Modal>
+    );
+  }
+  return (
+    <PlainReader
+      book={book}
+      close={close}
+      onSwitchRich={supportsFoliate ? () => setPlainMode(false) : undefined}
+    />
+  );
+}
+
+function PlainReader({
+  book,
+  close,
+  onSwitchRich,
+}: {
+  book: Item;
+  close: () => void;
+  onSwitchRich?: () => void;
+}) {
   const base = "/books/" + book.id;
   const chapters = usePages<{ id: string; title: string }>(base + "/chapters");
   const progress = useResource<Progress>(base + "/progress"),
@@ -329,6 +365,11 @@ export function Reader({ book, close }: { book: Item; close: () => void }) {
               <Bookmark size={16} />
               书签
             </button>
+            {onSwitchRich && (
+              <button className="btn" onClick={onSwitchRich}>
+                原版排版
+              </button>
+            )}
           </div>
           {work.status}
           {list && (

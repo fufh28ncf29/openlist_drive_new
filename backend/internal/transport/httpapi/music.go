@@ -78,7 +78,7 @@ func (s *server) lyrics(w response, r *http.Request, id string) {
 	if source == "" {
 		source = "auto"
 	}
-	if !queryOK(q, "source") || !allowed("auto, sibling, embedded, lrclib", source) {
+	if !queryOK(q, "source") || !allowed("auto, sibling, embedded, lrclib, netease, qq, online", source) {
 		w.fail(400, "invalid_request")
 		return
 	}
@@ -112,7 +112,7 @@ func (s *server) lyrics(w response, r *http.Request, id string) {
 		}
 		_ = s.Bus.Publish("media.changed", w.id, map[string]any{"siteId": f.Site, "fileIds": []string{id}})
 	} else if source != "auto" || v.Rev == "0" {
-		var text string
+		var text, trans string
 		if (source == "auto" || source == "sibling") && t.Sibling != "" {
 			side, err := s.Store.File(ctx, t.Sibling)
 			if err == nil && side.Site == f.Site && path.Dir(side.Path) == path.Dir(f.Path) && strings.EqualFold(path.Ext(side.Path), ".lrc") {
@@ -129,17 +129,19 @@ func (s *server) lyrics(w response, r *http.Request, id string) {
 			source = "embedded"
 			text = t.Embedded
 		}
-		if source == "lrclib" {
-			text, e = m.Lookup(ctx, t.Song)
+		if allowed("lrclib, netease, qq, online", source) {
+			var resolved string
+			text, trans, resolved, e = m.LookupSource(ctx, source, t.Song)
 			if e != nil && !errors.Is(e, os.ErrNotExist) {
 				w.fail(502, "upstream_failed")
 				return
 			}
+			source = resolved
 		}
 		if text == "" {
 			source = "none"
 		}
-		v = m.Parse(text, source, v.Rev)
+		v = m.ParseBilingual(text, trans, source, v.Rev)
 	}
 	w.Header().Set("ETag", strconv.Quote(v.Rev))
 	w.send(200, "data", v)

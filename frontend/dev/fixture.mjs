@@ -250,6 +250,9 @@ export async function upstream() {
     if (p === "/api/admin/driver/names") return send(Object.keys(driverList));
     if (p === "/api/admin/driver/list") return send(driverList);
     if (p === "/api/public/offline_download_tools") return send(["SimpleHttp", "aria2"]);
+    if (p === "/api/public/archive_extensions") return send([".7z", ".gz", ".rar", ".tar", ".zip"]);
+    if (p === "/api/admin/index/progress") return send({ obj_count: 274, is_done: true, last_done_time: "2026-12-30T00:00:00Z", error: "" });
+    if (p === "/api/admin/index/build" || p === "/api/admin/index/update" || p === "/api/admin/index/stop" || p === "/api/admin/index/clear") return send(null);
     if (p === "/api/admin/storage/list") return send({ content: [], total: 0 });
     if (p === "/api/admin/storage/load_all") return send(null);
     if (p === "/api/admin/user/list") {

@@ -1,0 +1,4 @@
+johnfactotum/foliate-js (MIT)
+Vendored from fufh28ncf29/OpenListDrive-Glass@5c914e6d1530fe77a739ac232c4418fc31abea41 (shared/book-reader/)
+Upstream: https://github.com/johnfactotum/foliate-js
+Supports EPUB, MOBI, AZW3/KF8, FB2, and CBZ rendering directly inside WebView across Windows, macOS, iOS, and Android.

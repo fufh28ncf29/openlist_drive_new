@@ -403,7 +403,7 @@ select {
   height: var(--hit);
 }
 .book-modal {
-  width: min(740px, 95vw);
+  width: min(920px, 96vw);
 }
 .chapters {
   gap: 9px;
@@ -414,6 +414,40 @@ select {
 .book-modal .reader {
   height: 60dvh;
   margin-top: 20px;
+}
+.foliate-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.foliate-meta {
+  opacity: 0.75;
+}
+.foliate-drawer {
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+.foliate-stage {
+  position: relative;
+  height: 64dvh;
+  min-height: 360px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.foliate-host {
+  width: 100%;
+  height: 100%;
+}
+.foliate-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  z-index: 2;
 }
 .collection {
   display: grid;

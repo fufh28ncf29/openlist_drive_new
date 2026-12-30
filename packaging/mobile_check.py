@@ -71,9 +71,12 @@ def android_check(release):
         cwd=ANDROID,
     )
     merged = ANDROID / "app/build/intermediates/merged_native_libs/arm64Release"
-    for name in ["libdrive_shell.so", "libdrive.so"]:
-        if not list(merged.glob("**/arm64-v8a/" + name)):
+    from export import validate_android_lib
+    for name in ["libdrive_shell.so", "libdrive.so", "libffmpegJNI.so"]:
+        found = list(merged.glob("**/arm64-v8a/" + name))
+        if not found:
             raise RuntimeError("missing Android library after merge: " + name)
+        validate_android_lib(found[0])
 
 
 def ios_check(release):

@@ -23,11 +23,11 @@ import (
 
 var remoteMethods = map[string]string{
 	"shares": "GET, POST", "share": "DELETE",
-	"restore": "POST", "drivers": "GET", "offline-tools": "GET", "storages": "GET, POST", "storages-reload": "POST", "storage": "GET, PUT, DELETE",
+	"restore": "POST", "drivers": "GET", "offline-tools": "GET", "archive-extensions": "GET", "storages": "GET, POST", "storages-reload": "POST", "storage": "GET, PUT, DELETE",
 	"users": "GET, POST", "user": "GET, PUT, DELETE",
 	"metas": "GET, POST", "meta": "GET, PUT, DELETE",
-	"site-settings": "GET, PUT",
-	"sites":         "GET, POST", "site": "GET, PATCH, DELETE", "login": "POST", "logout": "POST", "me": "GET",
+	"site-settings": "GET, PUT", "index": "GET, POST",
+	"sites": "GET, POST", "site": "GET, PATCH, DELETE", "login": "POST", "logout": "POST", "me": "GET",
 	"files": "GET", "file": "GET", "content": "GET", "search": "GET", "status": "GET", "resolve": "GET", "capacity": "GET",
 }
 
@@ -56,7 +56,7 @@ func remoteRoute(path string) (string, string) {
 		if len(parts) == 2 {
 			return "site", parts[1]
 		}
-		if len(parts) == 3 && allowed("login, logout, me, shares, drivers, offline-tools, storages, restore, users, metas, site-settings", parts[2]) {
+		if len(parts) == 3 && allowed("login, logout, me, shares, drivers, offline-tools, archive-extensions, storages, restore, users, metas, site-settings, index", parts[2]) {
 			return parts[2], parts[1]
 		}
 		if len(parts) == 4 && parts[3] != "" {
@@ -290,7 +290,7 @@ func (s *server) siteRequest(w response, r *http.Request, route, id string, raw 
 	if route == "shares" || route == "share" {
 		return s.shares(w, r, v, current, raw)
 	}
-	if allowed("storage, storages, storages-reload, drivers, offline-tools, restore, users, user, metas, meta, site-settings", route) {
+	if allowed("storage, storages, storages-reload, drivers, offline-tools, archive-extensions, restore, users, user, metas, meta, site-settings, index", route) {
 		if v.Kind == "webdav" {
 			w.fail(422, "capability_unavailable")
 			return 0, nil
@@ -300,10 +300,10 @@ func (s *server) siteRequest(w response, r *http.Request, route, id string, raw 
 			return 0, nil
 		}
 	}
-	if allowed("storage, storages, storages-reload, drivers, offline-tools, restore", route) {
+	if allowed("storage, storages, storages-reload, drivers, offline-tools, archive-extensions, restore", route) {
 		return s.mounts(w, r, route, id, v, current, raw)
 	}
-	if allowed("users, user, metas, meta, site-settings", route) {
+	if allowed("users, user, metas, meta, site-settings, index", route) {
 		return s.adminRequest(w, r, route, id, v, current, raw)
 	}
 	if id == "local" && r.Method != "GET" && !(route == "site" && r.Method == "PATCH") {

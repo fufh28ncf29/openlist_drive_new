@@ -88,12 +88,13 @@ func (x cinemaRun) online(v *c.Record, req c.Scrape) error {
 			}
 			query, year, external = req.Match.Title, req.Match.Year, req.Match.External
 		}
-		candidates, e := c.Search(x.ctx, []string{name}, query, year, external)
+		pcfg := c.ProviderConfig{TmdbAPIKey: x.cfg.TmdbKey, TmdbAPIBase: x.cfg.TmdbBase}
+		candidates, e := c.SearchWith(x.ctx, pcfg, []string{name}, query, year, external)
 		if e != nil || len(candidates) == 0 || candidates[0].Score != 1 || len(candidates) > 1 && candidates[1].Score == 1 {
 			continue
 		}
 		m := candidates[0]
-		n := c.Detail(x.ctx, m, x.cfg.Language)
+		n := c.DetailWith(x.ctx, pcfg, m, x.cfg.Language)
 		v.Merge(n, nil, req.Overwrite)
 		if m.Image != "" && (v.Image == "" || req.Overwrite) && !slices.Contains(v.Locked, "posterId") {
 			v.Image = m.Image

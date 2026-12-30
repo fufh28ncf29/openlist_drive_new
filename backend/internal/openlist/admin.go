@@ -424,6 +424,8 @@ var writableSiteSettings = map[string]bool{
 	"video_autoplay":                true,
 	"readme_auto_render":            true,
 	"filter_readme_scripts":         true,
+	"search_index":                  true,
+	"auto_update_index":             true,
 }
 
 func settingGroupName(g int) string {
@@ -612,6 +614,70 @@ func (c Client) SaveSiteSettings(ctx context.Context, updates []SiteSettingUpdat
 		return SiteSettingsSnapshot{}, err
 	}
 	return c.SiteSettings(ctx)
+}
+
+type IndexProgress struct {
+	Enabled      bool   `json:"enabled"`
+	ObjCount     int64  `json:"objCount"`
+	IsDone       bool   `json:"isDone"`
+	LastDoneTime string `json:"lastDoneTime,omitempty"`
+	Error        string `json:"error,omitempty"`
+}
+
+func (c Client) IndexProgress(ctx context.Context) (IndexProgress, error) {
+	var raw struct {
+		ObjCount     int64  `json:"obj_count"`
+		IsDone       bool   `json:"is_done"`
+		LastDoneTime string `json:"last_done_time"`
+		Error        string `json:"error"`
+	}
+	if err := c.call(ctx, "/api/admin/index/progress", nil, &raw); err != nil {
+		// OpenList's SearchIndex middleware returns code=404 (ErrNotFound) when search_index is "none".
+		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrUpstream) {
+			return IndexProgress{Enabled: false, IsDone: true}, nil
+		}
+		return IndexProgress{}, err
+	}
+	return IndexProgress{
+		Enabled:      true,
+		ObjCount:     raw.ObjCount,
+		IsDone:       raw.IsDone,
+		LastDoneTime: raw.LastDoneTime,
+		Error:        raw.Error,
+	}, nil
+}
+
+func (c Client) IndexAction(ctx context.Context, action string, paths []string, maxDepth int) error {
+	switch action {
+	case "build":
+		return c.call(ctx, "/api/admin/index/build", map[string]any{}, nil)
+	case "update":
+		if len(paths) == 0 {
+			paths = []string{"/"}
+		}
+		if maxDepth <= 0 {
+			maxDepth = 20
+		}
+		return c.call(ctx, "/api/admin/index/update", map[string]any{"paths": paths, "max_depth": maxDepth}, nil)
+	case "stop":
+		return c.call(ctx, "/api/admin/index/stop", map[string]any{}, nil)
+	case "clear":
+		return c.call(ctx, "/api/admin/index/clear", map[string]any{}, nil)
+	default:
+		return ErrUpstream
+	}
+}
+
+func (c Client) ArchiveExtensions(ctx context.Context) ([]string, error) {
+	var exts []string
+	if err := c.call(ctx, "/api/public/archive_extensions", nil, &exts); err != nil {
+		return nil, err
+	}
+	sort.Strings(exts)
+	if exts == nil {
+		exts = []string{}
+	}
+	return exts, nil
 }
 
 // Keep json import used even when Marshal is not called directly in this file.

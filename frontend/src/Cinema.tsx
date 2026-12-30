@@ -21,6 +21,8 @@ type Policy = {
   providers: string[];
   autoOrganize: boolean;
   writeback: boolean;
+  hasTmdbKey?: boolean;
+  tmdbApiBase?: string;
 };
 type Episode = {
   id: string;
@@ -51,6 +53,12 @@ export function Organize({
   const [plan, set] = useState<Plan>();
   const rows = usePages<Change>(plan ? "/cinema/plans/" + plan.planId : "");
   const { run, busy, status } = useWork();
+  const providerLabels: Record<string, string> = {
+    tmdb: "TMDB",
+    bangumi: "Bangumi（番剧）",
+    douban: "豆瓣",
+    imdb: "IMDb",
+  };
   return (
     <Modal label="命名与刮削" className="wide" close={close}>
       {config && !plan && (
@@ -61,16 +69,21 @@ export function Organize({
             busy={busy}
             save={(d) =>
               run(async () => {
+                const body: Record<string, unknown> = {
+                  providers: d.getAll("provider"),
+                  moviePattern: field(d, "movie"),
+                  episodePattern: field(d, "episode"),
+                  language: config.language,
+                  autoOrganize: d.has("auto"),
+                  writeback: d.has("write"),
+                };
+                const tmdbKey = field(d, "tmdbApiKey").trim();
+                if (tmdbKey) body.tmdbApiKey = tmdbKey;
+                const tmdbBase = field(d, "tmdbApiBase").trim();
+                if (tmdbBase) body.tmdbApiBase = tmdbBase;
                 await write(
                   "/cinema/settings/" + site,
-                  {
-                    providers: d.getAll("provider"),
-                    moviePattern: field(d, "movie"),
-                    episodePattern: field(d, "episode"),
-                    language: config.language,
-                    autoOrganize: d.has("auto"),
-                    writeback: d.has("write"),
-                  },
+                  body,
                   "PUT",
                   config.rev,
                 );
@@ -91,10 +104,10 @@ export function Organize({
               />
             </label>
             <small>
-              优先同目录 NFO 和海报。仅在勾选后向以下来源发送影片查询。
+              优先同目录 NFO 和海报。仅在勾选后向以下来源发送影片查询（Bangumi 免密钥，TMDB 需填写 API Key）。
             </small>
-            <div className="work-actions">
-              {["douban", "imdb"].map((v) => (
+            <div className="work-actions flex-wrap">
+              {["tmdb", "bangumi", "douban", "imdb"].map((v) => (
                 <label className="check" key={v}>
                   <input
                     name="provider"
@@ -102,10 +115,27 @@ export function Organize({
                     type="checkbox"
                     defaultChecked={config.providers.includes(v)}
                   />
-                  {v === "douban" ? "豆瓣" : "IMDb"}
+                  {providerLabels[v]}
                 </label>
               ))}
             </div>
+            <label>
+              TMDB API Key（可选）
+              <input
+                name="tmdbApiKey"
+                type="password"
+                autoComplete="off"
+                placeholder={config.hasTmdbKey ? "已配置（留空保持不变）" : "填写 TMDB v3 API Key"}
+              />
+            </label>
+            <label>
+              TMDB API 地址（可选反代）
+              <input
+                name="tmdbApiBase"
+                defaultValue={config.tmdbApiBase ?? ""}
+                placeholder="https://api.themoviedb.org/3"
+              />
+            </label>
             <label className="check">
               <input
                 type="checkbox"
