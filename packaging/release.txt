@@ -1,1 +1,1 @@
-2026-12-30 • All four clients • Independent center scans, local video artwork, recursive folder downloads, compact playback controls and launcher icons • PR #10
+2026-12-30 • All four clients • Streaming media scans with live progress, NAS password & keyring auth, Glass NFO/poster/sidecar port, large-folder perf & Apple HIG polish • PR #11
