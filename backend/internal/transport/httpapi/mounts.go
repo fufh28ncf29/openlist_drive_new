@@ -36,6 +36,14 @@ func (s *server) mounts(w response, r *http.Request, route, site string, v store
 		}
 		return 200, tools
 	}
+	if route == "archive-extensions" {
+		exts, err := a.client.ArchiveExtensions(ctx)
+		if err != nil {
+			remoteError(w, err)
+			return 0, nil
+		}
+		return 200, exts
+	}
 	if route == "drivers" {
 		names, err := a.client.Drivers(ctx)
 		if err != nil {

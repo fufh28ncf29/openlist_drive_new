@@ -510,10 +510,23 @@ function sampleEpub() {
     return (c ^ 0xffffffff) >>> 0;
   };
   const files: [string, string][] = [
-    ["META-INF/container.xml", `<container><rootfiles><rootfile full-path="OPS/content.opf"/></rootfiles></container>`],
-    ["OPS/content.opf", `<package><metadata><title>旅途书稿</title><creator>测试</creator></metadata><manifest><item id="c1" href="ch1.xhtml"/><item id="c2" href="ch2.xhtml"/></manifest><spine><itemref id="sp1" idref="c1"/><itemref id="sp2" idref="c2"/></spine></package>`],
-    ["OPS/ch1.xhtml", `<html><head><title>第一章</title></head><body><h1>第一章 启程</h1><p>清晨出发。</p></body></html>`],
-    ["OPS/ch2.xhtml", `<html><head><title>第二章</title></head><body><h2>第二章 湖畔</h2><p id="intro">山谷里的风吹过湖面，夜色渐浓。</p></body></html>`],
+    ["mimetype", "application/epub+zip"],
+    [
+      "META-INF/container.xml",
+      `<?xml version="1.0" encoding="utf-8"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`,
+    ],
+    [
+      "OPS/content.opf",
+      `<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">test-book-1</dc:identifier><dc:title>旅途书稿</dc:title><dc:creator>测试</dc:creator><dc:language>zh-CN</dc:language></metadata><manifest><item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="ch2.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref id="sp1" idref="c1"/><itemref id="sp2" idref="c2"/></spine></package>`,
+    ],
+    [
+      "OPS/ch1.xhtml",
+      `<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>第一章</title></head><body><h1>第一章 启程</h1><p>清晨出发。</p></body></html>`,
+    ],
+    [
+      "OPS/ch2.xhtml",
+      `<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>第二章</title></head><body><h2>第二章 湖畔</h2><p id="intro">山谷里的风吹过湖面，夜色渐浓。</p></body></html>`,
+    ],
   ];
   const localParts: Buffer[] = [];
   const centralParts: Buffer[] = [];
@@ -629,10 +642,14 @@ test("Glass EPUB CFI bookmarks, duplicate scope check, reader restore and atomic
   await button(p, "图书中心").click();
   await p.getByLabel("媒体目录").selectOption({ label: "/工作项目 · 1" });
   await p.getByText("旅途书稿", { exact: true }).click();
-  await expect(p.locator(".reader")).toContainText("山谷里的风吹过湖面");
+  await expect(p.getByText(/引擎：foliate-js \(EPUB\)/)).toBeVisible({ timeout: 15000 });
+  await expect(p.locator('.foliate-shell[data-ready="true"]')).toBeVisible({ timeout: 15000 });
+  await expect(p.locator("foliate-view")).toBeVisible();
   await button(p, "书签").click();
   await expect(button(p, "来自Glass的旧书签")).toBeVisible();
   await expect(p.getByText("不应写入")).toHaveCount(0);
+  await button(p, "纯文本模式").click();
+  await expect(p.locator(".reader")).toContainText("山谷里的风吹过湖面");
   await p.keyboard.press("Escape");
 
   await button(p, "服务与诊断").click();
@@ -792,8 +809,13 @@ test("OpenList admin console: remote distinction, driver guides, permission diff
   await dialog.getByRole("button", { name: "确认删除元信息" }).click();
   await expect(dialog.locator(".work-block", { hasText: "/共享笔记" })).toHaveCount(0);
 
-  // Site settings: secret redaction & safe allowlist write.
+  // Site settings: secret redaction, OpenList Bleve index control, archive engine & safe allowlist write.
   await dialog.getByRole("tab", { name: "站点设置" }).click();
+  await expect(dialog).toContainText("全站搜索索引与压缩包能力");
+  await expect(dialog).toContainText("已索引 274 项");
+  await expect(dialog).toContainText("内核压缩包引擎已就绪（5 种格式）");
+  await dialog.getByRole("button", { name: "增量更新" }).click();
+  await expect(dialog).toContainText("已启动索引增量更新");
   await expect(dialog).not.toContainText("super-secret-upstream-token");
   await expect(dialog).not.toContainText("<script>alert(1)</script>");
   await dialog.getByText(/只读与脱敏保护项/).click();
@@ -898,12 +920,13 @@ test("140 MiB PDF uses bounded ranges and keeps a single document across page tu
 });
 
 test("a server ignoring PDF ranges stops preview without retrying a whole download", async ({ page: p }) => {
+  await entry(p, "电脑备份").click();
+  await expect(entry(p, "大图册.pdf")).toBeVisible();
   const requests: string[] = [];
   await p.route(/\/content(?:\?.*)?$/, async route => {
     requests.push(route.request().headers().range ?? "full");
     await route.fulfill({ status: 200, contentType: "application/pdf", body: "%PDF-1.7" });
   });
-  await entry(p, "电脑备份").click();
   await entry(p, "大图册.pdf").click();
   await expect(p.getByRole("alert").filter({ hasText: "文档读取失败" })).toBeVisible();
   expect(requests).toEqual(["bytes=0-262143"]);

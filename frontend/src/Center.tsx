@@ -202,7 +202,9 @@ export function Center({
     }
     if (
       kind === "books" &&
-      ["epub", "md", "txt", "online"].includes(v.format?.toLowerCase() ?? "")
+      ["epub", "mobi", "azw3", "kf8", "fb2", "cbz", "md", "txt", "online"].includes(
+        v.format?.toLowerCase() ?? "",
+      )
     ) {
       read(v);
       return;

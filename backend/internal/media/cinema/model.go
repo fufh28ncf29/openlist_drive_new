@@ -22,22 +22,25 @@ type Input struct {
 	Auto      bool     `json:"autoOrganize"`
 	Write     bool     `json:"writeback"`
 	Language  string   `json:"language"`
+	TmdbKey   string   `json:"tmdbApiKey,omitempty"`
+	TmdbBase  string   `json:"tmdbApiBase,omitempty"`
 }
 type Settings struct {
 	Input
-	Rev  string `json:"rev"`
-	Site string `json:"siteId"`
+	HasTmdbKey bool   `json:"hasTmdbKey,omitempty"`
+	Rev        string `json:"rev"`
+	Site       string `json:"siteId"`
 }
 
 func Defaults(site string) Settings {
-	return Settings{Input{[]string{}, "{title} ({year})", "{title} - S{season}E{episode}", false, false, "zh-CN"}, "0", site}
+	return Settings{Input: Input{Providers: []string{}, Movie: "{title} ({year})", Episode: "{title} - S{season}E{episode}", Language: "zh-CN"}, Rev: "0", Site: site}
 }
 func Providers(names []string) bool {
-	if names == nil || len(names) > 2 {
+	if names == nil || len(names) > 4 {
 		return false
 	}
 	for i, v := range names {
-		if v != "imdb" && v != "douban" || slices.Contains(names[:i], v) {
+		if v != "imdb" && v != "douban" && v != "tmdb" && v != "bangumi" || slices.Contains(names[:i], v) {
 			return false
 		}
 	}
@@ -45,6 +48,12 @@ func Providers(names []string) bool {
 }
 func (i Input) Valid() bool {
 	if !Providers(i.Providers) || !regexp.MustCompile(`^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$`).MatchString(i.Language) || len(i.Language) > 32 {
+		return false
+	}
+	if len(i.TmdbKey) > 256 || len(i.TmdbBase) > 256 {
+		return false
+	}
+	if i.TmdbBase != "" && !strings.HasPrefix(i.TmdbBase, "https://") {
 		return false
 	}
 	for _, s := range []string{i.Movie, i.Episode} {

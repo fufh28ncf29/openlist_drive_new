@@ -1,8 +1,8 @@
 # OpenList Drive New 待办与阶段交接
 
-2026-12-29 · [先读项目要求](../AGENTS.md) · [专项审计报告](ARCHITECTURE_AUDIT.md) · [重构计划](REFACTOR_PLAN.md) · [逐项对照 Glass](GLASS_COMPARISON.md) · [现有构建与进度](../PROGRESS.md)
+2026-12-30 · [先读项目要求](../AGENTS.md) · [成熟项目吸纳清单](MATURE_COMPONENTS_SCAN.md) · [专项审计报告](ARCHITECTURE_AUDIT.md) · [重构计划](REFACTOR_PLAN.md) · [逐项对照 Glass](GLASS_COMPARISON.md) · [现有构建与进度](../PROGRESS.md)
 
-已完成全项目底层架构与开源组件复用专项审计（[PR #6](https://github.com/fufh28ncf29/openlist_drive_new/pull/6)），并落地 **P0-R1（桌面官方预编译 `OpenList v4.2.10` + 移动端零裁剪 94 驱动 + 零篡改 `router.go` + 94/94 驱动对比门禁）**、**P0-R2（废除 21 驱动白名单 + 六类结构化原因码 + 停用项/局域网 HTTP 确认 + `Crypt`/`Alias`/`Chunk`/`Strm` 通用依赖 + 全量存储管理与远端存储管理）** 与 **iOS LiveContainer 深度优化（参考 Glass 延迟加载 `DriveEngine.framework` + `GODEBUG=asyncpreemptoff=1` + `MobileVLCKit 3.7.3`）**。下方勾选仅表示共享代码与自动化验证，四端真机、真实授权或真实旧库/生产站点验收均保持待实机状态。长期签名继续暂缓。
+已完成全项目底层架构与开源组件复用专项审计（[PR #6](https://github.com/fufh28ncf29/openlist_drive_new/pull/6)）、**P0-R1 / P0-R2 底层重构与 iOS LiveContainer 深度优化**（[PR #7](https://github.com/fufh28ncf29/openlist_drive_new/pull/7)），并完成**成熟开源项目与自有仓库全量扫描及 Wave 1 首批吸纳**（详见 [成熟项目吸纳清单](MATURE_COMPONENTS_SCAN.md)：Android `org.jellyfin.media3:media3-ffmpeg-decoder:1.6.1+2` 16 KB 对齐软解、吸纳 Glass `foliate-js` 四端电子书引擎支持 EPUB/MOBI/AZW3/KF8/FB2/CBZ、移植 Glass TMDB v3/Bangumi 刮削与网易云/QQ/LRCLIB 双语歌词、暴露 `OpenList v4.2.10` Bleve 索引与压缩包后缀能力）。下方勾选仅表示共享代码与自动化验证，四端真机、真实授权或真实旧库/生产站点验收均保持待实机状态。长期签名继续暂缓。
 
 | 阶段 | 交付目标 | 完成判据 |
 | --- | --- | --- |
@@ -72,14 +72,14 @@
 
 | 状态与编号 | 任务与依赖 | 改动入口 | 最小验收 |
 | --- | --- | --- | --- |
-| <a name="p1-01"></a>[ ] P1-01 待实机 | 后台扩展。依赖 P0-02。用户与权限（含变更复查与防锁死）、路径元信息、站点设置脱敏与安全白名单、驱动字段帮助与授权向导、未支持驱动原因与本机/远端区分（共享代码与 Go `-race` / Playwright / 真实内嵌内核联调已就绪；四端实机与生产远端 OpenList 待验） | `Mounts.tsx`、`AdminPanels.tsx`、`DriverForm.tsx`、`System.tsx`、`internal/openlist/admin.go`、`httpapi/admin.go`、`httpapi/sites.go`、`httpapi/mounts.go` | 普通用户与访客 403 拦截且前端无写入口；本机与远端清晰区分且远端不成为默认目标；权限修改经复查确认且硬防锁死管理员；未支持驱动展示原因；站点敏感项脱敏 |
+| <a name="p1-01"></a>[ ] P1-01 待实机 | 后台扩展。依赖 P0-02。用户与权限（含变更复查与防锁死）、路径元信息、站点设置脱敏与安全白名单（含 `search_index`/`auto_update_index`）、OpenList 内置 Bleve 全站索引构建/进度与压缩包引擎查询、驱动字段帮助与授权向导、未支持驱动原因与本机/远端区分（共享代码与 Go `-race` / Playwright / 真实官方内核联调已就绪；四端实机与生产远端 OpenList 待验） | `Mounts.tsx`、`AdminPanels.tsx`、`DriverForm.tsx`、`System.tsx`、`internal/openlist/admin.go`、`httpapi/admin.go`、`httpapi/sites.go`、`httpapi/mounts.go` | 普通用户与访客 403 拦截且前端无写入口；本机与远端清晰区分且远端不成为默认目标；权限修改经复查确认且硬防锁死管理员；未支持驱动展示原因；站点敏感项脱敏；索引与压缩包接口兼容开启/关闭两态 |
 | <a name="p1-02"></a>[ ] P1-02 代码与自动化已完成，待实机 | 独立 WebDAV、站点搜索、容量、站点及路径只读、限时分享与撤销、PDF 分段预览 | `Discovery.tsx`、`PDF.tsx`、`Shares.tsx`、`internal/openlist/webdav.go`、`httpapi/shares.go` | 真机核对 DAV 兼容性、跨挂载复制、只读目录上传及断线任务、普通账号权限与外部收件人撤销后访问。验证大 PDF 峰值内存和退出回收。无回收站时不承诺恢复 |
 | <a name="p1-03"></a>[ ] P1-03 待开发 | Windows CFAPI。依赖 P0-05。优先复现旧版下载后释放空间不同步 | `frontend/src-tauri/src/` 增加 Windows 适配，Go 管理任务和状态；参考 Glass `OpenListDrive.CloudFiles` | 注册根、多挂载、占位、按需读取、固定离线、释放和外部编辑回传。释放后核对磁盘占用、系统状态与应用状态，脏文件拒绝释放，重启后仍一致 |
 | <a name="p1-04"></a>[ ] P1-04 待开发 | macOS Finder。依赖 P0-05。优先无付费签名的 WebDAV 或经检测可用的 rclone 路径 | Tauri macOS 适配、`internal/tools`、`internal/sync`；参考 Glass `WebDAVMountManager.swift` | 多卷挂载和卸载、Finder 拖入、外部编辑、离线恢复可复测。缺工具或权限能回退，默认不对局域网开放 |
 | <a name="p1-05"></a>[ ] P1-05 部分 | 任意授权目录、变化监听、递归上传下载、限速、批量控制、速度与 ETA。依赖 P0-05 | `Sync.tsx`、`Panels.tsx`、`internal/jobs`、`internal/transfer`、宿主目录授权 | 嵌套目录暂停续传、断电重试、重名和磁盘不足不丢原件。验证 Windows 大小写冲突、macOS 权限撤销及移动端挂起 |
-| <a name="p1-06"></a>[ ] P1-06 部分 | 自摄缺项补齐优先。影视库再做 TMDB/Bangumi 可选来源、候选与单片匹配 | `Cinema.tsx`、`internal/media/cinema`、`httpapi/cinema_*.go` | 分别测试 NFO 和海报齐全、各缺一个、全缺四种情况。已有文件不覆盖，自摄零外查，显式授权才补写。影视纠错只改目标影片，冲突可回退 |
-| <a name="p1-07"></a>[ ] P1-07 部分 | 从目录开始跨页连续播放，后台音频会话、锁屏和耳机控制，再扩展歌手专辑与多源歌词 | `Center.tsx`、`Music.tsx`、`internal/media/music`、平台媒体会话 | 从分页末曲播放能自动取下一页，切页面和锁屏不重播。来电暂停恢复、拔耳机、歌单重启可复测。无同意不联网查词，来源失败保留本地 LRC |
-| <a name="p1-08"></a>[ ] P1-08 部分 | 扩展 Legado 兼容与阅读器。优先规则诊断、正文和目录，再做排版、全文搜索、多色批注、导出、双栏与朗读 | `Books.tsx`、`internal/media/books`、`httpapi/sources.go`，参考 Glass 共享阅读器 | 用固定合法测试源跑导入、搜索、书架、目录、正文和更新。逐类报告支持率与失败规则；不直接执行陌生脚本。重开保留进度、批注及导出结果 |
+| <a name="p1-06"></a>[ ] P1-06 部分（Wave 1 已补齐 TMDB v3 + Bangumi） | 自摄缺项补齐优先；影视库已移植 Glass TMDB v3（支持脱敏 API Key）+ Bangumi 官方 API 候选与详情（与豆瓣/IMDb 并列），仍待补齐个人库缺项写回 | `Cinema.tsx`、`internal/media/cinema`、`httpapi/cinema_*.go` | 分别测试 NFO 和海报齐全、各缺一个、全缺四种情况。已有文件不覆盖，自摄零外查，显式授权才补写。影视纠错只改目标影片，冲突可回退 |
+| <a name="p1-07"></a>[ ] P1-07 部分（Wave 1 已补齐网易云/QQ/LRCLIB 双语歌词） | 已移植 Glass 多源同步双语歌词（本地优先 `auto` + 按需 `online`/`lrclib`/`netease`/`qq` 与译文对齐）；仍待补齐跨页连续播放、后台音频会话与锁屏/耳机控制 | `Center.tsx`、`Music.tsx`、`internal/media/music`、平台媒体会话 | 从分页末曲播放能自动取下一页，切页面和锁屏不重播。来电暂停恢复、拔耳机、歌单重启可复测。无同意不联网查词，来源失败保留本地 LRC |
+| <a name="p1-08"></a>[ ] P1-08 部分（Wave 1 已吸纳 Glass `foliate-js` 阅读器） | 已直接吸纳 Glass `shared/book-reader`（`foliate-js` 16 模块）落地 `FoliateReader.tsx`，支持 EPUB/MOBI/AZW3/KF8/FB2/CBZ 原版排版、4 主题、单双栏/滚动、TOC、全文搜索与多色 CFI 批注书签（保留纯文本切换）；仍待扩展 Legado 规则与朗读/导出 | `FoliateReader.tsx`、`Books.tsx`、`frontend/public/book-reader/`、`internal/media/books`、`httpapi/sources.go` | 用固定合法测试源跑导入、搜索、书架、目录、正文和更新。逐类报告支持率与失败规则；不直接执行陌生脚本。重开保留进度、批注及导出结果 |
 | <a name="p1-09"></a>[ ] P1-09 部分 | DSM、QuickConnect、容器日志/镜像/网络、File Station、Tailscale 与下载双通道 | [NAS 约定](../backend/internal/nas/README.md)、`Nas.tsx`、`httpapi/downloads.go` | OTP、路由身份校验、容器操作确认、路径映射可测。本机和 NAS 同时连接不串任务；qB 移除保留数据；提交超时先查状态；OpenList 转存结果独立验收 |
 | <a name="p1-10"></a>[ ] P1-10 待开发 | Synology Photos。依赖 P0-06 和 P1-09 的只读会话 | Go NAS 适配、统一照片索引、`Center.tsx` 与 `Media.tsx` | 个人与共享空间、相册、人物、地点、主题分页可查。两来源标识明确，缺权限时不越权，重复照片可追溯，不另建整套相册页面 |
 

@@ -126,7 +126,10 @@ function LyricsView({
           <option value="auto">本地歌词优先</option>
           <option value="sibling">同目录 LRC</option>
           <option value="embedded">内嵌歌词</option>
+          <option value="online">联网依次查询（LRCLIB / 网易云 / QQ）</option>
           <option value="lrclib">联网查询 LRCLIB</option>
+          <option value="netease">联网查询 网易云音乐（双语）</option>
+          <option value="qq">联网查询 QQ 音乐（双语）</option>
         </select>
         {q.error ? (
           "读取歌词失败"

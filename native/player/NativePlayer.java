@@ -11,6 +11,7 @@ import android.widget.Toast;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.ui.PlayerView;
 import java.lang.ref.WeakReference;
@@ -52,7 +53,10 @@ public final class NativePlayer {
                 .setUsage(androidx.media3.common.C.USAGE_MEDIA)
                 .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE)
                 .build();
-            ExoPlayer player = new ExoPlayer.Builder(a)
+            DefaultRenderersFactory renderers = new DefaultRenderersFactory(a)
+                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+                .setEnableDecoderFallback(true);
+            ExoPlayer player = new ExoPlayer.Builder(a, renderers)
                 .setAudioAttributes(audio, true)
                 .setHandleAudioBecomingNoisy(true)
                 .build();

@@ -64,7 +64,13 @@ func (v HighlightInput) Valid(parts []Part) bool {
 		return false
 	}
 	if v.CFI != "" {
-		if v.Chapter == "" || v.Page != nil || ValidateCFI(v.CFI) != nil {
+		if v.Page != nil || ValidateCFI(v.CFI) != nil {
+			return false
+		}
+		if len(parts) == 0 {
+			return true
+		}
+		if v.Chapter == "" {
 			return false
 		}
 	}
@@ -80,7 +86,7 @@ func (v HighlightInput) Valid(parts []Part) bool {
 }
 func Supported(name string) bool {
 	switch strings.ToLower(path.Ext(name)) {
-	case ".txt", ".md", ".epub", ".pdf", ".mobi", ".azw3":
+	case ".txt", ".md", ".epub", ".pdf", ".mobi", ".azw3", ".kf8", ".fb2", ".cbz":
 		return true
 	}
 	return false

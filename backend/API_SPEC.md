@@ -75,6 +75,9 @@ Ticket = {ticket:str,expiresAt:Time}
 |DELETE /sites/{siteId}/metas/{id}|-|Ok|删除路径元信息，需 If-Match（仅管理员）|
 |GET /sites/{siteId}/site-settings|-|SiteSettingsSnapshot|站点设置快照，私密项自动脱敏并标明只读原因（仅管理员）|
 |PUT /sites/{siteId}/site-settings|{items:SiteSettingUpdate[]}|SiteSettingsSnapshot|保存安全白名单站点设置，需 If-Match（敏感/只读项返回 422）|
+|GET /sites/{siteId}/index|-|IndexProgress|查询 OpenList 内置全站索引状态与已索引对象数（仅管理员）|
+|POST /sites/{siteId}/index|{action:"build/update/stop/clear",paths?:str[],maxDepth?:int}|IndexProgress|触发 OpenList 内置全站索引重建、增量更新、停止或清空（仅管理员）|
+|GET /sites/{siteId}/archive-extensions|-|str[]|查询当前 OpenList 内核支持在线解析的压缩包后缀列表（仅管理员）|
 
 ```text
 Status = {instanceId:ID,version:str,apiVersion:"v1",ready:bool,seq:U,kernel:Kernel,capabilities:Map<bool>,tools:Tool[]}
@@ -105,11 +108,14 @@ MetaInput = {path:str,password?:str,clearPassword?:bool,passwordSub:bool,write:b
 SiteSetting = {key:str,value:str,type:str,options?:str[],group:str,help?:str,writable:bool,redacted?:bool,readonlyReason?:str}
 SiteSettingsSnapshot = {rev:Rev,items:SiteSetting[]}
 SiteSettingUpdate = {key:str,value:str}
+IndexProgress = {enabled:bool,objCount:int,isDone:bool,lastDoneTime?:str,error?:str}
 ```
 
 capabilities 固定键包含 localKernel、systemSQLite、range、rclone、ffmpeg、ffprobe、trash、versions、remoteLyrics、bookSources、nas。Storage 的 mountPath 仅指 OpenList 内部虚拟目录。options 仅允许驱动声明的非秘密字段。远端连接默认 HTTPS，回环和获明确授权的局域网站点除外。重定向不得将认证头跨源转发。
 
-本机与显式切换后的远端管理员站点均支持驱动查看、存储管理（列表、新建、编辑、启停、移除、`POST /v1/sites/{siteId}/storages/reload` 全部重载）、`GET /v1/sites/{siteId}/offline-tools` 动态离线工具列表及官方备份恢复；仅系统托管的 `/本机文件`（`system: true`）受保护不可覆盖或删除。修改和移除需 If-Match，移除只解绑并清理目录索引。上游保存凭据，前端响应不返回密码、任意 addition 或驱动错误文本。loaded 表示驱动已加载，连接在实际打开目录时验证。对非系统挂载均可 PUT `{"enabled":bool}` 切换状态或调整 `cacheMinutes`，仍需 If-Match。
+本机与显式切换后的远端管理员站点均支持驱动查看、存储管理（列表、新建、编辑、启停、移除、`POST /v1/sites/{siteId}/storages/reload` 全部重载）、`GET /v1/sites/{siteId}/offline-tools` 动态离线工具列表、`GET /v1/sites/{siteId}/archive-extensions` 压缩包后缀列表、`GET/POST /v1/sites/{siteId}/index` 内置 Bleve 全站索引控制及官方备份恢复；仅系统托管的 `/本机文件`（`system: true`）受保护不可覆盖或删除。修改和移除需 If-Match，移除只解绑并清理目录索引。上游保存凭据，前端响应不返回密码、任意 addition 或驱动错误文本。loaded 表示驱动已加载，连接在实际打开目录时验证。对非系统挂载均可 PUT `{"enabled":bool}` 切换状态或调整 `cacheMinutes`，仍需 If-Match。
+
+影院刮削 `providers` 现支持 `tmdb`、`bangumi`、`douban`、`imdb`（个人自摄库继续严禁外查；`tmdbApiKey` 仅写不回显并以 `hasTmdbKey` 标识）。音乐歌词 `GET /v1/music/tracks/{id}/lyrics?source=` 现支持 `auto`（仅本地优先）、`sibling`、`embedded`、`lrclib`、`netease`（双语翻译）、`qq`（双语翻译）与 `online`（按序回退）。图书中心支持 `.txt/.md/.epub/.pdf/.mobi/.azw3/.kf8/.fb2/.cbz`，其中 EPUB/MOBI/AZW3/KF8/FB2/CBZ 默认由内嵌 `foliate-js` 原版渲染，并支持 CFI 进度与书签同步。
 
 官方备份 JSON 在前端预览，按选中项逐一 POST，使用独立 Idempotency-Key。BackupMount 为 backend/internal/openlist/restore.go 中定义的字段子集，支持保留 `disabled`、`remark`、`web_proxy`、`webdav_policy`、`down_proxy_url` 及局域网确认标记 `allowLanHttp`。服务端已废除硬编码驱动白名单，实时核验运行中 OpenList 内核已注册驱动（87 包 / 94 驱动）、`Local` 沙盒路径隔离、局域网 HTTP 显式确认与 `Crypt`/`Alias`/`Chunk`/`Strm` 依赖顺序，并严格区分六类结构化错误码：`driver_not_registered`、`platform_sandbox_restricted`、`auth_required`、`invalid_config`、`client_feature_pending`、`data_safety_risk`。DriverField 来自内核 `/api/admin/driver/list` 定义，所有官方及未来新增驱动均动态渲染表单并自动推断 `guide` 授权步骤。
 

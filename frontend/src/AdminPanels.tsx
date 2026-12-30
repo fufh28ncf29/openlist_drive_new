@@ -754,6 +754,14 @@ export function MetasPanel({
   );
 }
 
+type IndexProgress = {
+  enabled: boolean;
+  objCount: number;
+  isDone: boolean;
+  lastDoneTime?: string;
+  error?: string;
+};
+
 export function SiteSettingsPanel({
   siteId,
   onBusy,
@@ -762,7 +770,10 @@ export function SiteSettingsPanel({
   onBusy: (busy: boolean) => void;
 }) {
   const path = "/sites/" + siteId + "/site-settings";
+  const indexPath = "/sites/" + siteId + "/index";
   const snap = useResource<SiteSettingsSnapshot>(path);
+  const indexInfo = useResource<IndexProgress>(indexPath);
+  const archiveExts = useResource<string[]>("/sites/" + siteId + "/archive-extensions");
   const w = useWork();
   const [edits, setEdits] = useState<Record<string, string>>({});
 
@@ -788,6 +799,23 @@ export function SiteSettingsPanel({
     }, "站点设置已保存");
   }
 
+  function runIndexAction(action: "build" | "update" | "stop" | "clear", label: string) {
+    if (action === "clear" && !window.confirm("确认清空该站点的全站搜索索引？不会删除网盘文件。")) {
+      return;
+    }
+    void w.run(async () => {
+      onBusy(true);
+      try {
+        await write(indexPath, { action }, "POST");
+        await indexInfo.refetch();
+      } finally {
+        onBusy(false);
+      }
+    }, label);
+  }
+
+  const idx = indexInfo.data;
+
   return (
     <div className="work-stack">
       <div className="work-row">
@@ -803,6 +831,63 @@ export function SiteSettingsPanel({
       <small>
         仅开放白名单内的安全站点项；令牌、密钥与脚本注入项均由后端自动脱敏或锁定为只读。
       </small>
+      <div className="work-block">
+        <div className="work-row">
+          <strong>全站搜索索引与压缩包能力</strong>
+          <button
+            className="btn"
+            disabled={w.busy}
+            onClick={() => void indexInfo.refetch()}
+          >
+            刷新状态
+          </button>
+        </div>
+        <small>
+          {idx
+            ? idx.enabled
+              ? `索引状态：${idx.isDone ? "已完成" : "构建中"} · 已索引 ${idx.objCount} 项${idx.lastDoneTime ? ` · 上次完成 ${idx.lastDoneTime}` : ""}${idx.error ? ` · 错误：${idx.error}` : ""}`
+              : "当前站点未开启 OpenList 搜索索引（可在后台配置 search_index 为 bleve / database 启用）。"
+            : "正在查询索引状态…"}
+        </small>
+        {idx?.enabled && (
+          <div className="work-actions flex-wrap">
+            <button
+              className="btn"
+              disabled={w.busy || !idx.isDone}
+              onClick={() => runIndexAction("build", "已启动全站索引重建")}
+            >
+              重建索引
+            </button>
+            <button
+              className="btn"
+              disabled={w.busy || !idx.isDone}
+              onClick={() => runIndexAction("update", "已启动索引增量更新")}
+            >
+              增量更新
+            </button>
+            <button
+              className="btn"
+              disabled={w.busy || idx.isDone}
+              onClick={() => runIndexAction("stop", "已请求停止索引")}
+            >
+              停止构建
+            </button>
+            <button
+              className="btn"
+              disabled={w.busy}
+              onClick={() => runIndexAction("clear", "已清空全站索引")}
+            >
+              清空索引
+            </button>
+          </div>
+        )}
+        {archiveExts.data && archiveExts.data.length > 0 && (
+          <small className="break-all">
+            内核压缩包引擎已就绪（{archiveExts.data.length} 种格式）：{archiveExts.data.slice(0, 12).join("、")}
+            {archiveExts.data.length > 12 ? " 等" : ""}
+          </small>
+        )}
+      </div>
       {snap.error ? (
         <Empty error={snap.error} retry={() => snap.refetch()} />
       ) : !snap.data ? (

@@ -236,6 +236,8 @@ func (s *server) adminRequest(w response, r *http.Request, route, site string, v
 		return s.adminMetas(ctx, w, r, route, site, a.client, raw)
 	case "site-settings":
 		return s.adminSiteSettings(ctx, w, r, site, a.client, raw)
+	case "index":
+		return s.adminIndex(ctx, w, r, site, a.client, raw)
 	default:
 		w.fail(404, "not_found")
 		return 0, nil
@@ -486,4 +488,44 @@ func (s *server) adminSiteSettings(ctx context.Context, w response, r *http.Requ
 	}
 	_ = s.Store.Batch(ctx, audit(w.id, "openlist.settings.update", fmt.Sprintf("site=%s keys=%s", site, strings.Join(keys, ","))))
 	return 200, updated
+}
+
+func (s *server) adminIndex(ctx context.Context, w response, r *http.Request, site string, c openlist.Client, raw []byte) (int, any) {
+	if r.Method == "GET" {
+		progress, err := c.IndexProgress(ctx)
+		if err != nil {
+			remoteError(w, err)
+			return 0, nil
+		}
+		return 200, progress
+	}
+	var in struct {
+		Action   string   `json:"action"`
+		Paths    []string `json:"paths,omitempty"`
+		MaxDepth int      `json:"maxDepth,omitempty"`
+	}
+	if wire.Object(raw, &in) != nil {
+		w.fail(400, "invalid_request")
+		return 0, nil
+	}
+	if !allowed("build, update, stop, clear", in.Action) || len(in.Paths) > 64 || in.MaxDepth < 0 || in.MaxDepth > 100 {
+		w.fail(422, "validation_failed")
+		return 0, nil
+	}
+	for _, p := range in.Paths {
+		if !files.Path(p) {
+			w.fail(422, "validation_failed")
+			return 0, nil
+		}
+	}
+	if err := c.IndexAction(ctx, in.Action, in.Paths, in.MaxDepth); err != nil {
+		remoteError(w, err)
+		return 0, nil
+	}
+	_ = s.Store.Batch(ctx, audit(w.id, "openlist.index."+in.Action, fmt.Sprintf("site=%s", site)))
+	progress, err := c.IndexProgress(ctx)
+	if err != nil {
+		return 200, map[string]any{"ok": true, "action": in.Action}
+	}
+	return 200, progress
 }

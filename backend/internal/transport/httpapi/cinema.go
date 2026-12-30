@@ -125,6 +125,9 @@ func (s *server) cinemaRequest(w response, r *http.Request, p []string, key stri
 				bad()
 				return
 			}
+			if strings.TrimSpace(in.TmdbKey) == "" && cfg.TmdbKey != "" {
+				in.TmdbKey = cfg.TmdbKey
+			}
 			cfg.Input = in
 			cfg.Rev = photos.Next(cfg.Rev)
 			if err = s.Store.Batch(ctx, store.Change{Bucket: cinemaBucket(site, "settings"), ID: "current", Value: cfg}); err != nil {
@@ -133,8 +136,11 @@ func (s *server) cinemaRequest(w response, r *http.Request, p []string, key stri
 			}
 			s.cinemaChanged(w.id, site, "")
 		}
+		pub := cfg
+		pub.HasTmdbKey = strings.TrimSpace(cfg.TmdbKey) != ""
+		pub.TmdbKey = ""
 		w.Header().Set("ETag", strconv.Quote(cfg.Rev))
-		w.send(200, "data", cfg)
+		w.send(200, "data", pub)
 	case "watched":
 		var in struct {
 			Watched *bool  `json:"watched"`
@@ -196,18 +202,27 @@ func (s *server) cinemaRequest(w response, r *http.Request, p []string, key stri
 		}
 		pageOf(w, r, plan.Rows)
 	case "candidates":
-		names := []string{"douban", "imdb"}
+		var pcfg c.ProviderConfig
+		if siteID := q.Get("siteId"); siteID != "" {
+			if cfg, err := s.policy(ctx, siteID); err == nil {
+				pcfg = c.ProviderConfig{TmdbAPIKey: cfg.TmdbKey, TmdbAPIBase: cfg.TmdbBase}
+			}
+		}
+		names := []string{"bangumi", "douban", "imdb"}
+		if pcfg.TmdbAPIKey != "" || os.Getenv("DRIVE_TMDB_API_KEY") != "" {
+			names = append([]string{"tmdb"}, names...)
+		}
 		if q.Has("provider") {
 			names = []string{q.Get("provider")}
 		}
 		y, e := strconv.Atoi(q.Get("year"))
 		id := q.Get("externalId")
 		term := strings.TrimSpace(q.Get("q"))
-		if !queryOK(q, "cursor, limit, q, provider, year, externalId") || !c.Providers(names) || q.Has("year") && (e != nil || y < 1800 || y > 2200) || term == "" && id == "" || len(term) > 512 || id != "" && !slices.ContainsFunc(names, func(n string) bool { return c.ValidID(n, id) }) {
+		if !queryOK(q, "cursor, limit, q, provider, year, externalId, siteId") || !c.Providers(names) || q.Has("year") && (e != nil || y < 1800 || y > 2200) || term == "" && id == "" || len(term) > 512 || id != "" && !slices.ContainsFunc(names, func(n string) bool { return c.ValidID(n, id) }) {
 			bad()
 			return
 		}
-		list, err := c.Search(ctx, names, term, y, id)
+		list, err := c.SearchWith(ctx, pcfg, names, term, y, id)
 		if err != nil {
 			w.fail(422, "capability_unavailable")
 			return

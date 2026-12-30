@@ -103,6 +103,17 @@ func assertFullDriverParityAndRestore(t *testing.T, baseURL, token string) {
 		t.Fatalf("expected non-empty offline download tools, got %+v (%v)", toolsResp.Data, err)
 	}
 
+	// Verify internal/archive is loaded and exposed via /sites/local/archive-extensions.
+	var archiveResp struct {
+		Data []string `json:"data"`
+	}
+	if err := json.Unmarshal(do("GET", "/sites/local/archive-extensions", "", "", 200), &archiveResp); err != nil || len(archiveResp.Data) < 10 {
+		t.Fatalf("expected full official archive extensions (>=10), got %d (%v)", len(archiveResp.Data), err)
+	}
+
+	// Verify /sites/local/index progress endpoint works cleanly (even when search_index defaults to none).
+	do("GET", "/sites/local/index", "", "", 200)
+
 	// Verify reload_all endpoint works on real OpenList kernel.
 	do("POST", "/sites/local/storages/reload", `{}`, "parity-reload-all", 200)
 
