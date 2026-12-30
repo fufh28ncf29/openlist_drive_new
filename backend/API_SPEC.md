@@ -178,11 +178,11 @@ capabilities 固定键包含 localKernel、systemSQLite、range、rclone、ffmpe
 |DELETE /sites/{siteId}/shares/{id}|-|Ok|撤销分享|
 
 ```text
-ListQ = Path & PageQ & {sort?:"name/size/modified",order?:"asc/desc",foldersFirst?:bool}
+ListQ = Path & PageQ & {sort?:"name/size/modified",order?:"asc/desc",foldersFirst?:bool,groupMedia?:bool}
 SearchQ = Path & PageQ & {q:str,scope?:"index/remote",kind?:str,tags?:str[]}
 RemoteHits = {items:{name:str,path:str,kind:str,size:str|null}[],total:int,next:str|null}
 Capacity = {totalBytes:str,usedBytes:str,freeBytes:str}
-File = Ref & Path & {name:str,kind:"folder/photo/video/audio/book/document/other",size:U?,modifiedAt:Time?,mime:str?,hasThumb:bool,favorite:bool,actions:str[]}
+File = Ref & Path & {name:str,kind:"folder/photo/video/audio/book/document/other",size:U?,modifiedAt:Time?,mime:str?,hasThumb:bool,favorite:bool,actions:str[],poster?:(Ref & {name:str,size:U?})}
 Scan = Path & {recursive:bool,mode:"full/incremental"}
 IndexState = Path & {snapshot:ID?,complete:bool,updatedAt:Time?,count:U,jobId:ID?}
 Operation = {action:"rename/copy/move/trash/delete",items:FileOp[],collision:"fail/keepBoth/replace",confirmPermanent?:bool}
@@ -211,6 +211,7 @@ destination 是含新名称的完整目标，仅 rename/copy/move 必填。跨�
 |POST /jobs/{id}/actions|JobAction|Job|请求暂停、恢复、取消或重试|
 |GET /artifacts/{id}|-|Bytes|下载导出物，过期 410|
 |DELETE /artifacts/{id}|-|Ok|提前清理|
+|POST /folder-downloads|{fileId:ID,rev:Rev}|202 Job|递归下载当前目录，包含空目录、NFO 和封面。目标由宿主决定，客户端不能传入本机路径|
 |POST /transfers|Transfer|202 Job|本地与站点间上传、下载或站点间复制|
 |POST /uploads|UploadInput|201 Upload|无本机授权路径时创建分片会话|
 |GET /uploads/{id}|-|Upload|断点查询|
@@ -233,7 +234,7 @@ destination 是含新名称的完整目标，仅 rename/copy/move 必填。跨�
 ```text
 JobQ = PageQ & {siteId?:ID,kind?:str,state?:State,parentId?:ID}
 State = "queued/running/waiting/paused/cancelling/cancelled/succeeded/partial/failed"
-Job = Ref & {kind:str,siteId?:ID,parentId?:ID,state:State,phase:str,progress:Progress,createdAt:Time,updatedAt:Time,actions:str[],problem?:Problem,artifact?:Artifact,plan?:PlanRef}
+Job = Ref & {kind:str,siteId?:ID,parentId?:ID,libraryId?:ID,folder?:str,state:State,phase:str,progress:Progress,createdAt:Time,updatedAt:Time,actions:str[],problem?:Problem,artifact?:Artifact,plan?:PlanRef}
 Progress = {done:U,total:U?,unit:"bytes/items/steps",bytesPerSecond?:U}
 Result = {itemId:ID,label:str,outcome:"ok/skipped/failed/rolledBack",fileId?:ID,problem?:Problem,before?:str,after?:str}
 JobAction = {action:"pause/resume/cancel/retry",rev:Rev}
@@ -587,3 +588,9 @@ HTTP 409 计划过期，不自动覆盖目标。
 ```json
 {"requestId":"r3","error":{"code":"stale_plan","message":"源文件已变化，请重新生成改名计划。","retryable":false}}
 ```
+
+## 文件配对和后台任务补充（PR #10）
+
+- `GET /files?groupMedia=true` 按同一目录快照配对，再排序分页。命中的视频返回 `poster`，图片读取使用海报自己的 `id` 与 `rev`。切换展示模式后必须重置游标。未传参数或传 `false` 返回原始目录，搜索、同步、相册和下载也保留原始文件。
+- `POST /folder-downloads` 要求与其他写请求相同的幂等键。返回 `kind=folder.download` 和只读展示字段 `folder`。枚举阶段总数未知，下载阶段按文件数计。单任务最多十万项，拒绝非法路径和大小写冲突，不覆盖已存在的不同大小文件。暂停、取消、重试走通用任务接口，取消保留已写入的文件。
+- `library.scan`、`cinema.scan` 和两类 `collection.scan` 各有独立执行队列，返回 `libraryId`。提交后即可关闭表单，不需要轮询至成功才能继续添加。调用方按库展示状态，收到资料库变化后刷新内容。单独的文件操作队列仍按顺序运行。

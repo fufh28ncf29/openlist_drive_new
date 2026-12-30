@@ -1,1 +1,1 @@
-2026-12-30 • Wave 1 + Wave 2 mature components • all four clients • Android Jellyfin FFmpeg 16KB, foliate-js, bilingual lyrics, TMDB/Bangumi, desktop rclone/Finder mounts, full Synology DSM & Photos, FFmpeg 8.1.4 + uosc/thumbfast, imagemeta, fsnotify & PDF text layer
+2026-12-30 • All four clients • Independent center scans, local video artwork, recursive folder downloads, compact playback controls and launcher icons • PR #10
