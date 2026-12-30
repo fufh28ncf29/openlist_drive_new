@@ -510,10 +510,23 @@ function sampleEpub() {
     return (c ^ 0xffffffff) >>> 0;
   };
   const files: [string, string][] = [
-    ["META-INF/container.xml", `<container><rootfiles><rootfile full-path="OPS/content.opf"/></rootfiles></container>`],
-    ["OPS/content.opf", `<package><metadata><title>旅途书稿</title><creator>测试</creator></metadata><manifest><item id="c1" href="ch1.xhtml"/><item id="c2" href="ch2.xhtml"/></manifest><spine><itemref id="sp1" idref="c1"/><itemref id="sp2" idref="c2"/></spine></package>`],
-    ["OPS/ch1.xhtml", `<html><head><title>第一章</title></head><body><h1>第一章 启程</h1><p>清晨出发。</p></body></html>`],
-    ["OPS/ch2.xhtml", `<html><head><title>第二章</title></head><body><h2>第二章 湖畔</h2><p id="intro">山谷里的风吹过湖面，夜色渐浓。</p></body></html>`],
+    ["mimetype", "application/epub+zip"],
+    [
+      "META-INF/container.xml",
+      `<?xml version="1.0" encoding="utf-8"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`,
+    ],
+    [
+      "OPS/content.opf",
+      `<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">test-book-1</dc:identifier><dc:title>旅途书稿</dc:title><dc:creator>测试</dc:creator><dc:language>zh-CN</dc:language></metadata><manifest><item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="ch2.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref id="sp1" idref="c1"/><itemref id="sp2" idref="c2"/></spine></package>`,
+    ],
+    [
+      "OPS/ch1.xhtml",
+      `<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>第一章</title></head><body><h1>第一章 启程</h1><p>清晨出发。</p></body></html>`,
+    ],
+    [
+      "OPS/ch2.xhtml",
+      `<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>第二章</title></head><body><h2>第二章 湖畔</h2><p id="intro">山谷里的风吹过湖面，夜色渐浓。</p></body></html>`,
+    ],
   ];
   const localParts: Buffer[] = [];
   const centralParts: Buffer[] = [];
@@ -630,6 +643,7 @@ test("Glass EPUB CFI bookmarks, duplicate scope check, reader restore and atomic
   await p.getByLabel("媒体目录").selectOption({ label: "/工作项目 · 1" });
   await p.getByText("旅途书稿", { exact: true }).click();
   await expect(p.getByText(/引擎：foliate-js \(EPUB\)/)).toBeVisible({ timeout: 15000 });
+  await expect(p.locator('.foliate-shell[data-ready="true"]')).toBeVisible({ timeout: 15000 });
   await expect(p.locator("foliate-view")).toBeVisible();
   await button(p, "书签").click();
   await expect(button(p, "来自Glass的旧书签")).toBeVisible();

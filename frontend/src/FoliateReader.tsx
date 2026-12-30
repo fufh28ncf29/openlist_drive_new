@@ -121,7 +121,10 @@ function ensureFoliate(): Promise<void> {
         const modUrl = new URL("/book-reader/view.js", window.location.origin).href;
         await import(/* @vite-ignore */ modUrl);
       }
-    })();
+    })().catch((err) => {
+      foliateLoaded = null;
+      throw err;
+    });
   }
   return foliateLoaded;
 }
@@ -367,7 +370,7 @@ export function FoliateReader({
     theme !== "auto" ? { background: THEMES[theme].bg, color: THEMES[theme].fg } : undefined;
 
   return (
-    <div className="foliate-shell">
+    <div className="foliate-shell" data-ready={ready ? "true" : "false"}>
       <div className="work-actions flex-wrap">
         <IconButton
           label="上一页"
