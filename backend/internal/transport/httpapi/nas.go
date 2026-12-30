@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/jobs"
@@ -28,6 +29,8 @@ func nasMethods(p []string) string {
 	switch strings.Join(p, "/") {
 	case "nas/devices", "downloads":
 		return "GET, POST"
+	case "nas/quickconnect/resolve":
+		return "POST"
 	case "cache", "diagnostics/logs", "diagnostics/audit":
 		return "GET"
 	case "cache/clear", "diagnostics/export":
@@ -52,7 +55,15 @@ func nasMethods(p []string) string {
 			switch p[3] {
 			case "login", "logout", "probe":
 				return "POST"
-			case "containers", "storage", "peers":
+			case "containers", "storage", "peers", "images", "networks", "projects", "files":
+				return "GET"
+			}
+		}
+		if len(p) == 5 {
+			if p[3] == "containers" && p[4] == "logs" {
+				return "GET"
+			}
+			if p[3] == "photos" && allowed("capabilities, items, albums, people, places, themes, thumbnail", p[4]) {
 				return "GET"
 			}
 		}
@@ -214,11 +225,49 @@ func (s *server) nasRequest(w response, r *http.Request, p []string, key string)
 		return
 	}
 	allowedQ := ""
-	if len(p) == 4 && (p[3] == "containers" || p[3] == "peers") {
-		allowedQ = "limit, cursor"
+	if len(p) == 4 {
+		switch p[3] {
+		case "containers", "peers", "images", "networks", "projects":
+			allowedQ = "limit, cursor"
+		case "files":
+			allowedQ = "path, offset, limit"
+		}
+	} else if len(p) == 5 {
+		switch {
+		case p[3] == "containers" && p[4] == "logs":
+			allowedQ = "name, limit"
+		case p[3] == "photos" && p[4] == "items":
+			allowedQ = "space, albumId, personId, placeId, themeId, folderId, q, offset, limit"
+		case p[3] == "photos" && p[4] == "albums":
+			allowedQ = "offset, limit"
+		case p[3] == "photos" && allowed("people, places, themes", p[4]):
+			allowedQ = "space"
+		case p[3] == "photos" && p[4] == "thumbnail":
+			allowedQ = "space, unitId, cacheKey, size"
+		}
 	}
 	if !queryOK(r.URL.Query(), allowedQ) {
 		w.fail(400, "invalid_request")
+		return
+	}
+	if p[1] == "quickconnect" && len(p) == 3 && p[2] == "resolve" {
+		var in struct {
+			ID         string `json:"quickConnectId"`
+			AllowRelay bool   `json:"allowRelay"`
+		}
+		if _, ok := decodeBody(w, r, &in); !ok {
+			return
+		}
+		if !nas.IsQuickConnectID(in.ID) {
+			w.fail(422, "validation_failed")
+			return
+		}
+		res, err := nas.NewQuickConnectResolver().Resolve(ctx, in.ID, in.AllowRelay)
+		if err != nil {
+			workError(w, err)
+			return
+		}
+		w.send(200, "data", res)
 		return
 	}
 	if r.Method != "GET" {
@@ -318,6 +367,96 @@ func (s *server) nasRequest(w response, r *http.Request, p []string, key string)
 		w.send(202, "data", j)
 		return
 	}
+	q := r.URL.Query()
+	parseInt := func(name string, def int) int {
+		if raw := q.Get(name); raw != "" {
+			if n, err := strconv.Atoi(raw); err == nil {
+				return n
+			}
+		}
+		return def
+	}
+	if len(p) == 5 {
+		if svc.Kind != "dsm" {
+			w.fail(422, "capability_unavailable")
+			return
+		}
+		if p[3] == "containers" && p[4] == "logs" {
+			v, e := a.ContainerLogs(ctx, q.Get("name"), parseInt("limit", 120))
+			if e != nil {
+				workError(w, e)
+				return
+			}
+			w.send(200, "data", v)
+			return
+		}
+		if p[3] == "photos" {
+			switch p[4] {
+			case "capabilities":
+				v, e := a.PhotosCapabilities(ctx)
+				if e != nil {
+					workError(w, e)
+					return
+				}
+				w.send(200, "data", v)
+			case "items":
+				v, e := a.PhotosItems(ctx, nas.PhotoQuery{
+					Space:    q.Get("space"),
+					Offset:   parseInt("offset", 0),
+					Limit:    parseInt("limit", 100),
+					AlbumID:  parseInt("albumId", 0),
+					PersonID: parseInt("personId", 0),
+					PlaceID:  parseInt("placeId", 0),
+					ThemeID:  parseInt("themeId", 0),
+					FolderID: parseInt("folderId", 0),
+					Keyword:  q.Get("q"),
+				})
+				if e != nil {
+					workError(w, e)
+					return
+				}
+				w.send(200, "data", v)
+			case "albums":
+				v, e := a.PhotosAlbums(ctx, parseInt("offset", 0), parseInt("limit", 200))
+				if e != nil {
+					workError(w, e)
+					return
+				}
+				w.send(200, "data", v)
+			case "people":
+				v, e := a.PhotosPeople(ctx, q.Get("space"))
+				if e != nil {
+					workError(w, e)
+					return
+				}
+				w.send(200, "data", v)
+			case "places":
+				v, e := a.PhotosPlaces(ctx, q.Get("space"))
+				if e != nil {
+					workError(w, e)
+					return
+				}
+				w.send(200, "data", v)
+			case "themes":
+				v, e := a.PhotosThemes(ctx, q.Get("space"))
+				if e != nil {
+					workError(w, e)
+					return
+				}
+				w.send(200, "data", v)
+			case "thumbnail":
+				data, ct, e := a.PhotosThumbnail(ctx, q.Get("space"), parseInt("unitId", 0), q.Get("cacheKey"), q.Get("size"))
+				if e != nil {
+					workError(w, e)
+					return
+				}
+				w.Header().Set("Content-Type", ct)
+				w.WriteHeader(200)
+				_, _ = w.Write(data)
+			}
+		}
+		return
+	}
 	switch p[3] {
 	case "storage":
 		h, e := a.Storage(ctx)
@@ -333,6 +472,34 @@ func (s *server) nasRequest(w response, r *http.Request, p []string, key string)
 			return
 		}
 		pageOf(w, r, v)
+	case "images":
+		v, e := a.DockerImages(ctx)
+		if e != nil {
+			workError(w, e)
+			return
+		}
+		pageOf(w, r, v)
+	case "networks":
+		v, e := a.DockerNetworks(ctx)
+		if e != nil {
+			workError(w, e)
+			return
+		}
+		pageOf(w, r, v)
+	case "projects":
+		v, e := a.DockerProjects(ctx)
+		if e != nil {
+			workError(w, e)
+			return
+		}
+		pageOf(w, r, v)
+	case "files":
+		v, e := a.FileStationList(ctx, q.Get("path"), parseInt("offset", 0), parseInt("limit", 200))
+		if e != nil {
+			workError(w, e)
+			return
+		}
+		w.send(200, "data", v)
 	case "peers":
 		v, e := a.Peers(ctx)
 		if e != nil {

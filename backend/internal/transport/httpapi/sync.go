@@ -274,6 +274,7 @@ func (s *server) syncRequest(w response, r *http.Request, p []string, key string
 		workError(w, err)
 		return
 	}
+	s.refreshWatcher()
 	_ = s.Bus.Publish("sync.rule.changed", w.id, map[string]string{"id": b.Rule.ID, "op": op, "rev": b.Rule.Rev})
 	if remove {
 		w.send(200, "data", map[string]bool{"ok": true})
@@ -486,6 +487,61 @@ func (s *server) schedule() {
 			}
 		}
 	}
+}
+
+func (s *server) refreshWatcher() {
+	if s.work.syncWatcher == nil {
+		return
+	}
+	rules, err := store.All[syncer.Binding](context.Background(), s.Store, "rules")
+	if err != nil {
+		return
+	}
+	dirs := map[string]string{}
+	for _, b := range rules {
+		r := b.Rule
+		if !r.Enabled || r.Direction == "download" || b.Root == "" {
+			continue
+		}
+		target := b.Root
+		if r.Local.Relative != "" && r.Local.Relative != "." {
+			target = target + string(os.PathSeparator) + r.Local.Relative
+		}
+		dirs[r.ID] = target
+	}
+	s.work.syncWatcher.SetRules(dirs)
+}
+
+func (s *server) triggerWatchedRule(ruleID string) {
+	if s.Suspended != nil && s.Suspended() {
+		return
+	}
+	ctx := context.Background()
+	var b syncer.Binding
+	if err := s.Store.Load(ctx, "rules", ruleID, &b); err != nil || !b.Rule.Enabled || b.Rule.Direction == "download" {
+		return
+	}
+	if _, a, err := s.lookup(ctx, b.Rule.Remote.Site); err != nil || a == nil {
+		return
+	}
+	list, err := s.work.engine.List()
+	if err != nil {
+		return
+	}
+	for _, t := range list {
+		if t.Job.Kind != "sync.folder" || !syncer.One(t.Job.State, "running", "queued", "paused", "waiting") {
+			continue
+		}
+		var v syncer.Run
+		if json.Unmarshal(t.Input, &v) == nil && v.ID == ruleID {
+			return
+		}
+	}
+	key := fmt.Sprintf("fsnotify:%s:%d", b.Rule.Rev, time.Now().UnixMilli())
+	raw := []byte(`{"dryRun":false}`)
+	_, _ = s.work.engine.Apply(key, raw, func() (jobs.Task, string, error) {
+		return s.syncTask(ctx, []string{"sync", "rules", ruleID, "runs"}, raw)
+	})
 }
 
 func (s *server) favorites(w response, r *http.Request, p []string) {

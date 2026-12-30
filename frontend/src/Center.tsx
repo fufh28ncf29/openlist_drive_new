@@ -11,6 +11,7 @@ import {
   periodName,
 } from "./LibraryTools";
 import { FilmDetails, Organize } from "./Cinema";
+import { SynologyPhotosPanel } from "./SynologyPhotos";
 import { useState, useEffect, useMemo, useLayoutEffect, useRef } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { photoRatio, photoRows, uniqueItems } from "./photoRows";
@@ -217,20 +218,73 @@ export function Center({
       notify(message(e));
     }
   }
+  const [synoService, setSynoService] = useState<{ id: string; name: string } | null>(null);
+  const nasDevices = useQuery({
+    queryKey: ["nas-photos-sources"],
+    enabled: kind === "photos",
+    queryFn: ({ signal }) =>
+      get<
+        {
+          id: string;
+          name: string;
+          services: { id: string; kind: string }[];
+          routes: { serviceId: string; online: boolean }[];
+        }[]
+      >("/nas/devices", signal),
+  });
+  const onlineDsmServices = useMemo(() => {
+    if (kind !== "photos" || !nasDevices.data) return [];
+    const out: { id: string; name: string }[] = [];
+    for (const d of nasDevices.data) {
+      for (const s of d.services) {
+        if (s.kind === "dsm" && d.routes?.some((r) => r.serviceId === s.id && r.online)) {
+          out.push({ id: s.id, name: d.name });
+        }
+      }
+    }
+    return out;
+  }, [kind, nasDevices.data]);
   const Cover = kind === "music" ? Music : kind === "books" ? BookOpen : Film;
   return (
     <div className="browser center">
       <section className="page-title">
         <h1>{title}</h1>
-        <button
-          className="btn primary"
-          disabled={busy}
-          onClick={() => add(true)}
-        >
-          <Plus size={17} />
-          添加目录
-        </button>
+        {!synoService && (
+          <button
+            className="btn primary"
+            disabled={busy}
+            onClick={() => add(true)}
+          >
+            <Plus size={17} />
+            添加目录
+          </button>
+        )}
       </section>
+      {kind === "photos" && onlineDsmServices.length > 0 && (
+        <div className="tools">
+          <button
+            className={!synoService ? "btn primary" : "btn"}
+            onClick={() => setSynoService(null)}
+          >
+            OpenList 目录库
+          </button>
+          {onlineDsmServices.map((svc) => (
+            <button
+              key={svc.id}
+              className={synoService?.id === svc.id ? "btn primary" : "btn"}
+              onClick={() => setSynoService(svc)}
+            >
+              群晖 Photos · {svc.name}
+            </button>
+          ))}
+        </div>
+      )}
+      {kind === "photos" && synoService ? (
+        <div className="scroll p-3">
+          <SynologyPhotosPanel serviceId={synoService.id} deviceName={synoService.name} />
+        </div>
+      ) : (
+      <>
       {id && (
         <div className="tools">
           <select
@@ -474,6 +528,8 @@ export function Center({
           </>
         )}
       </div>
+      </>
+      )}
       {adding && (
         <Modal label="添加目录" close={() => add(false)}>
           <form

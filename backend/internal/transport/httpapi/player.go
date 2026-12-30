@@ -59,6 +59,16 @@ func mpvPath() string {
 	return ""
 }
 
+func mpvConfigDir() string {
+	p := os.Getenv("DRIVE_MPV_CONFIG")
+	if filepath.IsAbs(p) {
+		if st, err := os.Stat(p); err == nil && st.IsDir() {
+			return p
+		}
+	}
+	return ""
+}
+
 func (s *server) play(w response, r *http.Request) {
 	if r.Method != "POST" {
 		s.player.Lock()
@@ -123,10 +133,17 @@ func (s *server) play(w response, r *http.Request) {
 		go s.consume(t)
 		started = NativeLaunch(address, in.Ms)
 	} else if exe := mpvPath(); exe != "" {
-		cmd := exec.CommandContext(ctx, exe, "--no-config", "--no-terminal", "--no-ytdl", "--no-resume-playback",
+		mpvArgs := []string{}
+		if cfgDir := mpvConfigDir(); cfgDir != "" {
+			mpvArgs = append(mpvArgs, "--config=yes", "--config-dir="+cfgDir, "--osc=no", "--osd-bar=no")
+		} else {
+			mpvArgs = append(mpvArgs, "--no-config")
+		}
+		mpvArgs = append(mpvArgs, "--no-terminal", "--no-ytdl", "--no-resume-playback",
 			"--player-operation-mode=cplayer", "--idle=no", "--keep-open=no", "--force-window=yes", "--hwdec=auto-safe", "--cache=yes", "--demuxer-max-bytes=96MiB",
 			"--demuxer-max-back-bytes=24MiB", "--network-timeout=20", "--title=OpenList Drive",
 			"--start="+strconv.FormatFloat(float64(in.Ms)/1000, 'f', 3, 64), "--playlist=-")
+		cmd := exec.CommandContext(ctx, exe, mpvArgs...)
 		cmd.Stdin = strings.NewReader("#EXTM3U\n" + address + "\n")
 		started = s.startMPV(t, cmd)
 	}

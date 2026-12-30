@@ -58,6 +58,13 @@ mod platform {
                 command.env(key, file);
             }
         }
+        #[cfg(target_os = "macos")]
+        let mpv_cfg = parent.join("../Resources/DriveMedia/mpv-config");
+        #[cfg(not(target_os = "macos"))]
+        let mpv_cfg = media.join("mpv-config");
+        if mpv_cfg.is_dir() {
+            command.env("DRIVE_MPV_CONFIG", mpv_cfg);
+        }
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;

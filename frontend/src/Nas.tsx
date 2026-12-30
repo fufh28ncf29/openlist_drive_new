@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Plus, HardDrive, RefreshCw, CloudDownload } from "lucide-react";
-import { write } from "./api";
+import { write, url } from "./api";
+import { SynologyPhotosPanel } from "./SynologyPhotos";
 import { Modal, Empty, IconButton, bytes, Spinner } from "./ui";
 import {
   field,
@@ -53,6 +54,16 @@ type Container = {
   name: string;
   state: string;
 };
+type DockerLog = { time?: string; level: string; container: string; message: string };
+type DockerImage = { id: string; repository: string; tags: string[]; size: number; upgradable: boolean };
+type DockerNetwork = { id: string; name: string; driver: string; subnet?: string; gateway?: string };
+type DockerProject = { id: string; name: string; status: string };
+type FsPage = {
+  path: string;
+  offset: number;
+  total: number;
+  items: { path: string; name: string; isDir: boolean; size: number; owner?: string }[];
+};
 type Peer = { id: string; name: string; addresses: string[]; online: boolean };
 type DTask = {
   id: string;
@@ -82,6 +93,7 @@ function Edit({
 }) {
   const [services, set] = useState(() => device?.services ?? [newService()]);
   const [maps, map] = useState(() => device?.mappings ?? []);
+  const [qcId, setQcId] = useState("");
   const work = useWork();
   function change(v: Service) {
     set(services.map((s) => (s.id === v.id ? v : s)));
@@ -148,6 +160,44 @@ function Edit({
                 ))}
               </select>
             </label>
+            {s.kind === "dsm" && (
+              <div className="work-actions">
+                <input
+                  aria-label="QuickConnect ID"
+                  placeholder="QuickConnect ID（可选，一键解析地址）"
+                  value={qcId}
+                  onChange={(e) => setQcId(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={work.busy || !qcId.trim()}
+                  onClick={() =>
+                    work.run(async () => {
+                      const res = await write<{
+                        routeNote: string;
+                        endpoints: { kind: string; baseUrl: string }[];
+                      }>("/nas/quickconnect/resolve", {
+                        quickConnectId: qcId.trim(),
+                        allowRelay: true,
+                      });
+                      if (!res.endpoints?.length) throw Error("未解析到可用地址");
+                      change({
+                        ...s,
+                        endpoints: res.endpoints.map((ep, idx) => ({
+                          id: uuid(),
+                          kind: ep.kind === "lan" ? "lan" : "wan",
+                          url: ep.baseUrl,
+                          priority: idx,
+                        })),
+                      });
+                    }, "已解析 QuickConnect 地址")
+                  }
+                >
+                  解析 QuickConnect
+                </button>
+              </div>
+            )}
             {s.endpoints.map((v, i) => {
               const edit = (patch: Partial<typeof v>) =>
                 change({
@@ -300,27 +350,52 @@ function Inspect({
   const base = "/nas/services/" + s.id + "/";
   const [mode, view] = useState("login"),
     [auth, set] = useState(""),
+    [logTarget, setLogTarget] = useState(""),
+    [fsPath, setFsPath] = useState(""),
     work = useWork();
   const volumes = useResource<Health>(mode === "storage" ? base + mode : "");
   const containers = usePages<Container>(
     mode === "containers" ? base + mode : "",
+  );
+  const logs = useResource<DockerLog[]>(
+    mode === "logs"
+      ? url(base + "containers/logs", { name: logTarget || undefined, limit: 120 })
+      : "",
+  );
+  const images = usePages<DockerImage>(mode === "docker" ? base + "images" : "");
+  const networks = usePages<DockerNetwork>(mode === "docker" ? base + "networks" : "");
+  const projects = usePages<DockerProject>(mode === "docker" ? base + "projects" : "");
+  const files = useResource<FsPage>(
+    mode === "files" ? url(base + "files", { path: fsPath || undefined, limit: 200 }) : "",
   );
   const peers = usePages<Peer>(mode === "peers" ? base + mode : "");
   const token = s.kind === "tailscale" || s.kind === "openlist";
   return (
     <Modal className="wide" label={kinds[s.kind]} close={close}>
       <div className="work-stack">
-        <div className="work-actions">
-          <button className="btn" onClick={() => view("login")}>
+        <div className="work-actions flex-wrap">
+          <button className={mode === "login" ? "btn primary" : "btn"} onClick={() => view("login")}>
             登录
           </button>
           {s.kind === "dsm" && (
             <>
-              <button className="btn" onClick={() => view("storage")}>
+              <button className={mode === "storage" ? "btn primary" : "btn"} onClick={() => view("storage")}>
                 卷与硬盘
               </button>
-              <button className="btn" onClick={() => view("containers")}>
+              <button className={mode === "containers" ? "btn primary" : "btn"} onClick={() => view("containers")}>
                 容器
+              </button>
+              <button className={mode === "logs" ? "btn primary" : "btn"} onClick={() => view("logs")}>
+                容器日志
+              </button>
+              <button className={mode === "docker" ? "btn primary" : "btn"} onClick={() => view("docker")}>
+                镜像与网络
+              </button>
+              <button className={mode === "files" ? "btn primary" : "btn"} onClick={() => view("files")}>
+                File Station
+              </button>
+              <button className={mode === "photos" ? "btn primary" : "btn"} onClick={() => view("photos")}>
+                群晖 Photos
               </button>
             </>
           )}
@@ -408,7 +483,7 @@ function Inspect({
           </WorkForm>
         )}
         {mode === "success" && (
-          <p role="status">已登录，服务会话仅本次有效。</p>
+          <p role="status">已登录（支持 DSM Auth v7 与 SynoToken），服务会话仅本次有效。</p>
         )}
         {mode === "storage" &&
           (volumes.error ? (
@@ -482,6 +557,15 @@ function Inspect({
                       {label}
                     </button>
                   ))}
+                  <button
+                    className="btn"
+                    onClick={() => {
+                      setLogTarget(c.name);
+                      view("logs");
+                    }}
+                  >
+                    日志
+                  </button>
                 </div>
               </section>
             ))}
@@ -489,6 +573,109 @@ function Inspect({
             {containers.ready && !containers.items.length && "没有容器"}
           </>
         )}
+        {mode === "logs" && (
+          <div className="work-stack">
+            <div className="work-actions">
+              <input
+                aria-label="筛选容器名"
+                placeholder="按容器名查看 stdout/stderr（留空看全部事件）"
+                value={logTarget}
+                onChange={(e) => setLogTarget(e.target.value)}
+              />
+              <button className="btn" onClick={() => void logs.refetch()}>
+                刷新日志
+              </button>
+            </div>
+            {logs.error ? (
+              <Empty error={logs.error} />
+            ) : !logs.data ? (
+              <Spinner />
+            ) : logs.data.length === 0 ? (
+              <small>暂无日志记录。</small>
+            ) : (
+              <div className="work-stack max-h-80 overflow-y-auto">
+                {logs.data.map((l, idx) => (
+                  <div className="work-block" key={idx}>
+                    <small>
+                      [{l.level}] {l.container} {l.time}
+                    </small>
+                    <span className="break-all">{l.message}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        {mode === "docker" && (
+          <div className="work-stack">
+            <h3>镜像（{images.items.length}）</h3>
+            {images.items.map((img) => (
+              <div className="work-row" key={img.id}>
+                <strong>
+                  {img.repository}:{img.tags.join(",") || "latest"}
+                  {img.upgradable ? " · 可更新" : ""}
+                </strong>
+                <small>{bytes(String(img.size))}</small>
+              </div>
+            ))}
+            {images.footer}
+            <h3>网络（{networks.items.length}）</h3>
+            {networks.items.map((n) => (
+              <div className="work-row" key={n.id}>
+                <strong>
+                  {n.name} · {n.driver}
+                </strong>
+                <small>{[n.subnet, n.gateway].filter(Boolean).join(" / ")}</small>
+              </div>
+            ))}
+            {networks.footer}
+            <h3>Compose 项目（{projects.items.length}）</h3>
+            {projects.items.map((p) => (
+              <div className="work-row" key={p.id}>
+                <strong>{p.name}</strong>
+                <small>{p.status}</small>
+              </div>
+            ))}
+            {projects.footer}
+          </div>
+        )}
+        {mode === "files" && (
+          <div className="work-stack">
+            <div className="work-row">
+              <strong>路径：{fsPath || "/（共享文件夹）"}</strong>
+              {fsPath && (
+                <button
+                  className="btn"
+                  onClick={() => {
+                    const parent = fsPath.split("/").slice(0, -1).join("/");
+                    setFsPath(parent);
+                  }}
+                >
+                  上一级
+                </button>
+              )}
+            </div>
+            {files.error ? (
+              <Empty error={files.error} />
+            ) : !files.data ? (
+              <Spinner />
+            ) : (
+              files.data.items.map((it) => (
+                <div className="work-row" key={it.path}>
+                  {it.isDir ? (
+                    <button className="btn flex-1 text-left" onClick={() => setFsPath(it.path)}>
+                      📁 {it.name}
+                    </button>
+                  ) : (
+                    <span className="flex-1 truncate">{it.name}</span>
+                  )}
+                  <small>{it.isDir ? it.owner || "目录" : bytes(String(it.size))}</small>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+        {mode === "photos" && <SynologyPhotosPanel serviceId={s.id} />}
         {mode === "peers" && (
           <>
             {peers.items.map((v) => (

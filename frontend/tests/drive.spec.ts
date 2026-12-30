@@ -970,6 +970,176 @@ test("protect a folder and remove protection in site settings", async ({ page: p
   }
 });
 
+test("Wave 2: PDF text layer/zoom, desktop mounts planner, and Synology DSM/Photos integration", async ({
+  page: p,
+}) => {
+  // 1. PDF selectable text layer & zoom controls
+  await entry(p, "文档资料").click();
+  await entry(p, "行程.pdf").click();
+  await expect(p.locator(".pdf canvas")).toBeVisible();
+  await expect(p.locator(".pdf-text-layer")).toBeVisible();
+  await button(p, "放大").click();
+  await expect(p.locator(".pdf")).toContainText("125%");
+  await p.keyboard.press("Escape");
+
+  // 2. Desktop mount manager & VFS auto-tuner dialog
+  await button(p, "服务与诊断").click();
+  await button(p, "系统盘挂载").click();
+  const mountDialog = p.getByRole("dialog", { name: "桌面虚拟盘与 Finder 挂载" });
+  await expect(mountDialog).toBeVisible();
+  await expect(mountDialog).toContainText("新建系统盘挂载");
+  await expect(mountDialog).toContainText("RcloneAutoTuner");
+  await p.keyboard.press("Escape");
+
+  // 3. Synology DSM 7 full ecosystem + Photos (Personal & Shared) + 时光相册 unified switcher
+  const png1x1 = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const dsm = createServer((req, res) => {
+    const u = new URL(req.url || "/", "http://127.0.0.1");
+    let body = "";
+    req.on("data", (c) => {
+      body += c.toString();
+    });
+    req.on("end", () => {
+      const q = new URLSearchParams(u.searchParams);
+      if (body) {
+        for (const [k, v] of new URLSearchParams(body)) q.set(k, v);
+      }
+      const api = q.get("api") || "";
+      const method = q.get("method") || "";
+      const sendJSON = (data: unknown) => {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ success: true, data }));
+      };
+      if (api === "SYNO.API.Info") {
+        return sendJSON({
+          "SYNO.API.Auth": { path: "entry.cgi", minVersion: 1, maxVersion: 7 },
+          "SYNO.Docker.Container": { path: "entry.cgi", minVersion: 1, maxVersion: 1 },
+          "SYNO.Docker.Container.Log": { path: "entry.cgi", minVersion: 1, maxVersion: 1 },
+          "SYNO.Docker.Image": { path: "entry.cgi", minVersion: 1, maxVersion: 1 },
+          "SYNO.Docker.Network": { path: "entry.cgi", minVersion: 1, maxVersion: 1 },
+          "SYNO.Docker.Project": { path: "entry.cgi", minVersion: 1, maxVersion: 1 },
+          "SYNO.FileStation.List": { path: "entry.cgi", minVersion: 1, maxVersion: 2 },
+          "SYNO.Foto.Browse.Item": { path: "entry.cgi", minVersion: 1, maxVersion: 4 },
+          "SYNO.FotoTeam.Browse.Item": { path: "entry.cgi", minVersion: 1, maxVersion: 4 },
+          "SYNO.Foto.Setting.TeamSpace": { path: "entry.cgi", minVersion: 1, maxVersion: 1 },
+          "SYNO.Foto.Thumbnail": { path: "entry.cgi", minVersion: 1, maxVersion: 2 },
+          "SYNO.FotoTeam.Thumbnail": { path: "entry.cgi", minVersion: 1, maxVersion: 2 },
+        });
+      }
+      if (api === "SYNO.API.Auth" && method === "login") {
+        return sendJSON({ sid: "sid-w2", synotoken: "syno-token-w2" });
+      }
+      if (api === "SYNO.API.Auth" && method === "logout") {
+        return sendJSON({});
+      }
+      if (api === "SYNO.Core.System" || api === "SYNO.Core.System.Utilization") {
+        return sendJSON({ model: "DS923+", firmware_ver: "DSM 7.2.2" });
+      }
+      if (api === "SYNO.Storage.CGI.Storage") {
+        return sendJSON({ volumes: [{ id: "volume_1", status: "normal", size: { total: "1000", used: "400" } }] });
+      }
+      if (api === "SYNO.Docker.Container") {
+        return sendJSON({
+          containers: [{ id: "c1", name: "openlist-nas", image: "openlistteam/openlist:latest", state: "running", status: "Up 2 hours" }],
+        });
+      }
+      if (api === "SYNO.Docker.Container.Log") {
+        return sendJSON({ logs: [{ created: "2026-12-30 12:00:00", stream: "stdout", text: "openlist server started" }] });
+      }
+      if (api === "SYNO.Docker.Image") {
+        return sendJSON({ images: [{ id: "img1", repository: "nginx", tags: ["latest"], size: 65000000 }] });
+      }
+      if (api === "SYNO.Docker.Network") {
+        return sendJSON({ network: [{ id: "net1", name: "bridge", driver: "bridge", subnet: "172.17.0.0/16" }] });
+      }
+      if (api === "SYNO.Docker.Project") {
+        return sendJSON([{ id: "p1", name: "media-stack", state: "running", path: "/docker/media" }]);
+      }
+      if (api === "SYNO.FileStation.List") {
+        return sendJSON({
+          shares: [{ name: "photo", path: "/photo", isdir: true, additional: { owner: { user: "admin" } } }],
+          files: [],
+        });
+      }
+      if (api === "SYNO.Foto.Setting.TeamSpace") {
+        return sendJSON({ enabled: true });
+      }
+      if (api === "SYNO.Foto.Browse.Item") {
+        return sendJSON({
+          list: [{ id: 101, filename: "IMG_2026.jpg", filesize: 2048, time: 1767000000, type: "photo", additional: { thumbnail: { cache_key: "ck1" } } }],
+        });
+      }
+      if (api === "SYNO.FotoTeam.Browse.Item") {
+        return sendJSON({
+          list: [{ id: 202, filename: "TEAM_01.jpg", filesize: 4096, time: 1767000100, type: "photo", additional: { thumbnail: { cache_key: "ck2" } } }],
+        });
+      }
+      if (api === "SYNO.Foto.Thumbnail" || api === "SYNO.FotoTeam.Thumbnail") {
+        res.writeHead(200, { "Content-Type": "image/png" });
+        res.end(png1x1);
+        return;
+      }
+      return sendJSON({});
+    });
+  });
+  await new Promise<void>((resolve) => dsm.listen(0, "127.0.0.1", resolve));
+  try {
+    const addr = dsm.address();
+    if (!addr || typeof addr === "string") throw Error("missing mock DSM port");
+    await button(p, "NAS 管理").click();
+    await button(p, "连接 NAS").click();
+    await expect(p.getByLabel("QuickConnect ID")).toBeVisible();
+    await expect(button(p, "解析 QuickConnect")).toBeVisible();
+    await p.getByLabel("设备名称").fill("群晖演示机");
+    await p.getByLabel("服务地址").fill("http://127.0.0.1:" + addr.port);
+    await button(p, "保存设备").click();
+    await expect(p.getByText("群晖演示机")).toBeVisible();
+
+    await button(p, "管理服务").click();
+    const nasDialog = p.getByRole("dialog");
+    await nasDialog.getByLabel("账号").fill("admin");
+    await nasDialog.getByLabel("密码", { exact: true }).fill("secret");
+    await button(p, "连接服务").click();
+
+    await nasDialog.getByRole("button", { name: "容器", exact: true }).click();
+    await expect(nasDialog).toContainText("openlist-nas");
+    await nasDialog.getByRole("button", { name: "日志", exact: true }).click();
+    await expect(nasDialog).toContainText("openlist server started");
+
+    await nasDialog.getByRole("button", { name: "镜像与网络" }).click();
+    await expect(nasDialog).toContainText("nginx:latest");
+    await expect(nasDialog).toContainText("media-stack");
+
+    await nasDialog.getByRole("button", { name: "File Station" }).click();
+    await expect(nasDialog).toContainText("photo");
+
+    await nasDialog.getByRole("button", { name: "群晖 Photos" }).click();
+    await expect(nasDialog).toContainText("IMG_2026.jpg");
+    await nasDialog.getByRole("button", { name: "共享空间" }).click();
+    await expect(nasDialog).toContainText("TEAM_01.jpg");
+    await p.keyboard.press("Escape");
+
+    // Verify unified 时光相册 source switcher
+    await button(p, "时光相册").click();
+    const photosBtn = p.getByRole("button", { name: "群晖 Photos · 群晖演示机" });
+    await expect(photosBtn).toBeVisible();
+    await photosBtn.click();
+    await expect(p.getByText("IMG_2026.jpg").first()).toBeVisible();
+
+    // Clean up NAS service
+    await button(p, "NAS 管理").click();
+    p.once("dialog", (d) => d.accept());
+    await button(p, "解绑").click();
+    await expect(p.getByText("群晖演示机")).toHaveCount(0);
+  } finally {
+    dsm.closeAllConnections();
+    dsm.close();
+  }
+});
+
 test("direct WebDAV login and browsing do not require OpenList management", async ({ page: p }) => {
   const dav = createServer((req, res) => {
     if (req.method !== "PROPFIND" || req.url !== "/dav/" ||
@@ -1006,3 +1176,4 @@ test("direct WebDAV login and browsing do not require OpenList management", asyn
     dav.close();
   }
 });
+

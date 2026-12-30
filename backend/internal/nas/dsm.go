@@ -8,6 +8,7 @@ import (
 	"os"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/openlist"
@@ -17,23 +18,80 @@ import (
 var otpRequired = errors.New("otp required")
 var unsupported = openlist.ErrNotFound
 
-func (a *Session) dsm(ctx context.Context, api, method string, form url.Values, out any) error {
+type dsmAPIError struct {
+	Code int
+}
+
+func (e dsmAPIError) Error() string { return "dsm error " + strconv.Itoa(e.Code) }
+
+func (a *Session) discoverCapabilities(ctx context.Context) {
+	if a.Kind != "dsm" {
+		return
+	}
+	b, _, err := a.request(ctx, "/webapi/query.cgi?api=SYNO.API.Info&version=1&method=query&query=all", nil)
+	if err != nil {
+		return
+	}
+	var resp struct {
+		Success bool              `json:"success"`
+		Data    map[string]dsmCap `json:"data"`
+	}
+	if json.Unmarshal(b, &resp) == nil && resp.Success && len(resp.Data) > 0 {
+		a.caps = resp.Data
+	}
+}
+
+func (a *Session) hasCap(api string) bool {
+	if len(a.caps) == 0 {
+		return true
+	}
+	_, ok := a.caps[api]
+	return ok
+}
+
+func (a *Session) encodeParam(api, val string) string {
+	if cap, ok := a.caps[api]; ok && strings.EqualFold(cap.RequestFormat, "JSON") {
+		b, err := json.Marshal(val)
+		if err == nil {
+			return string(b)
+		}
+	}
+	return val
+}
+
+func (a *Session) dsmCall(ctx context.Context, api, method string, version int, form url.Values, out any) error {
 	if a.Kind != "dsm" {
 		return os.ErrInvalid
 	}
 	if form == nil {
 		form = url.Values{}
 	}
+	endpoint := "/webapi/entry.cgi"
+	if cap, ok := a.caps[api]; ok {
+		if cap.Path != "" {
+			if strings.HasPrefix(cap.Path, "/") {
+				endpoint = cap.Path
+			} else {
+				endpoint = "/webapi/" + cap.Path
+			}
+		}
+		if cap.MinVersion > 0 && version < cap.MinVersion {
+			version = cap.MinVersion
+		}
+		if cap.MaxVersion > 0 && version > cap.MaxVersion {
+			version = cap.MaxVersion
+		}
+	}
+	if version <= 0 {
+		version = 1
+	}
 	form.Set("api", api)
 	form.Set("method", method)
-	form.Set("version", "1")
-	if api == "SYNO.API.Auth" {
-		form.Set("version", "6")
-	}
+	form.Set("version", strconv.Itoa(version))
 	if a.token != "" {
 		form.Set("_sid", a.token)
 	}
-	b, _, err := a.request(ctx, "/webapi/entry.cgi", form)
+	b, _, err := a.request(ctx, endpoint, form)
 	if err != nil {
 		return err
 	}
@@ -56,12 +114,28 @@ func (a *Session) dsm(ctx context.Context, api, method string, form url.Values, 
 		case 105, 106, 107, 119, 400, 401, 402:
 			return openlist.ErrAuth
 		}
+		if v.Error.Code == 801 {
+			return dsmAPIError{Code: 801}
+		}
 		return openlist.ErrUpstream
 	}
-	if out != nil && (len(v.Data) == 0 || string(v.Data) == "null" || json.Unmarshal(v.Data, out) != nil) {
-		return openlist.ErrUpstream
+	if out != nil {
+		if len(v.Data) == 0 || string(v.Data) == "null" {
+			return openlist.ErrUpstream
+		}
+		if json.Unmarshal(v.Data, out) != nil {
+			return openlist.ErrUpstream
+		}
 	}
 	return nil
+}
+
+func (a *Session) dsm(ctx context.Context, api, method string, form url.Values, out any) error {
+	version := 1
+	if api == "SYNO.API.Auth" {
+		version = 6
+	}
+	return a.dsmCall(ctx, api, method, version, form, out)
 }
 
 type Health struct {

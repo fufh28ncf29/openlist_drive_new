@@ -22,6 +22,7 @@ import (
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/openlist"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/secrets"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/store"
+	syncer "github.com/fufh28ncf29/openlist_drive_new/backend/internal/sync"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/transfer"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/transport/events"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/transport/wire"
@@ -32,6 +33,8 @@ type workState struct {
 	watchDone       chan struct{}
 	nas             nas.Manager
 	nasMu           sync.Mutex
+	mounts          *tools.MountManager
+	syncWatcher     *syncer.Watcher
 	reconcile       sync.Mutex
 	downloadVault   secrets.Provider
 	engine          *jobs.Engine
@@ -43,6 +46,7 @@ type workState struct {
 
 func (s *server) startWorkers() error {
 	w := &s.work
+	w.mounts = tools.NewMountManager()
 	w.downloadVault = secrets.DownloadVault(s.DataDir)
 	w.verifiedUploads = map[string]bool{}
 	w.roots = map[string]transfer.Root{}
@@ -62,6 +66,10 @@ func (s *server) startWorkers() error {
 	w.engine = e
 	if err == nil {
 		e.OnCancel(s.cleanupCancelledTask)
+		if watcher, wErr := syncer.NewWatcher(1500*time.Millisecond, s.triggerWatchedRule); wErr == nil {
+			w.syncWatcher = watcher
+			s.refreshWatcher()
+		}
 		s.clock.stop = make(chan struct{})
 		s.clock.done = make(chan struct{})
 		go s.schedule()
@@ -74,6 +82,12 @@ func (s *server) startWorkers() error {
 }
 func (s *server) Close() {
 	s.player.replace(nil)
+	if s.work.syncWatcher != nil {
+		s.work.syncWatcher.Close()
+	}
+	if s.work.mounts != nil {
+		s.work.mounts.Close()
+	}
 	s.work.watchCancel()
 	<-s.work.watchDone
 	s.vault.stop()
@@ -87,6 +101,9 @@ func workMethods(p string) string {
 	parts := strings.Split(strings.TrimPrefix(p, "/v1/"), "/")
 	if !strings.HasPrefix(p, "/v1/") {
 		return ""
+	}
+	if m := desktopMountMethods(parts); m != "" {
+		return m
 	}
 	if m := nasMethods(parts); m != "" {
 		return m
@@ -198,6 +215,10 @@ func (s *server) workRequest(w response, r *http.Request) {
 		return
 	}
 	key = r.URL.Path + "\x00" + key
+	if desktopMountMethods(parts) != "" {
+		s.desktopMountRequest(w, r, parts)
+		return
+	}
 	if nasMethods(parts) != "" {
 		s.nasRequest(w, r, parts, key)
 		return

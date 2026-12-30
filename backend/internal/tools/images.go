@@ -2,79 +2,101 @@ package tools
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	_ "image/gif"
 	"image/jpeg"
 	_ "image/png"
 	"io"
+	"math"
 	"os"
 	"runtime"
 	"strings"
 	"time"
 
+	"github.com/evanoberholster/imagemeta"
 	"github.com/gen2brain/heic"
-	"github.com/rwcarlsen/goexif/exif"
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 )
 
 type Exif struct {
-	Model       string `json:"model,omitempty"`
-	Lens        string `json:"lens,omitempty"`
-	ISO         int    `json:"iso,omitempty"`
-	Orientation int    `json:"orientation,omitempty"`
+	Make         string   `json:"make,omitempty"`
+	Model        string   `json:"model,omitempty"`
+	Lens         string   `json:"lens,omitempty"`
+	ISO          int      `json:"iso,omitempty"`
+	Orientation  int      `json:"orientation,omitempty"`
+	FocalLength  string   `json:"focalLength,omitempty"`
+	FNumber      string   `json:"fNumber,omitempty"`
+	ExposureTime string   `json:"exposureTime,omitempty"`
+	Latitude     *float64 `json:"latitude,omitempty"`
+	Longitude    *float64 `json:"longitude,omitempty"`
 }
 
 func orientation(raw []byte) (out Exif, date string) {
-	// Some malformed TIFFs trigger a panic inside the legacy EXIF reader.
 	defer func() { _ = recover() }()
-	if isHEIC(raw) {
-		if v, err := heic.DecodeExif(bytes.NewReader(raw)); err == nil {
-			out = Exif{Model: v.Model, ISO: v.ISOSpeed, Orientation: v.Orientation}
-			stamp := v.DateTimeOriginal
-			if stamp == "" {
-				stamp = v.DateTime
-			}
-			if t, e := time.ParseInLocation("2006:01:02 15:04:05", stamp, time.Local); e == nil {
-				date = t.Format(time.RFC3339)
-			}
-			return
+	// Primary modern EXIF/XMP/GPS decoder supporting JPEG, HEIC, AVIF, TIFF, DNG & RAW.
+	if ex, err := imagemeta.Decode(bytes.NewReader(raw)); err == nil {
+		out.Make = strings.TrimSpace(ex.CameraMake())
+		if out.Make == "" {
+			out.Make = strings.TrimSpace(ex.IFD0.Make)
 		}
-	}
-	for _, magic := range [][]byte{[]byte("II*\x00"), []byte("MM\x00*")} {
-		n := bytes.Index(raw, magic)
-		if n < 0 {
-			continue
+		out.Model = strings.TrimSpace(ex.IFD0.Model)
+		out.Lens = strings.TrimSpace(ex.ExifIFD.LensModel)
+		if ex.ExifIFD.ISOSpeedRatings > 0 {
+			out.ISO = int(ex.ExifIFD.ISOSpeedRatings)
 		}
-		x, err := exif.Decode(bytes.NewReader(raw[n:]))
-		if err != nil {
-			continue
+		if ex.IFD0.Orientation > 0 {
+			out.Orientation = int(ex.IFD0.Orientation)
 		}
-		number := func(k exif.FieldName) int {
-			if t, e := x.Get(k); e == nil {
-				v, _ := t.Int(0)
-				return v
-			}
-			return 0
+		if fl := float64(ex.ExifIFD.FocalLength); fl > 0 && !math.IsNaN(fl) {
+			out.FocalLength = fmt.Sprintf("%.1fmm", fl)
 		}
-		str := func(k exif.FieldName) string {
-			if t, e := x.Get(k); e == nil {
-				v, _ := t.StringVal()
-				return strings.TrimSpace(v)
-			}
-			return ""
+		if fn := float64(ex.ExifIFD.FNumber); fn > 0 && !math.IsNaN(fn) {
+			out.FNumber = fmt.Sprintf("f/%.1f", fn)
 		}
-		out = Exif{str(exif.Model), str(exif.LensModel), number(exif.ISOSpeedRatings), number(exif.Orientation)}
-		if d, e := x.DateTime(); e == nil {
+		if et := strings.TrimSpace(ex.ExifIFD.ExposureTime.String()); et != "" && et != "0" && et != "0/0" {
+			out.ExposureTime = et
+		}
+		lat, lon := ex.GPS.Latitude(), ex.GPS.Longitude()
+		if !math.IsNaN(lat) && !math.IsNaN(lon) && (lat != 0 || lon != 0) && math.Abs(lat) <= 90 && math.Abs(lon) <= 180 {
+			out.Latitude = &lat
+			out.Longitude = &lon
+		}
+		if d := ex.SelectedDate(); !d.IsZero() {
 			date = d.Format(time.RFC3339)
 		}
-		break
+	}
+	// Fallback for minimal HEIC headers where gen2brain/heic directly parses EXIF boxes.
+	if isHEIC(raw) && (out.Orientation == 0 || out.ISO == 0 || out.Model == "" || date == "") {
+		if v, err := heic.DecodeExif(bytes.NewReader(raw)); err == nil {
+			if out.Model == "" {
+				out.Model = strings.TrimSpace(v.Model)
+			}
+			if out.ISO == 0 {
+				out.ISO = v.ISOSpeed
+			}
+			if out.Orientation == 0 {
+				out.Orientation = v.Orientation
+			}
+			if date == "" {
+				stamp := v.DateTimeOriginal
+				if stamp == "" {
+					stamp = v.DateTime
+				}
+				if t, e := time.ParseInLocation("2006:01:02 15:04:05", stamp, time.Local); e == nil {
+					date = t.Format(time.RFC3339)
+				}
+			}
+		}
 	}
 	return
 }
+
 func isHEIC(b []byte) bool {
 	return len(b) >= 12 && string(b[4:8]) == "ftyp" && strings.Contains(" heic heix hevc hevx mif1 msf1 ", " "+string(b[8:12])+" ")
 }
+
 func Inspect(b []byte) (info Info, x Exif, err error) {
 	defer func() {
 		if recover() != nil {
@@ -95,6 +117,7 @@ func Inspect(b []byte) (info Info, x Exif, err error) {
 	}
 	return
 }
+
 func Thumbnail(b []byte, edge int) (data []byte, err error) {
 	defer func() {
 		if recover() != nil {

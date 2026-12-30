@@ -70,6 +70,76 @@ def stage_openlist(key, dest):
     return dest
 
 
+UOSC_CONF = (
+    "languages=zh-hans,en\n"
+    "controls=menu,gap,<video,audio>subtitles,<has_audio>audio,gap,speed,space,"
+    "command:replay_10:seek -10?后退 10 秒,play-pause,command:forward_10:seek 10?前进 10 秒,"
+    "space,loop-file,gap,fullscreen\n"
+    "controls_size=36\n"
+    "controls_margin=10\n"
+    "controls_spacing=5\n"
+    "timeline_size=40\n"
+    "timeline_style=line\n"
+    "timeline_line_width=3\n"
+    "timeline_border=0\n"
+    "timeline_persistency=paused\n"
+    "controls_persistency=paused\n"
+    "top_bar=no-border\n"
+    "top_bar_size=40\n"
+    "top_bar_controls=right\n"
+    "top_bar_title=yes\n"
+    "border_radius=8\n"
+    "color=foreground=f1f5f9,background=0b111b,background_text=ffffff,curtain=080c14,match=2dd4bf,heatmap=2dd4bf\n"
+    "animation_duration=120\n"
+    "autoload=no\n"
+)
+
+THUMBFAST_CONF = (
+    "max_height=180\n"
+    "max_width=320\n"
+    "tone_mapping=auto\n"
+    "spawn_first=no\n"
+    "quit_after_inactivity=30\n"
+    "network=yes\n"
+    "audio=no\n"
+    "hwdec=yes\n"
+    "direct_io=no\n"
+)
+
+MPV_CONF = (
+    "osc=no\n"
+    "osd-bar=no\n"
+    "border=no\n"
+)
+
+
+def stage_mpv_config(dest_root):
+    cfg = dest_root / "mpv-config"
+    if cfg.exists():
+        shutil.rmtree(cfg)
+    cfg.mkdir(parents=True, exist_ok=True)
+    with ZipFile(fetch("uosc-5.13.0.zip")) as z:
+        z.extractall(cfg)
+    bin_dir = cfg / "scripts" / "uosc" / "bin"
+    if bin_dir.is_dir():
+        keep = "ziggy-windows.exe" if WIN else "ziggy-darwin"
+        for item in list(bin_dir.iterdir()):
+            if item.name != keep:
+                item.unlink()
+            elif not WIN:
+                item.chmod(0o755)
+                run("codesign", "--force", "--sign", "-", item)
+    scripts = cfg / "scripts"
+    scripts.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(fetch("thumbfast-330d25ff.lua"), scripts / "thumbfast.lua")
+    opts = cfg / "script-opts"
+    opts.mkdir(parents=True, exist_ok=True)
+    (opts / "uosc.conf").write_text(UOSC_CONF, encoding="utf-8")
+    (opts / "thumbfast.conf").write_text(THUMBFAST_CONF, encoding="utf-8")
+    (cfg / "mpv.conf").write_text(MPV_CONF, encoding="utf-8")
+    return cfg
+
+
 def verify(folder):
     if WIN:
         player = folder / "mpv.exe"
@@ -85,6 +155,9 @@ def verify(folder):
         for tool in ("ffmpeg", "ffprobe"):
             run(local / tool, "-version")
         run(local / "rclone", "version")
+    for rel in ("mpv-config/scripts/uosc/main.lua", "mpv-config/scripts/thumbfast.lua", "mpv-config/script-opts/uosc.conf", "mpv-config/script-opts/thumbfast.conf"):
+        if not (folder / rel).is_file():
+            raise RuntimeError("missing staged mpv UI file: " + rel)
     run(player, "--no-config", "--version")
     # Decode a real, timestamped sample without a display or speaker.
     with tempfile.TemporaryDirectory() as tmp:
@@ -103,7 +176,7 @@ def stage():
         shutil.rmtree(OUT)
     OUT.mkdir()
     entries = (
-        [("x64", "x86_64-w64-mingw32-full", "win32-x64", "rclone-v1.76.1-windows-amd64.zip")]
+        [("x64", "x86_64-w64-mingw32-full", "win64-btbn", "rclone-v1.76.1-windows-amd64.zip")]
         if WIN
         else [
             ("arm64", "macos-15-arm", "darwin-arm64", "rclone-v1.76.1-osx-arm64.zip"),
@@ -113,11 +186,23 @@ def stage():
     for arch, tag, ff, rclone_key in entries:
         folder = OUT if WIN else OUT / arch
         folder.mkdir(exist_ok=True)
-        for tool in ["ffmpeg", "ffprobe"]:
-            path = folder / (tool + (".exe" if WIN else ""))
-            shutil.copyfile(fetch(tool + "-" + ff), path)
-            path.chmod(0o755)
-            if not WIN:
+        if WIN:
+            ff_zip = fetch("ffmpeg-n8.1.4-win64-gpl-shared.zip")
+            with tempfile.TemporaryDirectory() as tmp:
+                t = Path(tmp)
+                with ZipFile(ff_zip) as z:
+                    z.extractall(t)
+                ff_exe, = t.rglob("ffmpeg.exe")
+                for item in ff_exe.parent.iterdir():
+                    if item.name.lower() == "ffplay.exe":
+                        continue
+                    if item.suffix.lower() in (".exe", ".dll"):
+                        shutil.copy2(item, folder / item.name)
+        else:
+            for tool in ["ffmpeg", "ffprobe"]:
+                path = folder / tool
+                shutil.copyfile(fetch(tool + "-" + ff), path)
+                path.chmod(0o755)
                 run("codesign", "--force", "--sign", "-", path)
         rclone_dest = folder / ("rclone.exe" if WIN else "rclone")
         extract_single_binary(fetch(rclone_key), ["rclone.exe" if WIN else "rclone"], rclone_dest)
@@ -143,13 +228,16 @@ def stage():
                 run("ditto", app, dest)
                 run("codesign", "--force", "--deep", "--sign", "-", dest)
                 run("codesign", "--verify", "--deep", "--strict", dest)
+    stage_mpv_config(OUT)
     shutil.copyfile(Path(__file__).with_name("media-lock.json"), OUT / "sources.json")
     (OUT / "NOTICE.txt").write_text(
         "OpenList https://github.com/OpenListTeam/OpenList/tree/v4.2.10 (AGPL-3.0)\n"
         "rclone https://github.com/rclone/rclone/tree/v1.76.1 (MIT)\n"
         "mpv https://github.com/mpv-player/mpv/tree/v0.42.0\n"
-        "FFmpeg and FFprobe https://ffmpeg.org/releases/ffmpeg-6.1.1.tar.xz\n"
-        "Builds https://github.com/eugeneware/ffmpeg-static/releases/tag/b6.1.1\n"
+        "uosc https://github.com/tomasklaen/uosc/releases/tag/5.13.0 (LGPL-3.0)\n"
+        "thumbfast https://github.com/po5/thumbfast/commit/330d25ff55c749046051370a2afe5cd045e8f9fe (MPL-2.0)\n"
+        "Windows FFmpeg 8.1.4 GPL https://github.com/BtbN/FFmpeg-Builds/releases/tag/autobuild-2026-12-29-12-42\n"
+        "macOS FFmpeg 6.1.1 https://github.com/eugeneware/ffmpeg-static/releases/tag/b6.1.1\n"
         "See sources.json for binary URLs and SHA-256 values.\n"
         "https://www.gnu.org/licenses/agpl-3.0.txt\n"
         "https://www.gnu.org/licenses/gpl-3.0.txt\n",
