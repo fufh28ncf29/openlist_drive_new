@@ -198,6 +198,7 @@ func (s *Store) ByPath(ctx context.Context, site, p string) (File, error) {
 // in the same transaction. Directory enumeration reconciles the next snapshot.
 func (s *Store) Renamed(ctx context.Context, f File, dst string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
+		s.art = nil
 		result, err := tx.Exec("UPDATE files SET path=?,name=?,rev=rev+1 WHERE id=? AND rev=? AND path=?", dst, path.Base(dst), f.ID, f.Rev, f.Path)
 		if err != nil {
 			return err
@@ -227,6 +228,7 @@ func (s *Store) Renamed(ctx context.Context, f File, dst string) error {
 // wildcard characters are ordinary paths. Leave other file IDs untouched.
 func (s *Store) ForgetMount(ctx context.Context, site, mount string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
+		s.art = nil
 		if _, err := tx.Exec("DELETE FROM directories WHERE site=? AND (path=? OR instr(path,?||'/')=1)", site, mount, mount); err != nil {
 			return err
 		}

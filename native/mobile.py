@@ -24,6 +24,7 @@ def wire_android(project):
     key = "{" + ANDROID + "}"
     if not any(v.get(key+"name") == "android.permission.INTERNET" for v in root.findall("uses-permission")):
         root.insert(0, ET.Element("uses-permission", {key+"name": "android.permission.INTERNET"}))
+    application.set(key+"icon", "@mipmap/ic_launcher")
     application.set(key+"networkSecurityConfig", "@xml/drive_network_security")
     application.attrib.pop(key+"usesCleartextTraffic", None)
     policy = main / "res/xml/drive_network_security.xml"
@@ -93,6 +94,11 @@ def generate(target):
         wire_android(out)
     elif not list(out.glob("*.xcodeproj/project.pbxproj")):
         raise SystemExit("missing Xcode project")
+    artwork = (out / "app/src/main/res" if target == "android"
+               else out / "Assets.xcassets/AppIcon.appiconset")
+    pattern = "mipmap-*/ic_launcher.png" if target == "android" else "*.png"
+    if not any(p.stat().st_size > 0 for p in artwork.glob(pattern)):
+        raise SystemExit(f"missing launcher artwork in {artwork}")
     print(out)
 
 

@@ -233,6 +233,7 @@ for (const [title, path] of [
       await expect(p.locator(".collection.photos button")).toHaveCount(1);
     }
     if (title === "视界影院") {
+      await expect(first.locator("img")).toBeVisible();
       await button(p, "命名与刮削").click();
       await button(p, "按已保存策略预览本目录").click();
       await expect(button(p, "返回策略")).toBeVisible();
@@ -428,6 +429,7 @@ test("seek, resume after reopen, and stream an optional compatibility copy", asy
   await p.setViewportSize({ width: 390, height: 844 });
   await entry(p, "旅行影像").click();
   const movie = entry(p, "沿途.webm");
+  await expect(movie.locator(".with-poster img")).toBeVisible();
   await movie.click();
   const video = p.locator("video");
   await expect
