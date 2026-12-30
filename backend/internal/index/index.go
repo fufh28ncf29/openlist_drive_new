@@ -133,8 +133,11 @@ func (c Catalog) RefreshBrowse(ctx, bgCtx context.Context, site store.Site, clie
 		if !stale {
 			return nil
 		}
-		// Keep root "/" synchronous after mount edits/restart; serve cached subdirectories instantly (SWR).
-		if dir != "/" && bgCtx != nil {
+		// Keep root "/" and previously empty directories synchronous after mount edits/restart
+		// so newly added files appear immediately; serve non-empty cached subdirectories
+		// instantly (SWR) while revalidating asynchronously.
+		cachedCount, _ := strconv.Atoi(old.Count)
+		if dir != "/" && cachedCount > 0 && bgCtx != nil {
 			c.startBackgroundRefresh(bgCtx, site, client, dir, request, true)
 			return nil
 		}
