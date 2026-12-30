@@ -58,22 +58,9 @@ func mediaMethods(p []string) string {
 	return ""
 }
 func (s *server) members(ctx context.Context, site, dir string) ([]store.File, error) {
-	var out []store.File
-	var snapshot string
-	for offset := 0; ; offset += 200 {
-		list, snap, err := s.Store.Query(ctx, store.Query{Site: site, Dir: dir, Offset: offset, Limit: 200})
-		if err != nil {
-			return nil, err
-		}
-		if offset > 0 && snap != snapshot {
-			return nil, jobs.Conflict
-		}
-		snapshot = snap
-		out = append(out, list[:min(len(list), 200)]...)
-		if len(list) <= 200 {
-			return out, nil
-		}
-	}
+	// Read a single snapshot even when another center publishes this directory.
+	list, _, err := s.Store.Query(ctx, store.Query{Site: site, Dir: dir, Limit: 100000})
+	return list, err
 }
 func (s *server) mediaRequest(w response, r *http.Request, p []string, key string) {
 	ctx := r.Context()

@@ -230,8 +230,14 @@ func (s *server) walkLibrary(ctx context.Context, env transfer.Env, l photos.Lib
 		}
 		dir := dirs[i]
 		if err := s.refresh(ctx, c, site, dir, id); err != nil {
-			_ = report("enumerate", int64(i), int64(len(dirs)), "items", &jobs.Result{ID: id, Label: dir, Outcome: "failed"})
-			return err
+			if errors.Is(err, store.ErrRevision) {
+				// Another center may have refreshed the same directory concurrently.
+				err = s.refresh(ctx, c, site, dir, id)
+			}
+			if err != nil {
+				_ = report("enumerate", int64(i), int64(len(dirs)), "items", &jobs.Result{ID: id, Label: dir, Outcome: "failed"})
+				return err
+			}
 		}
 		files, err := s.members(ctx, site, dir)
 		if err != nil {

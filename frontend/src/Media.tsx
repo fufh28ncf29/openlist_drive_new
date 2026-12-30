@@ -76,6 +76,7 @@ export const art = {
   folder: Archive,
 };
 export type Picture = {
+  poster?: { id: string; rev: string; name: string; size: string | null };
   id: string;
   kind: Kind;
   name: string;
@@ -134,8 +135,10 @@ export function LibraryThumb({ file }: { file: Picture }) {
   );
 }
 export function Thumb({ file, edge = 512 }: { file: Picture; edge?: number }) {
-  const { id, kind, name, rev } = file;
-  const Icon = art[kind];
+  const { id, kind, name, rev, size } = file.poster
+    ? { ...file.poster, kind: "photo" as const }
+    : file;
+  const Icon = art[file.kind];
   const image = useQuery({
     queryKey: ["thumb", id, rev, edge],
     enabled: kind === "photo" || kind === "video",
@@ -144,8 +147,8 @@ export function Thumb({ file, edge = 512 }: { file: Picture; edge?: number }) {
     queryFn: async ({ signal }) => {
       if (
         kind === "photo" &&
-        Number(file.size) > 0 &&
-        Number(file.size) <= 650000 &&
+        Number(size) > 0 &&
+        Number(size) <= 650000 &&
         !heic(name)
       )
         return blob(content(id), signal);
@@ -156,7 +159,7 @@ export function Thumb({ file, edge = 512 }: { file: Picture; edge?: number }) {
         if (!(e instanceof Failure) || ![404, 410].includes(e.status)) throw e;
         if (
           kind === "video" &&
-          (file.size == null || Number(file.size) > 64 * 1024 * 1024)
+          (size == null || Number(size) > 64 * 1024 * 1024)
         )
           return null;
         return generate(id, edge, signal);
@@ -166,13 +169,13 @@ export function Thumb({ file, edge = 512 }: { file: Picture; edge?: number }) {
   const src = useBlobURL(image.data ?? undefined);
   if (kind === "folder") return <FolderArt name={name} />;
   return (
-    <div className={"thumb " + kind}>
+    <div className={"thumb " + file.kind + (file.poster ? " with-poster" : "")}>
       {src ? (
         <img draggable={false} src={src} alt="" />
       ) : (
         <Icon size={39} strokeWidth={1.65} />
       )}
-      {kind === "video" && (
+      {file.kind === "video" && (
         <span className="play-mark">
           <Play size={12} fill="currentColor" />
         </span>

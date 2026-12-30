@@ -187,7 +187,7 @@ func (s *server) browse(w response, r *http.Request, params url.Values, route, i
 		q.Text = params.Get("q")
 		q.Kind = params.Get("kind")
 	} else {
-		if !queryOK(params, "siteId, path, sort, order, foldersFirst, cursor, limit") {
+		if !queryOK(params, "siteId, path, sort, order, foldersFirst, groupMedia, cursor, limit") {
 			w.fail(400, "invalid_request")
 			return
 		}
@@ -199,6 +199,11 @@ func (s *server) browse(w response, r *http.Request, params url.Values, route, i
 			return
 		}
 		q.FoldersFirst = ff != "false"
+		if v := params.Get("groupMedia"); v != "" && !allowed("true, false", v) {
+			w.fail(400, "invalid_request")
+			return
+		}
+		q.GroupMedia = params.Get("groupMedia") == "true"
 		if cursor == "" {
 			if err = catalog.Refresh(ctx, site, a.client, dir, w.id, r.Header.Get("Cache-Control") == "no-cache"); err != nil {
 				remoteError(w, err)

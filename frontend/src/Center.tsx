@@ -21,7 +21,6 @@ import {
   cache,
   get,
   write,
-  waitJob,
   message,
   url,
   type Job,
@@ -115,6 +114,18 @@ export function Center({
       kind === "movies" ? v.kind in cinema : v.kind === kind,
     ) ?? [];
   const id = options.find((v) => v.id === chosen)?.id ?? options[0]?.id;
+  const scanKind = kind === "photos" ? "library.scan" : kind === "movies" ? "cinema.scan" : "collection.scan";
+  const scans = useQuery({
+    queryKey: ["jobs", "scan", site, scanKind],
+    enabled: !!id,
+    queryFn: ({ signal }) =>
+      get<Page<Job>>(url("/jobs", { siteId: site, kind: scanKind, limit: 100 }), signal),
+    refetchInterval: (q) =>
+      q.state.data?.items.some((j) => ["running", "queued"].includes(j.state)) ? 3000 : false,
+  });
+  const active = scans.data?.items.find(
+    (j) => j.libraryId === id && ["running", "queued"].includes(j.state),
+  );
   const [filter, filterBy] = useState(""),
     [query, search] = useState(""),
     [period, choose] = useState<Period>(),
@@ -181,13 +192,12 @@ export function Center({
         select(target);
         await libs.refetch();
       }
-      await waitJob(
-        await write<Job>("/libraries/" + target + "/scans", {
-          mode: "incremental",
-          refreshMetadata: false,
-        }),
-      );
-      notify("扫描完成");
+      await write<Job>("/libraries/" + target + "/scans", {
+        mode: "incremental",
+        refreshMetadata: false,
+      });
+      void cache.invalidateQueries({ queryKey: ["jobs"] });
+      notify("已在后台扫描，可继续添加目录或切换中心");
     } catch (e) {
       notify(message(e));
     } finally {
@@ -307,10 +317,10 @@ export function Center({
           <IconButton
             icon={RefreshCw}
             label="重新扫描"
-            disabled={busy}
+            disabled={busy || !!active}
             onClick={() => scan()}
           />
-          {busy && <Spinner />}
+          {(busy || active) && <Spinner />}
           <div className="spacer" />
           {kind === "photos" && (
             <input
@@ -444,10 +454,10 @@ export function Center({
             error={libs.error || feed.error}
             retry={() => (id ? feed.refetch() : libs.refetch())}
           />
-        ) : libs.isLoading || feed.isLoading || (!items.length && busy) ? (
+        ) : libs.isLoading || feed.isLoading || (!items.length && (busy || active)) ? (
           <div className="empty">
             <Spinner />
-            {busy && "正在扫描"}
+            {(busy || active) && (active?.state === "queued" ? "已排队" : "正在扫描，可继续添加目录")}
           </div>
         ) : !id ? (
           <Empty>添加一个目录，开始整理{title}。</Empty>

@@ -21,6 +21,7 @@ export type Site = {
 export type Kind =
   "folder" | "photo" | "video" | "audio" | "document" | "book" | "other";
 export type Entry = {
+  poster?: { id: string; rev: string; name: string; size: string | null };
   id: string;
   rev: string;
   name: string;
@@ -34,6 +35,7 @@ export type Entry = {
 };
 export type Page<T> = { items: T[]; next: string | null; snapshot: string };
 export type Job = {
+  libraryId?: string;
   plan?: { planId: string; rev: string };
   id: string;
   rev: string;
