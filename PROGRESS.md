@@ -21,12 +21,12 @@
 
 ## 回归证据
 
-### 成熟项目扫描与 Wave 1 组件吸纳本地回归（Linux x64，PR #8 待 CI 验证）
+### 成熟项目扫描与 Wave 1 组件吸纳 CI 证据（[PR #8](https://github.com/fufh28ncf29/openlist_drive_new/pull/8)，合并提交 `577e700`）
 
-- **Go 后端检查**：`gofmt -l backend/` 零差异，`go vet ./...` 与 `go test -race ./...` 全包通过（新增 `TestMultiSourceBilingualLyrics` 与 `TestBangumiAndTMDBAdapters` 覆盖网易云/QQ/LRCLIB 双语合并及 Bangumi/TMDB v3 API）。
-- **真实官方预编译内核回归**：`TestOfficialBinaryKernel` 使用官方 `OpenList v4.2.10` 验证 94/94 驱动、`/sites/local/archive-extensions`（≥10 种格式）与 `/sites/local/index`（默认 `search_index=none` 时优雅降级返回 `enabled=false`）。
-- **前端与打包测试**：`npm run build`（`tsc --noEmit` + `vite build`）通过；Playwright 全量 27/27 通过（含 `foliate-js` EPUB 排版渲染、Glass CFI 书签恢复、纯文本一键切换及 Bleve 索引与压缩包能力面板）；`python3 -m unittest discover -s packaging -v` 11/11 通过。
-- **Android 16 KB 对齐实查**：已实测 Maven Central `org.jellyfin.media3:media3-ffmpeg-decoder:1.6.1+2` 的 `minCompileSdk=35` 且 `arm64-v8a/libffmpegJNI.so` 全部 LOAD 段为 `0x4000` 对齐，并由 CI `Native host checks` 执行真实 Gradle 编译与合并库 16 KB 强校验。
+- [Linked OpenList](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52739451596)（`55de7b1`）：通过 94/94 驱动嵌入式 `TestLinkedCore`、官方预编译 `OpenList v4.2.10` 二进制 `TestOfficialBinaryKernel`（含 `archive-extensions` ≥10 种格式与 `/sites/local/index` 默认关闭 404 降级）、3/3 真实内核 Playwright 与 27/27 全量模拟 Playwright（含 `foliate-js` 标准 EPUB 3 `data-ready="true"` 加载、Glass CFI 书签恢复、纯文本一键切换及 Bleve 索引与压缩包能力面板）。
+- [Native host checks](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52736784626)（`2ef3d62`）：四端全绿（Windows 7m58s、macOS 11m36s、Android 4m44s 真实 Gradle 集成 `org.jellyfin.media3:media3-ffmpeg-decoder:1.6.1+2` 并强检 `libffmpegJNI.so` 16 KB ELF 页对齐、iOS 25m22s LiveContainer `DriveEngine.framework` 符号门禁与 Rust `dlopen` 链接）。
+- [Backend checks](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52736784635)（`go vet` / `go test -race` 含 `TestMultiSourceBilingualLyrics` 与 `TestBangumiAndTMDBAdapters`）、[Platform adapters](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52736784551)（Linux/Windows/macOS）与 [Media integration](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52736784522) 全部通过。
+- 本轮未修改 `packaging/release.txt`，未触发四端打包与 Release 发布。
 
 ### P0-R1 / P0-R2 与 iOS LiveContainer 优化 CI 证据（[PR #7](https://github.com/fufh28ncf29/openlist_drive_new/pull/7)，合并提交 `5e4dd90`）
 
