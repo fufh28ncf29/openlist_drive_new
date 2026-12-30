@@ -6,8 +6,8 @@ New 已将四端的页面、接口和主要业务集中到 React 与 Go。现已
 
 | 核对对象 | 基线 | 证据范围 |
 | --- | --- | --- |
-| New 源码 | `main` 加本轮成熟组件吸纳 Wave 2 改动 | P0 共享代码、P0-R1/R2 完整 94 驱动、P1-01/P1-02 及 Wave 1 + Wave 2 全部吸纳与移植，验证环境见 [当前进度](../PROGRESS.md) |
-| New 实机包 | [v0.3.0-device.9](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.9) · `635ea2a`（Wave 1 + Wave 2 新版待发布） | 上一版含 LiveContainer 延迟加载 `DriveEngine.framework` 与 `MobileVLCKit 3.7.3`；Wave 1 + Wave 2 新版发布后将回填最新 Release 链接 |
+| New 源码 | `main`（含 PR #8 Wave 1 与 PR #9 Wave 2） | P0 共享代码、P0-R1/R2 完整 94 驱动、P1-01/P1-02 及 Wave 1 + Wave 2 全部吸纳与移植，验证环境见 [当前进度](../PROGRESS.md) |
+| New 实机包 | [v0.3.0-device.10](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.10) · `f01c472` | 四端同源 12 份附件完整发布，已包含 Wave 1（Android Jellyfin FFmpeg 16 KB、`foliate-js`、双语歌词、TMDB/Bangumi）与 Wave 2（桌面 `rclone`/Finder 挂载、群晖完整生态与 Photos、FFmpeg 8.1.4 + `uosc`/`thumbfast`、`imagemeta`、`fsnotify`、PDF 目录文本层） |
 | Glass 源码 | [main · 5c914e6](https://github.com/fufh28ncf29/OpenListDrive-Glass/tree/5c914e6d1530fe77a739ac232c4418fc31abea41) | 对照 [原功能矩阵](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/docs/FEATURE_MATRIX.md)、[统一架构计划](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/docs/UNIFIED_ARCHITECTURE_PLAN.md) 和具体平台实现。未重做旧版真机验收 |
 
 **读表方法**　“已验”仅指表内写明的自动化场景。“已接入”表示存在调用链，实机表现仍需验证。“部分”表示列出的功能已存在，差距见同一行。“待补”表示没有找到对应产品路径。Glass 栏中的 Windows 或 macOS 特性不外推到其他端。任务编号对应 [ROADMAP.md](ROADMAP.md)，不把两个项目的规划算作完成量。
