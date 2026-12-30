@@ -58,3 +58,40 @@ func TestPauseCancelRetry(t *testing.T) {
 		t.Fatal("retry identity")
 	}
 }
+
+func TestCentersDoNotWaitForEachOther(t *testing.T) {
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "drive.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	bus := events.New("test")
+	defer bus.Close()
+	started := make(chan int, 8)
+	e, err := New(db, bus, func(ctx context.Context, task Task, _ Report) error {
+		started <- lane(task)
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	for i, kind := range []string{"library.scan", "cinema.scan", "collection.scan", "collection.scan", "transfer"} {
+		center := []string{"photos", "personal", "music", "books", "files"}[i]
+		_, err := e.Apply(center, nil, func() (Task, string, error) {
+			return Create(kind, "site", map[string]string{"Center": center}, nil)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case got := <-started:
+			if got != (i+1)%5 {
+				t.Fatal("wrong queue", got)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("blocked behind previous scan", center)
+		}
+	}
+}

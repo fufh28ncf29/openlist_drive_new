@@ -88,8 +88,7 @@ type Engine struct {
 	run      Runner
 	onCancel func(Task)
 	mu       sync.Mutex
-	active   string
-	cancel   context.CancelFunc
+	active   map[string]context.CancelFunc
 	wake     chan struct{}
 	ctx      context.Context
 	stop     context.CancelFunc
@@ -104,7 +103,7 @@ func (e *Engine) OnCancel(fn func(Task)) {
 
 func New(db *store.Store, bus *events.Bus, run Runner) (*Engine, error) {
 	ctx, stop := context.WithCancel(context.Background())
-	e := &Engine{db: db, bus: bus, run: run, wake: make(chan struct{}, 1), ctx: ctx, stop: stop}
+	e := &Engine{db: db, bus: bus, run: run, active: make(map[string]context.CancelFunc), wake: make(chan struct{}, 1), ctx: ctx, stop: stop}
 	pending, err := store.All[Task](ctx, db, "tasks")
 	if err != nil {
 		stop()
@@ -224,8 +223,8 @@ func (e *Engine) Apply(key string, raw []byte, fn func() (Task, string, error)) 
 		cancelled = &cp
 		onCancel = e.onCancel
 	}
-	if t.Job.ID == e.active && (state == "paused" || state == "cancelling") {
-		e.cancel()
+	if cancel := e.active[t.Job.ID]; cancel != nil && (state == "paused" || state == "cancelling") {
+		cancel()
 	}
 	e.Wake()
 	return t.Job, nil
@@ -258,7 +257,7 @@ func (e *Engine) Action(id, rev, action string) (Task, string, error) {
 		case "resume":
 			return t, "queued", nil
 		case "cancel":
-			if e.active == id {
+			if e.active[id] != nil {
 				return t, "cancelling", nil
 			}
 			return t, "cancelled", nil
@@ -276,28 +275,67 @@ func (e *Engine) Action(id, rev, action string) (Task, string, error) {
 	return t, "", Conflict
 }
 
+// Only independent catalog scans run in parallel. Mutations still have a
+// single ordered queue. Older collection tasks have no Center field.
+func lane(t Task) int {
+	switch t.Job.Kind {
+	case "library.scan":
+		return 1
+	case "cinema.scan":
+		return 2
+	case "collection.scan":
+		var in struct{ Center string }
+		if json.Unmarshal(t.Input, &in) == nil && in.Center == "books" {
+			return 4
+		}
+		return 3
+	}
+	return 0
+}
+
 func (e *Engine) loop() {
 	defer e.wg.Done()
 	tick := time.NewTicker(15 * time.Second)
 	defer tick.Stop()
+	var queues [5][]string
+	var running [5]string
+	done := make(chan int, len(queues))
 	for {
 		select {
 		case <-e.ctx.Done():
 			return
+		case i := <-done:
+			running[i] = ""
 		case <-tick.C:
-		case <-e.wake:
-		}
-		list, err := e.List()
-		if err != nil {
+			e.Wake()
 			continue
+		case <-e.wake:
+			list, err := e.List()
+			if err != nil {
+				continue
+			}
+			for i := range queues {
+				queues[i] = queues[i][:0]
+			}
+			for _, t := range list {
+				if t.Job.State == "queued" || t.Job.State == "waiting" {
+					i := lane(t)
+					queues[i] = append(queues[i], t.Job.ID)
+				}
+			}
 		}
-		for _, t := range list {
-			if e.ctx.Err() != nil {
-				return
+		for i, q := range queues {
+			if running[i] != "" || len(q) == 0 || e.ctx.Err() != nil {
+				continue
 			}
-			if t.Job.State == "queued" || t.Job.State == "waiting" {
-				e.execute(t.Job.ID)
-			}
+			id := q[0]
+			running[i], queues[i] = id, q[1:]
+			e.wg.Add(1)
+			go func() {
+				defer e.wg.Done()
+				e.execute(id)
+				done <- i
+			}()
 		}
 	}
 }
@@ -310,7 +348,7 @@ func (e *Engine) execute(id string) {
 		return
 	}
 	ctx, cancel := context.WithCancel(e.ctx)
-	e.active, e.cancel = id, cancel
+	e.active[id] = cancel
 	e.mu.Unlock()
 	defer cancel()
 	var last time.Time
@@ -363,7 +401,7 @@ func (e *Engine) execute(id string) {
 	}()
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.active = ""
+	delete(e.active, id)
 	current, loadErr := e.Get(id)
 	if loadErr != nil {
 		return

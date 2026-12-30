@@ -236,9 +236,9 @@ func (s *server) libraryJob(w response, r *http.Request, key string, raw []byte,
 	}
 	j, err := s.work.engine.Apply(key+"\x00"+site+owners[site], raw, func() (jobs.Task, string, error) {
 		return jobs.Create(kind, site, struct {
-			Library, Rev string
-			Payload      any
-		}{l.ID, l.Rev, payload}, owners)
+			Library, Rev, Center string
+			Payload              any
+		}{l.ID, l.Rev, l.Kind, payload}, owners)
 	})
 	if err != nil {
 		workError(w, err)
