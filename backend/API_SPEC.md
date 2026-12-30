@@ -111,7 +111,7 @@ SiteSettingUpdate = {key:str,value:str}
 IndexProgress = {enabled:bool,objCount:int,isDone:bool,lastDoneTime?:str,error?:str}
 ```
 
-capabilities 固定键包含 localKernel、systemSQLite、range、rclone、ffmpeg、ffprobe、trash、versions、remoteLyrics、bookSources、nas。Storage 的 mountPath 仅指 OpenList 内部虚拟目录。options 仅允许驱动声明的非秘密字段。远端连接默认 HTTPS，回环和获明确授权的局域网站点除外。重定向不得将认证头跨源转发。
+capabilities 固定键包含 localKernel、systemSQLite、range、rclone、ffmpeg、ffprobe、trash、versions、remoteLyrics、bookSources、nas、desktopMounts。Storage 的 mountPath 仅指 OpenList 内部虚拟目录。options 仅允许驱动声明的非秘密字段。远端连接默认 HTTPS，回环和获明确授权的局域网站点除外。重定向不得将认证头跨源转发。
 
 本机与显式切换后的远端管理员站点均支持驱动查看、存储管理（列表、新建、编辑、启停、移除、`POST /v1/sites/{siteId}/storages/reload` 全部重载）、`GET /v1/sites/{siteId}/offline-tools` 动态离线工具列表、`GET /v1/sites/{siteId}/archive-extensions` 压缩包后缀列表、`GET/POST /v1/sites/{siteId}/index` 内置 Bleve 全站索引控制及官方备份恢复；仅系统托管的 `/本机文件`（`system: true`）受保护不可覆盖或删除。修改和移除需 If-Match，移除只解绑并清理目录索引。上游保存凭据，前端响应不返回密码、任意 addition 或驱动错误文本。loaded 表示驱动已加载，连接在实际打开目录时验证。对非系统挂载均可 PUT `{"enabled":bool}` 切换状态或调整 `cacheMinutes`，仍需 If-Match。
 
@@ -422,20 +422,37 @@ replace/append 传 trackIds，appendFolder 传 folderId，select/remove 传 entr
 |GET /nas/devices/{id}|-|Device|当前路由|
 |PUT /nas/devices/{id}|DeviceInput|Device|端点及路径映射|
 |DELETE /nas/devices/{id}|-|Ok|解绑设备并清除关联凭据|
+|POST /nas/quickconnect/resolve|{id:str,scheme?:str}|QuickConnectResult|通过全球/中国控制服与 `pingpong.cgi` `ezid` 核验解析 QuickConnect ID|
 |POST /nas/services/{id}/probe|-|Route|探测、选择路由|
-|POST /nas/services/{id}/login|Login|Auth|含 DSM 二次验证|
+|POST /nas/services/{id}/login|Login|Auth|含 DSM Auth v7、SynoToken、`SYNO.API.Info` 能力发现与二次验证|
 |POST /nas/services/{id}/logout|-|Ok|撤销会话|
 |GET /nas/services/{id}/storage|-|Health|DSM 卷与硬盘|
 |GET /nas/services/{id}/containers|PageQ|Page<Container>|容器列表|
+|GET /nas/services/{id}/containers/logs|?name=&limit=|DockerLog[]|容器 `stdout`/`stderr` 或 DSM Docker 事件日志|
 |POST /nas/services/{id}/containers/{containerId}/actions|ContainerAction|202 Job|启动、停止、重启|
+|GET /nas/services/{id}/images|-|DockerImage[]|DSM Container Manager 镜像列表|
+|GET /nas/services/{id}/networks|-|DockerNetwork[]|DSM Docker 网络列表|
+|GET /nas/services/{id}/projects|-|DockerProject[]|DSM Compose 项目列表|
+|GET /nas/services/{id}/files|?path=&offset=&limit=|FileStationPage|DSM File Station 共享目录与文件浏览|
+|GET /nas/services/{id}/photos/capabilities|-|PhotosCaps|检测群晖 Photos 个人空间（`SYNO.Foto`）与共享空间（`SYNO.FotoTeam`）可用性|
+|GET /nas/services/{id}/photos/items|?space=&offset=&limit=&q=&albumId=&personId=&geocodingId=&tagId=|PhotosItem[]|群晖 Photos 时间线/相册/人物/地点/主题/关键词检索|
+|GET /nas/services/{id}/photos/albums|?space=&offset=&limit=|PhotosAlbum[]|群晖 Photos 相册列表|
+|GET /nas/services/{id}/photos/people|?space=&offset=&limit=|PhotosFacet[]|群晖 Photos 人物分类|
+|GET /nas/services/{id}/photos/places|?space=&offset=&limit=|PhotosFacet[]|群晖 Photos 地点分类|
+|GET /nas/services/{id}/photos/themes|?space=&offset=&limit=|PhotosFacet[]|群晖 Photos 主题分类|
+|GET /nas/services/{id}/photos/thumbnail|?space=&id=&cacheKey=&size=|Bytes|带 DSM 会话认证代理群晖 Photos 缩略图|
 |GET /nas/services/{id}/peers|PageQ|Page<Node>|Tailscale 节点与在线状态|
 |GET /downloads|DownloadQ|Page<Download>|远端离线任务与本地任务关联|
 |POST /downloads|DownloadInput|202 Job|本机或 NAS OpenList/aria2、qBittorrent|
 |GET /downloads/{id}|-|Download|对账结果|
 |POST /downloads/{id}/actions|DownloadAction|202 Job|控制远程任务|
-|GET /tools|-|Tool[]|版本与能力|
-|POST /tools/rclone/plan|Tune|Tuning|传输调优，不开放挂载|
-|POST /tools/media|ToolRequest|202 Job|探测、抽帧、生成缩略图或兼容播放副本|
+|GET /desktop/mounts|-|DesktopMountsInfo|桌面挂载能力探测、硬件信息、三档 VFS 计划及当前活动挂载（移动端返回 `supported:false`）|
+|POST /desktop/mounts/plan|{engine?:str,preset?:str}|VFSPlan|基于 Glass `RcloneAutoTuner` 计算硬件自适应 VFS 缓存计划|
+|POST /desktop/mounts|DesktopMountInput|201 ActiveMount|启动 macOS Finder WebDAV / `rclone nfsmount` / Windows WinFsp `rclone mount` / Linux FUSE（回环 RC + 混淆密码环境变量）|
+|DELETE /desktop/mounts/{id}|-|Ok|卸载并清理桌面虚拟盘或 Finder 挂载卷|
+|GET /tools|-|Tool[]|版本与能力（含 FFmpeg 可用硬件 H.264 编码器列表）|
+|POST /tools/rclone/plan|Tune|Tuning|传输调优参数计算|
+|POST /tools/media|ToolRequest|202 Job|探测、抽帧、生成缩略图或兼容播放副本（优先硬件 H.264 编码，失败自动回退 `libx264`）|
 |GET /cache|-|Cache|各类缓存占用|
 |POST /cache/clear|Clear|202 Job|仅清理可再生数据|
 |GET /diagnostics/logs|LogQ|Page<Log>|已脱敏运行记录|
@@ -455,12 +472,25 @@ Volume = {id:ID,name:str,total:U,free:U,status:str}
 Disk = {id:ID,model:str,status:str,temperatureC?:num}
 Container = Ref & {name:str,image:str,state:str}
 ContainerAction = {action:"start/stop/restart",rev:Rev,confirmImpact?:bool}
+QuickConnectResult = {id:str,serverId:str,chosenUrl:str,candidates:{url:str,kind:str,latencyMs:int,verified:bool}[]}
+DockerLog = {created:str,stream:str,text:str}
+DockerImage = {id:str,repository:str,tags:str[],size:int}
+DockerNetwork = {id:str,name:str,driver:str,subnet:str}
+DockerProject = {id:str,name:str,state:str,path:str}
+FileStationPage = {path:str,total:int,items:{name:str,path:str,isDir:bool,size:int,owner?:str}[]}
+PhotosCaps = {personalAvailable:bool,sharedAvailable:bool,sharedDisabledByServer:bool}
+PhotosItem = {id:int,filename:str,filesize:int,time:int,type:str,cacheKey:str,space:"personal/shared"}
+PhotosAlbum = {id:int,name:str,itemCount:int,space:"personal/shared"}
+PhotosFacet = {id:int,name:str,itemCount:int}
+DesktopMountInput = {siteId:ID,engine?:"finder_webdav/rclone_nfsmount/rclone_mount",preset?:"streaming/light/high_throughput",remotePath?:str,mountPoint?:str,username?:str,password?:str,bwLimit?:str,readOnly?:bool}
+ActiveMount = {id:str,siteId:ID,engine:str,preset?:str,remotePath:str,mountPoint:str,sourceUrl?:str,status:str,summary?:str,bwLimit?:str}
+VFSPlan = {preset:str,vfsCacheMode:str,vfsCacheMaxSizeMb:int,bufferSizeMb:int,readChunkSizeMb:int,readAheadMb:int,summary:str}
 Node = {id:ID,name:str,online:bool,addresses:str[],lastSeenAt?:Time}
 DownloadQ = PageQ & {serviceId?:ID,siteId?:ID,state?:str}
 DownloadInput = {engine:"openlist_aria2/qbittorrent",serviceId?:ID,siteId?:ID,urls:str[],destination:Path,deletePolicy?:"delete_never/delete_on_upload_succeed/delete_on_upload_failed/delete_always"}
 Download = Ref & {jobId:ID,remoteId:ID?,engine:str,state:str,progress:Progress,destination:Path}
 DownloadAction = {rev:Rev,action:"pause/resume/remove/recheck",deleteData?:bool,confirmPermanent?:bool}
-Tool = {name:"ffmpeg/ffprobe/rclone",available:bool,version?:str,reason?:str}
+Tool = {name:"ffmpeg/ffprobe/rclone",available:bool,version?:str,reason?:str,hwEncoders?:str[]}
 Tune = {memoryBytes:U,cpuCount:int,bandwidthBytesPerSec?:U}
 Tuning = {transfers:int,checkers:int,bufferBytes:U}
 ToolRequest = {fileId:ID,action:"probe/frame/thumbnail/compatible",atMs?:int,edge?:int}
@@ -472,7 +502,7 @@ Audit = {at:Time,action:str,resourceId?:ID,outcome:str,requestId:ID}
 Export = {since?:Time,includeLogs:bool,includeAudit:bool}
 ```
 
-服务和端点 ID 由调用方生成并校验唯一。路由切换须验证同一服务身份。DSM 请求 OTP 后重新提交带 otp 的 Login。可能中断当前连接的容器动作需 confirmImpact=true。离线提交 serviceId 与 siteId 二选一，qBittorrent 必须使用 serviceId。远端删除默认保留文件，deleteData=true 还需 confirmPermanent=true。远端任务消失先对账，不能推定成功。Clear.kinds 限 thumbnail、metadata、temporary，禁止删除进行中任务文件、原件和业务记录。探测结果、导出包和抽帧通过 Job.artifact 获取。
+服务和端点 ID 由调用方生成并校验唯一。路由切换须验证同一服务身份。DSM 请求 OTP 后重新提交带 otp 的 Login。可能中断当前连接的容器动作需 confirmImpact=true。离线提交 serviceId 与 siteId 二选一，qBittorrent 必须使用 serviceId。远端删除默认保留文件，deleteData=true 还需 confirmPermanent=true。远端任务消失先对账，不能推定成功。Clear.kinds 限 thumbnail、metadata、temporary，禁止删除进行中任务文件、原件和业务记录。探测结果、导出包和抽帧通过 Job.artifact 获取。桌面挂载仅在桌面端开放，WebDAV 密码在进程内以 AES-256-CTR 混淆并通过环境变量传递给 `rclone`，不得出现在进程命令行中；本地同步规则对已授权目录启用 `fsnotify` 递归防抖监听（自动跳过 `.drive-trash` 与 `.drive-*.part`）。
 
 ## 9. WebSocket · GET /events（101 Upgrade）
 
@@ -516,6 +546,7 @@ JobProgress = Ref & {phase:str,progress:Progress}
 |nas.device.changed|Change|设备与容器变化|
 |nas.route.changed|Route|路由与健康状态|
 |download.changed|Download|远程任务对账|
+|desktop.mounts.changed|{id:str,action:str}|桌面虚拟盘或 Finder 挂载增删变更|
 
 ## 10. 可对照的 JSON 样例
 

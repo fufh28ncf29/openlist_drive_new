@@ -22,6 +22,13 @@ type Manager struct {
 	mu       sync.RWMutex
 	sessions map[string]*Session
 }
+type dsmCap struct {
+	Path          string `json:"path"`
+	MinVersion    int    `json:"minVersion"`
+	MaxVersion    int    `json:"maxVersion"`
+	RequestFormat string `json:"requestFormat"`
+}
+
 type Session struct {
 	config      string
 	route       Route
@@ -29,6 +36,8 @@ type Session struct {
 	base        string
 	client      *http.Client
 	token       string
+	synoToken   string
+	caps        map[string]dsmCap
 	Kind, Owner string
 	OpenList    openlist.Client
 }
@@ -79,6 +88,14 @@ func (a *Session) request(ctx context.Context, p string, form url.Values) ([]byt
 	}
 	if a.Kind == "tailscale" && a.token != "" {
 		r.Header.Set("Authorization", "Bearer "+a.token)
+	}
+	if a.Kind == "dsm" {
+		if a.token != "" {
+			r.Header.Set("Cookie", "id="+a.token)
+		}
+		if a.synoToken != "" {
+			r.Header.Set("X-SYNO-TOKEN", a.synoToken)
+		}
 	}
 	if a.Kind == "qbittorrent" {
 		r.Header.Set("Referer", a.base+"/")
@@ -231,8 +248,24 @@ func (m *Manager) Login(ctx context.Context, s Service, in openlist.Login) (Auth
 		if in.Token != "" {
 			return Auth{}, os.ErrInvalid
 		}
-		var out struct{ SID string }
-		err := a.dsm(ctx, "SYNO.API.Auth", "login", url.Values{"account": {in.Username}, "passwd": {in.Password}, "otp_code": {in.OTP}, "format": {"sid"}, "session": {"OpenListDrive"}}, &out)
+		a.discoverCapabilities(ctx)
+		authVersion := 6
+		if cap, ok := a.caps["SYNO.API.Auth"]; ok && cap.MaxVersion >= 7 {
+			authVersion = 7
+		}
+		form := url.Values{
+			"account":           {in.Username},
+			"passwd":            {in.Password},
+			"otp_code":          {in.OTP},
+			"format":            {"sid"},
+			"session":           {"OpenListDrive"},
+			"enable_syno_token": {"yes"},
+		}
+		var out struct {
+			SID       string `json:"sid"`
+			SynoToken string `json:"synotoken"`
+		}
+		err := a.dsmCall(ctx, "SYNO.API.Auth", "login", authVersion, form, &out)
 		if err == otpRequired {
 			return Auth{"otpRequired"}, nil
 		}
@@ -243,6 +276,7 @@ func (m *Manager) Login(ctx context.Context, s Service, in openlist.Login) (Auth
 			return Auth{}, openlist.ErrAuth
 		}
 		a.token = out.SID
+		a.synoToken = out.SynoToken
 	case "tailscale":
 		if in.Token == "" {
 			return Auth{}, os.ErrInvalid

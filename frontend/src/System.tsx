@@ -254,6 +254,207 @@ function Logs({ audit, close }: { audit: boolean; close: () => void }) {
     </Modal>
   );
 }
+
+type DesktopMountInfo = {
+  supported: boolean;
+  defaultMountPoint: string;
+  capabilities: {
+    supported: boolean;
+    platform: string;
+    rcloneAvailable: boolean;
+    rcloneVersion?: string;
+    finderWebdav: boolean;
+    rcloneNfsmount: boolean;
+    rcloneFuset: boolean;
+    rcloneWinfsp: boolean;
+    rcloneLinuxFuse: boolean;
+    recommendedEngine?: string;
+  };
+  hardware: { totalRamBytes: number; cacheFreeBytes: number; cpuCount: number };
+  plans: Record<string, { preset: string; summary: string; vfsCacheMode: string; vfsCacheMaxSizeMb: number }>;
+  mounts: {
+    id: string;
+    engine: string;
+    preset?: string;
+    remotePath: string;
+    mountPoint: string;
+    sourceUrl?: string;
+    status: string;
+    summary?: string;
+    bwLimit?: string;
+  }[];
+};
+
+function DesktopMounts({ site, close }: { site: string; close: () => void }) {
+  const info = useResource<DesktopMountInfo>("/desktop/mounts");
+  const w = useWork();
+  const [preset, setPreset] = useState<"streaming" | "light" | "high_throughput">("streaming");
+  const [engine, setEngine] = useState("");
+  const data = info.data;
+  const caps = data?.capabilities;
+  const activeEngine = engine || caps?.recommendedEngine || (caps?.finderWebdav ? "finder_webdav" : "rclone_mount");
+  const plan = data?.plans?.[preset];
+  const canMount = Boolean(
+    caps &&
+      (caps.finderWebdav ||
+        caps.rcloneNfsmount ||
+        caps.rcloneWinfsp ||
+        caps.rcloneFuset ||
+        caps.rcloneLinuxFuse),
+  );
+
+  return (
+    <Modal label="桌面虚拟盘与 Finder 挂载" className="wide" close={close}>
+      <div className="work-stack">
+        {info.error ? (
+          <Empty error={info.error} />
+        ) : !data ? (
+          <Spinner />
+        ) : (
+          <>
+            <section className="work-block">
+              <strong>本机挂载引擎探测（{caps?.platform}）</strong>
+              <small>
+                rclone：{caps?.rcloneAvailable ? caps.rcloneVersion || "已就绪" : "未配置"}
+                {caps?.platform === "darwin" &&
+                  ` · Finder WebDAV：${caps.finderWebdav ? "可用（免证书）" : "不可用"} · rclone NFS：${caps.rcloneNfsmount ? "可用" : "需 rclone"} · FUSE-T：${caps.rcloneFuset ? "已安装" : "未安装"}`}
+                {caps?.platform === "windows" &&
+                  ` · WinFsp：${caps.rcloneWinfsp ? "已安装" : "未安装（请安装 WinFsp 以启用 rclone 盘符挂载）"}`}
+                {caps?.platform === "linux" &&
+                  ` · /dev/fuse：${caps.rcloneLinuxFuse ? "可用" : "不可用"}`}
+              </small>
+              {plan && <small>自动调优（Glass RcloneAutoTuner）：{plan.summary}</small>}
+              <small>
+                仅监听本机回环（127.0.0.1），WebDAV 凭据经混淆环境变量传入，绝不暴露至局域网或进程命令行。
+              </small>
+            </section>
+
+            <section className="work-block">
+              <strong>新建系统盘挂载</strong>
+              <WorkForm
+                busy={w.busy || !canMount}
+                label={canMount ? "挂载到系统文件管理器" : "当前环境缺少可用挂载驱动"}
+                save={(d) =>
+                  w.run(async () => {
+                    await write("/desktop/mounts", {
+                      siteId: site,
+                      engine: activeEngine,
+                      preset,
+                      remotePath: field(d, "remotePath") || "/",
+                      mountPoint: field(d, "mountPoint") || data.defaultMountPoint,
+                      username: field(d, "username") || undefined,
+                      password: String(d.get("password") || "") || undefined,
+                      bwLimit: field(d, "bwLimit") || undefined,
+                      readOnly: d.get("readOnly") === "on",
+                    });
+                    await info.refetch();
+                  }, "已发起系统挂载")
+                }
+              >
+                <label>
+                  挂载引擎
+                  <select
+                    aria-label="挂载引擎"
+                    value={activeEngine}
+                    onChange={(e) => setEngine(e.target.value)}
+                  >
+                    {caps?.finderWebdav && (
+                      <option value="finder_webdav">macOS Finder 原生 WebDAV（免证书/免 FUSE）</option>
+                    )}
+                    {caps?.rcloneNfsmount && (
+                      <option value="rclone_nfsmount">rclone NFS 挂载（macOS 内置，推荐）</option>
+                    )}
+                    <option value="rclone_mount">rclone mount（WinFsp / FUSE-T / Linux FUSE）</option>
+                  </select>
+                </label>
+                {activeEngine !== "finder_webdav" && (
+                  <label>
+                    VFS 缓存档位
+                    <select
+                      aria-label="VFS 缓存档位"
+                      value={preset}
+                      onChange={(e) => setPreset(e.target.value as typeof preset)}
+                    >
+                      <option value="streaming">影音流畅（推荐，自动递增分块）</option>
+                      <option value="light">轻量省空间（仅写缓存）</option>
+                      <option value="high_throughput">高速大文件（大缓存多线程）</option>
+                    </select>
+                  </label>
+                )}
+                <label>
+                  远端挂载路径
+                  <input name="remotePath" defaultValue="/" placeholder="/" required />
+                </label>
+                <label>
+                  本机挂载点 / 盘符
+                  <input
+                    name="mountPoint"
+                    defaultValue={data.defaultMountPoint}
+                    placeholder={caps?.platform === "windows" ? "O:" : "/Volumes/OpenListDrive"}
+                    required
+                  />
+                </label>
+                <label>
+                  WebDAV 账号（独立 DAV 留空自动复用）
+                  <input name="username" placeholder="admin" autoComplete="off" />
+                </label>
+                <label>
+                  WebDAV 密码（可选）
+                  <input name="password" type="password" autoComplete="off" />
+                </label>
+                {activeEngine !== "finder_webdav" && (
+                  <label>
+                    带宽上限（可选，如 20M 或 10M:2M）
+                    <input name="bwLimit" placeholder="留空不限速" />
+                  </label>
+                )}
+                <label className="work-row">
+                  <input type="checkbox" name="readOnly" />
+                  <span>以只读模式挂载</span>
+                </label>
+              </WorkForm>
+            </section>
+
+            <section className="work-block">
+              <strong>当前已挂载卷（{data.mounts.length}）</strong>
+              {data.mounts.length === 0 ? (
+                <small>暂无活动系统挂载卷。</small>
+              ) : (
+                data.mounts.map((m) => (
+                  <div className="work-row" key={m.id}>
+                    <div className="flex-1 min-w-0">
+                      <strong>
+                        {m.mountPoint} · {m.engine}
+                      </strong>
+                      <small className="block truncate">
+                        {m.remotePath}
+                        {m.summary ? ` · ${m.summary}` : ""}
+                        {m.bwLimit ? ` · 限速 ${m.bwLimit}` : ""}
+                      </small>
+                    </div>
+                    <button
+                      className="btn"
+                      disabled={w.busy}
+                      onClick={() =>
+                        w.run(async () => {
+                          await write("/desktop/mounts/" + encodeURIComponent(m.id), undefined, "DELETE");
+                          await info.refetch();
+                        }, "已卸载")
+                      }
+                    >
+                      卸载
+                    </button>
+                  </div>
+                ))
+              )}
+            </section>
+            {w.status}
+          </>
+        )}
+      </div>
+    </Modal>
+  );
+}
 export function System({ site, dav }: { site: string; dav: boolean }) {
   const health = useResource<StatusInfo>("/status"),
     config = useResource<Settings>("/settings"),
@@ -314,6 +515,11 @@ export function System({ site, dav }: { site: string; dav: boolean }) {
                   管理站点
                 </button>
                 <button className="btn" onClick={() => show("profile")}>资料备份与恢复</button>
+                {v.capabilities.desktopMounts && (
+                  <button className="btn" onClick={() => show("desktop-mounts")}>
+                    系统盘挂载
+                  </button>
+                )}
                 {dav ? <small>独立 WebDAV 站点使用目录索引，不提供 OpenList 后台或分享链接。</small> : site === "local" ? (
                   <button className="btn" onClick={() => show("mounts")}>
                     本机存储
@@ -425,6 +631,7 @@ export function System({ site, dav }: { site: string; dav: boolean }) {
         </div>
       </div>
       {mode === "profile" && <Profile key={site} site={site} close={close} />}
+      {mode === "desktop-mounts" && <DesktopMounts site={site} close={close} />}
       {mode === "sites" && <Sites close={close} />}
       {mode === "mounts" && <Mounts siteId={site} close={close} />}
       {config.data && mode === "resources" && (

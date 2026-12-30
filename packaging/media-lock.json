@@ -43,6 +43,18 @@
     "https://github.com/mpv-player/mpv/releases/download/v0.42.0/mpv-v0.42.0-x86_64-w64-mingw32-full.zip",
     "c7d4ff6a67dd33659f71d81efa56335fea2213c7522fd67235f3abf0d9ea1dbd"
   ],
+  "uosc-5.13.0.zip": [
+    "https://github.com/tomasklaen/uosc/releases/download/5.13.0/uosc.zip",
+    "4be9da3289285300fa374496c3f1bfd7bb20ac08e890d25bd5a06b28eebe4882"
+  ],
+  "thumbfast-330d25ff.lua": [
+    "https://raw.githubusercontent.com/po5/thumbfast/330d25ff55c749046051370a2afe5cd045e8f9fe/thumbfast.lua",
+    "ff7ce48f324044af84d3e351bdba3b26507260d0057368e532175db142b99d99"
+  ],
+  "ffmpeg-n8.1.4-win64-gpl-shared.zip": [
+    "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-29-12-42/ffmpeg-n8.1.4-54-gc9f829d653-win64-gpl-shared-8.1.zip",
+    "aee8a88cfcf4047157c3aab79e1a89568ac73de4c884f90491721ce419278fa2"
+  ],
   "ffmpeg-darwin-arm64": [
     "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-darwin-arm64",
     "a90e3db6a3fd35f6074b013f948b1aa45b31c6375489d39e572bea3f18336584"
@@ -51,10 +63,6 @@
     "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-darwin-x64",
     "ebdddc936f61e14049a2d4b549a412b8a40deeff6540e58a9f2a2da9e6b18894"
   ],
-  "ffmpeg-win32-x64": [
-    "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-win32-x64",
-    "04e1307997530f9cf2fe35cba2ca7e8875ca91da02f89d6c7243df819c94ad00"
-  ],
   "ffprobe-darwin-arm64": [
     "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffprobe-darwin-arm64",
     "bb2db6f5d8cef919da12fbf592119a987202a8c060a886f3cab091f9cab90b64"
@@ -62,9 +70,5 @@
   "ffprobe-darwin-x64": [
     "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffprobe-darwin-x64",
     "fa3add0ce901f7241abe0dfc0155d958fc834aca3f8ce61f87cc712ae669c1e0"
-  ],
-  "ffprobe-win32-x64": [
-    "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffprobe-win32-x64",
-    "3a7e2dc003dc2cd1472827e4c7c4f056ae1ae0ae7c5bbc580c99b49827351ba4"
   ]
 }

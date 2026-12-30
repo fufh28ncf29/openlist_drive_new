@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,13 +19,54 @@ import (
 )
 
 type Tool struct {
-	Name      string `json:"name"`
-	Available bool   `json:"available"`
-	Version   string `json:"version,omitempty"`
-	Reason    string `json:"reason,omitempty"`
+	Name       string   `json:"name"`
+	Available  bool     `json:"available"`
+	Version    string   `json:"version,omitempty"`
+	Reason     string   `json:"reason,omitempty"`
+	HWEncoders []string `json:"hwEncoders,omitempty"`
 }
 
 var ErrUnavailable = errors.New("tool unavailable")
+var hwEncoders = sync.OnceValue(func() []string {
+	if exe("ffmpeg") == "" {
+		return nil
+	}
+	raw, err := run(context.Background(), "ffmpeg", 5*time.Second, 512<<10, nil, "-hide_banner", "-encoders")
+	if err != nil {
+		return nil
+	}
+	return parseHWEncoders(string(raw), runtime.GOOS)
+})
+
+func parseHWEncoders(output, goos string) []string {
+	var order []string
+	switch goos {
+	case "darwin":
+		order = []string{"h264_videotoolbox"}
+	case "windows":
+		order = []string{"h264_nvenc", "h264_qsv", "h264_amf", "h264_mf"}
+	default:
+		order = []string{"h264_nvenc", "h264_qsv", "h264_vaapi"}
+	}
+	found := map[string]bool{}
+	for _, line := range strings.Split(output, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 {
+			found[fields[1]] = true
+		}
+	}
+	var out []string
+	for _, enc := range order {
+		if found[enc] {
+			out = append(out, enc)
+		}
+	}
+	return out
+}
+
+// HWEncoders returns detected platform-compatible FFmpeg H.264 hardware encoders in priority order.
+func HWEncoders() []string { return append([]string(nil), hwEncoders()...) }
+
 var inventory = sync.OnceValue(func() []Tool {
 	out := []Tool{}
 	for _, name := range []string{"ffmpeg", "ffprobe", "rclone"} {
@@ -41,6 +83,9 @@ var inventory = sync.OnceValue(func() []Tool {
 					t.Available = true
 					t.Version = strings.TrimSpace(line)
 					t.Reason = ""
+					if name == "ffmpeg" {
+						t.HWEncoders = HWEncoders()
+					}
 				}
 			}
 		}
@@ -257,17 +302,40 @@ func Frame(ctx context.Context, file string, at int64, edge int) ([]byte, error)
 	return b, err
 }
 
-// Compatible writes a seekable MP4 directly to a private file. Leave headroom
-// for the MP4 index and reject an output that may have hit FFmpeg's soft cap.
+// Compatible writes a seekable MP4 directly to a private file. Attempts a probed
+// hardware H.264 encoder first (VideoToolbox / NVENC / QSV / AMF / MediaFoundation)
+// and falls back seamlessly to libx264 when hardware initialization fails.
 func Compatible(ctx context.Context, file, dest string) error {
 	const maxBytes = 2 << 30
-	args := append(input(file), "-nostdin", "-y", "-map", "0:v:0", "-map", "0:a:0?",
-		"-map_metadata", "-1", "-map_chapters", "-1", "-sn", "-dn",
-		"-vf", "scale=w='min(iw,1920)':h='min(ih,1080)':force_original_aspect_ratio=decrease:force_divisible_by=2",
-		"-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-threads", "2",
-		"-c:a", "aac", "-ac", "2", "-b:a", "160k", "-fs", strconv.FormatInt(maxBytes-(1<<20), 10), "-movflags", "+faststart", "-f", "mp4", dest)
-	if _, err := run(ctx, "ffmpeg", 45*time.Minute, 4096, nil, args...); err != nil {
-		return err
+	buildArgs := func(encoder string) []string {
+		args := append(input(file), "-nostdin", "-y", "-map", "0:v:0", "-map", "0:a:0?",
+			"-map_metadata", "-1", "-map_chapters", "-1", "-sn", "-dn",
+			"-vf", "scale=w='min(iw,1920)':h='min(ih,1080)':force_original_aspect_ratio=decrease:force_divisible_by=2")
+		switch encoder {
+		case "h264_videotoolbox", "h264_mf", "h264_nvenc", "h264_qsv", "h264_amf":
+			args = append(args, "-c:v", encoder, "-b:v", "6M", "-pix_fmt", "yuv420p")
+		default:
+			args = append(args, "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-threads", "2")
+		}
+		return append(args, "-c:a", "aac", "-ac", "2", "-b:a", "160k", "-fs", strconv.FormatInt(maxBytes-(1<<20), 10), "-movflags", "+faststart", "-f", "mp4", dest)
+	}
+	var err error
+	triedHW := false
+	for _, hw := range HWEncoders() {
+		if hw == "h264_vaapi" {
+			// VAAPI requires an explicit DRM render device; skip automatic attempt.
+			continue
+		}
+		triedHW = true
+		if _, err = run(ctx, "ffmpeg", 45*time.Minute, 4096, nil, buildArgs(hw)...); err == nil {
+			break
+		}
+		_ = os.Remove(dest)
+	}
+	if !triedHW || err != nil {
+		if _, err = run(ctx, "ffmpeg", 45*time.Minute, 4096, nil, buildArgs("libx264")...); err != nil {
+			return err
+		}
 	}
 	st, err := os.Stat(dest)
 	if err != nil {
