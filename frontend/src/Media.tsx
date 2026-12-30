@@ -98,6 +98,40 @@ function useBlobURL(data: Blob | undefined) {
   return url;
 }
 const heic = (name: string) => /\.hei[cf]$/i.test(name);
+
+const MAX_THUMB_CONCURRENCY = 6;
+let thumbActive = 0;
+const thumbQueue: (() => void)[] = [];
+function withThumbSlot<T>(signal: AbortSignal, fn: () => Promise<T>): Promise<T> {
+  if (signal.aborted) return Promise.reject(new DOMException("Aborted", "AbortError"));
+  const run = () => {
+    thumbActive++;
+    return fn().finally(() => {
+      thumbActive--;
+      thumbQueue.shift()?.();
+    });
+  };
+  if (thumbActive < MAX_THUMB_CONCURRENCY) return run();
+  return new Promise<T>((resolve, reject) => {
+    const start = () => {
+      signal.removeEventListener("abort", onAbort);
+      if (signal.aborted) {
+        reject(new DOMException("Aborted", "AbortError"));
+        thumbQueue.shift()?.();
+        return;
+      }
+      run().then(resolve, reject);
+    };
+    const onAbort = () => {
+      const idx = thumbQueue.indexOf(start);
+      if (idx >= 0) thumbQueue.splice(idx, 1);
+      reject(new DOMException("Aborted", "AbortError"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    thumbQueue.push(start);
+  });
+}
+
 async function generate(id: string, edge: number, signal: AbortSignal) {
   const task = await write<Job>("/tools/media", {
     fileId: id,
@@ -144,27 +178,28 @@ export function Thumb({ file, edge = 512 }: { file: Picture; edge?: number }) {
     enabled: kind === "photo" || kind === "video",
     staleTime: Infinity,
     gcTime: 60000,
-    queryFn: async ({ signal }) => {
-      if (
-        kind === "photo" &&
-        Number(size) > 0 &&
-        Number(size) <= 650000 &&
-        !heic(name)
-      )
-        return blob(content(id), signal);
-      const path = "/files/" + id + "/thumbnail?edge=" + edge;
-      try {
-        return await blob(path, signal);
-      } catch (e) {
-        if (!(e instanceof Failure) || ![404, 410].includes(e.status)) throw e;
+    queryFn: ({ signal }) =>
+      withThumbSlot(signal, async () => {
         if (
-          kind === "video" &&
-          (size == null || Number(size) > 64 * 1024 * 1024)
+          kind === "photo" &&
+          Number(size) > 0 &&
+          Number(size) <= 650000 &&
+          !heic(name)
         )
-          return null;
-        return generate(id, edge, signal);
-      }
-    },
+          return blob(content(id), signal);
+        const path = "/files/" + id + "/thumbnail?edge=" + edge;
+        try {
+          return await blob(path, signal);
+        } catch (e) {
+          if (!(e instanceof Failure) || ![404, 410].includes(e.status)) throw e;
+          if (
+            kind === "video" &&
+            (size == null || Number(size) > 64 * 1024 * 1024)
+          )
+            return null;
+          return generate(id, edge, signal);
+        }
+      }),
   });
   const src = useBlobURL(image.data ?? undefined);
   if (kind === "folder") return <FolderArt name={name} />;

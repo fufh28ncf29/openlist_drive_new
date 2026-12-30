@@ -135,7 +135,7 @@ func (s *server) cinemaSubmit(w response, r *http.Request, p []string, key strin
 		cinemaError(w, err)
 		return
 	}
-	if !cinemaLibrary(l) || l.Kind == "personal" && kind != "cinema.scrape" {
+	if !cinemaLibrary(l) || l.Kind == "personal" && kind != "cinema.scrape" && kind != "cinema.writeback" {
 		workError(w, os.ErrPermission)
 		return
 	}
@@ -211,14 +211,70 @@ func (s *server) executeCinema(ctx context.Context, env transfer.Env, t jobs.Tas
 	run := cinemaRun{s, ctx, env, l, cfg, t, report}
 	switch t.Job.Kind {
 	case "cinema.scan":
+		prior, err := store.All[c.Record](ctx, s.Store, titles(l))
+		if err != nil {
+			return err
+		}
+		streamWalk := len(prior) == 0 && (!cfg.Auto || l.Kind == "personal")
 		var videos []store.File
-		err = s.walkLibrary(ctx, env, l, t.Job.ID, report, func(f store.File) {
-			if f.Kind == "video" {
-				videos = append(videos, f)
+		var unflushed []c.Record
+		streamedCount := 0
+		lastFlush := time.Now()
+		err = s.walkLibraryDirs(ctx, env, l, t.Job.ID, report, func(_ string, dirFiles []store.File) error {
+			var dirVideos []store.File
+			for _, f := range dirFiles {
+				if f.Kind == "video" {
+					videos = append(videos, f)
+					dirVideos = append(dirVideos, f)
+				}
 			}
+			if !streamWalk || len(dirVideos) == 0 {
+				return nil
+			}
+			idx := run.companions(dirFiles)
+			for _, f := range dirVideos {
+				parsed := c.Parse(f.Name)
+				rec := c.Record{
+					Title: c.Title{
+						ID:       l.ID + "." + f.ID,
+						Rev:      "1",
+						Library:  l.ID,
+						Name:     parsed.Name,
+						Year:     parsed.Year,
+						Genres:   []string{},
+						External: map[string]string{},
+						Locked:   []string{},
+						Files:    []string{f.ID},
+					},
+					Episodes: []c.Episode{},
+				}
+				if l.Kind == "personal" {
+					rec.Name = c.Stem(f.Name)
+					rec.Year = 0
+				}
+				if poster := run.localPoster(f, idx); poster != nil {
+					rec.Merge(c.NFO{}, poster, true)
+				}
+				unflushed = append(unflushed, rec)
+			}
+			if len(unflushed) >= 16 || time.Since(lastFlush) >= streamFlushEvery {
+				streamedCount += len(unflushed)
+				if e := run.flushPreview(unflushed, streamedCount); e != nil {
+					return e
+				}
+				unflushed = unflushed[:0]
+				lastFlush = time.Now()
+			}
+			return nil
 		})
 		if err != nil {
 			return err
+		}
+		if streamWalk && len(unflushed) > 0 {
+			streamedCount += len(unflushed)
+			if err = run.flushPreview(unflushed, streamedCount); err != nil {
+				return err
+			}
 		}
 		if cfg.Auto && l.Kind != "personal" && len(videos) > 0 {
 			plan, e := run.preview(videos)

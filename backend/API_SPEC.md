@@ -339,7 +339,7 @@ Scrape = {fileIds:ID[],providers:str[],match?:Candidate,overwrite:bool}
 Writeback = {fileIds:ID[],kinds:str[],overwrite:bool}
 ```
 
-默认 autoOrganize=false、writeback=false。启用自动整理只处理明确授权范围内无重名、无歧义的计划，执行前复核版本。自摄库不联网。影视优先 sibling NFO、poster，在线来源 douban、imdb 按可用性探测，无结果保留原内容。手选 match 限单项。overwrite 不突破 locked。写回 kinds 只允许 nfo、poster、thumb。
+默认 autoOrganize=false、writeback=false。启用自动整理只处理明确授权范围内无重名、无歧义的计划，执行前复核版本。自摄库（`personal`）严禁在线刮削与自动改名，但允许显式调用 `POST /cinema/writeback` 仅基于本机 `ffprobe`/`ffmpeg`（12% 位置抽帧）补齐同目录本地 NFO 与海报，且遇同目录同名多格式视频自动跳过。影视优先 sibling NFO、poster，在线来源 tmdb、bangumi、douban、imdb 按勾选探测，无结果保留原内容。手选 match 限单项。overwrite 不突破 locked。写回 kinds 只允许 nfo、poster、thumb。
 
 ## 7. 音乐与阅读
 
@@ -463,10 +463,10 @@ replace/append 传 trackIds，appendFolder 传 folderId，select/remove 传 entr
 ```text
 DeviceInput = {name:str,services:Service[],mappings:Mapping[]}
 Device = Ref & DeviceInput & {routes:Route[]}
-Service = {id:ID,kind:"openlist/dsm/qbittorrent/tailscale",endpoints:Endpoint[]}
+Service = {id:ID,kind:"openlist/dsm/qbittorrent/tailscale",endpoints:Endpoint[],insecureTls?:bool}
 Endpoint = {id:ID,kind:"lan/tailscale/wan",url:str,priority:int}
 Mapping = {containerPath:str,sharePath:str,remote:Path}
-Route = {serviceId:ID,endpointId:ID?,online:bool,latencyMs?:int,retryAt?:Time}
+Route = {serviceId:ID,endpointId:ID?,online:bool,latencyMs?:int,retryAt?:Time,authenticated?:bool,username?:str,hasSavedCreds?:bool}
 Auth = {state:"authenticated/otpRequired/expired",expiresAt?:Time}
 Health = {volumes:Volume[],disks:Disk[]}
 Volume = {id:ID,name:str,total:U,free:U,status:str}
@@ -503,7 +503,7 @@ Audit = {at:Time,action:str,resourceId?:ID,outcome:str,requestId:ID}
 Export = {since?:Time,includeLogs:bool,includeAudit:bool}
 ```
 
-服务和端点 ID 由调用方生成并校验唯一。路由切换须验证同一服务身份。DSM 请求 OTP 后重新提交带 otp 的 Login。可能中断当前连接的容器动作需 confirmImpact=true。离线提交 serviceId 与 siteId 二选一，qBittorrent 必须使用 serviceId。远端删除默认保留文件，deleteData=true 还需 confirmPermanent=true。远端任务消失先对账，不能推定成功。Clear.kinds 限 thumbnail、metadata、temporary，禁止删除进行中任务文件、原件和业务记录。探测结果、导出包和抽帧通过 Job.artifact 获取。桌面挂载仅在桌面端开放，WebDAV 密码在进程内以 AES-256-CTR 混淆并通过环境变量传递给 `rclone`，不得出现在进程命令行中；本地同步规则对已授权目录启用 `fsnotify` 递归防抖监听（自动跳过 `.drive-trash` 与 `.drive-*.part`）。
+服务和端点 ID 由调用方生成并校验唯一。首次探测按优先级依次尝试多端点，已建立会话后的路由切换须验证同一服务身份。`Service.insecureTls=true` 仅对私有局域网、回环或 Tailscale 端点生效，公网严格校验 TLS。`POST /nas/services/{id}/login` 支持可选 `remember:bool`（默认 false），设为 true 时凭据经本机系统钥匙串加密存入 `nas-vault` 并在重启后自动重连；退出或解绑设备自动清除。DSM 请求 OTP 后重新提交带 otp 的 Login。可能中断当前连接的容器动作需 confirmImpact=true。离线提交 serviceId 与 siteId 二选一，qBittorrent 必须使用 serviceId。远端删除默认保留文件，deleteData=true 还需 confirmPermanent=true。远端任务消失先对账，不能推定成功。Clear.kinds 限 thumbnail、metadata、temporary，禁止删除进行中任务文件、原件和业务记录。探测结果、导出包和抽帧通过 Job.artifact 获取。桌面挂载仅在桌面端开放，WebDAV 密码在进程内以 AES-256-CTR 混淆并通过环境变量传递给 `rclone`，不得出现在进程命令行中；本地同步规则对已授权目录启用 `fsnotify` 递归防抖监听（自动跳过 `.drive-trash` 与 `.drive-*.part`）。
 
 ## 9. WebSocket · GET /events（101 Upgrade）
 

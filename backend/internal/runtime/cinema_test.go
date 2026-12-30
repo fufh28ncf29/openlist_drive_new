@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -246,5 +247,37 @@ func TestCinemaArtwork(t *testing.T) {
 	}
 	if f.cinemaList(l.ID)[0].Poster == nil {
 		t.Fatal("generated poster is not indexed")
+	}
+}
+
+func TestPersonalVideoLocalWriteback(t *testing.T) {
+	f := fixtureAt(t, t.TempDir())
+	l := f.libraryOf("personal")
+	mustWrite(t, f.remote, "FamilyTrip.mp4", "video-bytes")
+	mustWrite(t, f.remote, "Ambiguous.mp4", "video-a")
+	mustWrite(t, f.remote, "Ambiguous.mkv", "video-b")
+	f.scanMovie(l)
+	list := f.cinemaList(l.ID)
+	var tripID, ambID string
+	for _, item := range list {
+		if item.Name == "FamilyTrip" {
+			tripID = item.Files[0]
+		} else if item.Name == "Ambiguous" && ambID == "" {
+			ambID = item.Files[0]
+		}
+	}
+	if tripID == "" || ambID == "" {
+		t.Fatalf("missing scanned personal items: %+v", list)
+	}
+	f.run("/cinema/writeback", fmt.Sprintf(`{"fileIds":[%q,%q],"kinds":["nfo"],"overwrite":false}`, tripID, ambID))
+	raw, err := os.ReadFile(filepath.Join(f.remote, "FamilyTrip.nfo"))
+	if err != nil {
+		t.Fatalf("expected FamilyTrip.nfo to be written: %v", err)
+	}
+	if !strings.Contains(string(raw), "<title>FamilyTrip</title>") || !strings.Contains(string(raw), "<tag>个人视频</tag>") {
+		t.Fatalf("unexpected personal NFO content: %s", string(raw))
+	}
+	if _, err := os.Stat(filepath.Join(f.remote, "Ambiguous.nfo")); !os.IsNotExist(err) {
+		t.Fatalf("expected Ambiguous.nfo to be skipped due to same-stem ambiguity, got err=%v", err)
 	}
 }

@@ -5,6 +5,8 @@ package runtime_test
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/aes"
+	"crypto/cipher"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -20,6 +22,7 @@ import (
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/diagnostics"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/jobs"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/nas"
+	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/secrets"
 )
 
 func (f *fixture) device(kind, base string) nas.Device {
@@ -127,6 +130,64 @@ func TestNASDSM(t *testing.T) {
 		check(t, q, want)
 	}
 	f.call("GET", path, "", 404, nil)
+}
+
+func TestNASRememberVaultPersistence(t *testing.T) {
+	key, _ := aes.NewCipher(bytes.Repeat([]byte{99}, 32))
+	a, _ := cipher.NewGCMWithRandomNonce(key)
+	secrets.Install(testVault{a})
+	defer secrets.Install(nil)
+	f := fixtureAt(t, t.TempDir())
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/webapi/query.cgi" {
+			fmt.Fprint(w, `{"success":true}`)
+			return
+		}
+		method := r.FormValue("method")
+		if method == "login" {
+			if r.FormValue("account") != "admin" || r.FormValue("passwd") != "secret-pass" {
+				fmt.Fprint(w, `{"success":false,"error":{"code":400}}`)
+				return
+			}
+			fmt.Fprint(w, `{"success":true,"data":{"sid":"saved-sid","synotoken":"tok1"}}`)
+			return
+		}
+		if r.FormValue("_sid") != "saved-sid" {
+			w.WriteHeader(403)
+			return
+		}
+		switch method {
+		case "load_info":
+			fmt.Fprint(w, `{"success":true,"data":{"volumes":[{"id":"vol1","size":{"total":"200","used":50}}],"disks":[]}}`)
+		case "logout":
+			fmt.Fprint(w, `{"success":true}`)
+		default:
+			w.WriteHeader(400)
+		}
+	}))
+	defer server.Close()
+	d := f.device("dsm", server.URL)
+	var auth nas.Auth
+	f.call("POST", "/nas/services/svc/login", `{"username":"admin","password":"secret-pass","remember":true}`, 200, &auth)
+	if auth.State != "authenticated" {
+		t.Fatal(auth)
+	}
+	var dev nas.Device
+	f.call("GET", "/nas/devices/"+d.ID, "", 200, &dev)
+	if len(dev.Routes) != 1 || !dev.Routes[0].Authenticated || !dev.Routes[0].HasSavedCreds || dev.Routes[0].Username != "admin" {
+		t.Fatalf("unexpected route state: %+v", dev.Routes)
+	}
+	// Restart backend: saved NAS credentials must auto-reconnect on storage call.
+	f.restart()
+	var h nas.Health
+	f.call("GET", "/nas/services/svc/storage", "", 200, &h)
+	if len(h.Volumes) != 1 || h.Volumes[0].Free != "150" {
+		t.Fatalf("auto-reconnect failed after restart: %+v", h)
+	}
+	// Explicit logout must wipe saved credentials so restart requires fresh login.
+	f.call("POST", "/nas/services/svc/logout", "", 200, nil)
+	f.restart()
+	f.call("GET", "/nas/services/svc/storage", "", 403, nil)
 }
 func TestNASDownloads(t *testing.T) {
 	f := fixtureAt(t, t.TempDir())

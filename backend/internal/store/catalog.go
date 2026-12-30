@@ -40,28 +40,69 @@ func (s *Store) Directory(ctx context.Context, site, dir string) (Directory, err
 		return d, err
 	}
 	defer func() { <-s.gate }()
-	err := s.queryRow("SELECT snapshot,updated,count FROM directories WHERE site=? AND path=?", site, dir).Scan(&d.Snapshot, &d.Updated, &d.Count)
+	var complete int
+	err := s.queryRow("SELECT snapshot,updated,count,complete FROM directories WHERE site=? AND path=?", site, dir).Scan(&d.Snapshot, &d.Updated, &d.Count, &complete)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, nil
 	}
-	d.Complete = err == nil
+	d.Complete = err == nil && complete != 0
 	return d, err
+}
+
+// PublishPartial upserts a streamed page of a large directory so the UI can display
+// initial items immediately while remaining pages continue loading in the background.
+// It marks complete=0 and never deletes existing entries until a full Publish completes.
+func (s *Store) PublishPartial(ctx context.Context, site Site, dir, next string, entries []File, estimatedTotal int) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		s.art = nil
+		var exists int
+		if err := tx.QueryRow("SELECT 1 FROM sites WHERE id=? AND rev=?", site.ID, site.Rev).Scan(&exists); err != nil {
+			return err
+		}
+		count := len(entries)
+		if estimatedTotal > count {
+			count = estimatedTotal
+		}
+		_, err := tx.Exec(`INSERT INTO directories(site,path,snapshot,updated,count,complete) VALUES(?,?,?,?,?,0)
+ ON CONFLICT(site,path) DO UPDATE SET snapshot=excluded.snapshot,updated=excluded.updated,count=MAX(directories.count,excluded.count),complete=0`,
+			site.ID, dir, next, time.Now().UTC().Format(time.RFC3339Nano), count)
+		if err != nil {
+			return err
+		}
+		stmt, err := tx.Prepare(`INSERT INTO files(id,site,parent,path,name,kind,size,modified,snapshot) VALUES(?,?,?,?,?,?,?,?,?)
+ ON CONFLICT(site,path) DO UPDATE SET
+ rev=files.rev+(files.kind<>excluded.kind OR files.size IS NOT excluded.size OR files.modified IS NOT excluded.modified),
+ kind=excluded.kind,size=excluded.size,modified=excluded.modified,snapshot=excluded.snapshot`)
+		if err != nil {
+			return err
+		}
+		defer stmt.Close()
+		for _, f := range entries {
+			if _, err = stmt.Exec(f.ID, site.ID, dir, f.Path, f.Name, f.Kind, f.Size, f.Modified, next); err != nil {
+				return err
+			}
+		}
+		_, err = tx.Exec("UPDATE sites SET catalog_rev=catalog_rev+1 WHERE id=?", site.ID)
+		return err
+	})
 }
 
 // Compare both the account revision and the previous directory generation.
 // A late scan can never overwrite a newer successful publication.
 func (s *Store) Publish(ctx context.Context, site Site, dir, previous, next string, entries []File) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
+		s.art = nil
 		var current string
-		err := tx.QueryRow("SELECT COALESCE((SELECT snapshot FROM directories WHERE site=sites.id AND path=?),'') FROM sites WHERE id=? AND rev=?", dir, site.ID, site.Rev).Scan(&current)
+		var wasComplete int
+		err := tx.QueryRow("SELECT COALESCE((SELECT snapshot FROM directories WHERE site=sites.id AND path=?),''), COALESCE((SELECT complete FROM directories WHERE site=sites.id AND path=?),1) FROM sites WHERE id=? AND rev=?", dir, dir, site.ID, site.Rev).Scan(&current, &wasComplete)
 		if err != nil {
 			return err
 		}
-		if current != previous {
+		if wasComplete != 0 && current != previous {
 			return ErrRevision
 		}
-		_, err = tx.Exec(`INSERT INTO directories(site,path,snapshot,updated,count) VALUES(?,?,?,?,?)
- ON CONFLICT(site,path) DO UPDATE SET snapshot=excluded.snapshot,updated=excluded.updated,count=excluded.count`, site.ID, dir, next, time.Now().UTC().Format(time.RFC3339Nano), len(entries))
+		_, err = tx.Exec(`INSERT INTO directories(site,path,snapshot,updated,count,complete) VALUES(?,?,?,?,?,1)
+ ON CONFLICT(site,path) DO UPDATE SET snapshot=excluded.snapshot,updated=excluded.updated,count=excluded.count,complete=1`, site.ID, dir, next, time.Now().UTC().Format(time.RFC3339Nano), len(entries))
 		if err != nil {
 			return err
 		}
@@ -83,9 +124,15 @@ func (s *Store) Publish(ctx context.Context, site Site, dir, previous, next stri
 		}
 		// Drop descendants of folders no longer present in this complete listing.
 		prefix := strings.TrimSuffix(dir, "/") + "/"
-		if _, err = tx.Exec(`DELETE FROM directories AS d WHERE site=? AND path<>? AND instr(path,?)=1 AND NOT EXISTS
- (SELECT 1 FROM files f WHERE f.site=d.site AND f.parent=? AND f.kind='folder' AND (d.path=f.path OR instr(d.path,f.path||'/')=1))`, site.ID, dir, prefix, dir); err != nil {
+		var hasDesc bool
+		if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM directories WHERE site=? AND path<>? AND instr(path,?)=1)", site.ID, dir, prefix).Scan(&hasDesc); err != nil {
 			return err
+		}
+		if hasDesc {
+			if _, err = tx.Exec(`DELETE FROM directories AS d WHERE site=? AND path<>? AND instr(path,?)=1 AND NOT EXISTS
+ (SELECT 1 FROM files f WHERE f.site=d.site AND f.parent=? AND f.kind='folder' AND (d.path=f.path OR instr(d.path,f.path||'/')=1))`, site.ID, dir, prefix, dir); err != nil {
+				return err
+			}
 		}
 		_, err = tx.Exec("UPDATE sites SET catalog_rev=catalog_rev+1 WHERE id=?", site.ID)
 		return err

@@ -271,18 +271,48 @@ type UniqueID struct {
 	Type  string `xml:"type,attr"`
 	Value string `xml:",chardata"`
 }
+type NFOStreamVideo struct {
+	Codec  string `xml:"codec,omitempty"`
+	Width  int    `xml:"width,omitempty"`
+	Height int    `xml:"height,omitempty"`
+	Secs   int    `xml:"durationinseconds,omitempty"`
+}
+type NFOStreamAudio struct {
+	Codec    string `xml:"codec,omitempty"`
+	Channels int    `xml:"channels,omitempty"`
+}
+type NFOStreamDetails struct {
+	Video *NFOStreamVideo `xml:"video,omitempty"`
+	Audio *NFOStreamAudio `xml:"audio,omitempty"`
+}
+type NFOFileInfo struct {
+	StreamDetails *NFOStreamDetails `xml:"streamdetails,omitempty"`
+}
+type PersonalInfo struct {
+	RecordedAt string
+	DurationMs int64
+	Width      int
+	Height     int
+	VideoCodec string
+	AudioCodec string
+	Channels   int
+}
 type NFO struct {
-	XMLName  xml.Name
-	Title    string     `xml:"title"`
-	Show     string     `xml:"showtitle,omitempty"`
-	Original string     `xml:"originaltitle,omitempty"`
-	Year     int        `xml:"year,omitempty"`
-	Plot     string     `xml:"plot,omitempty"`
-	Genres   []string   `xml:"genre"`
-	IDs      []UniqueID `xml:"uniqueid"`
-	IMDb     string     `xml:"imdbid,omitempty"`
-	Season   int        `xml:"season,omitempty"`
-	Number   int        `xml:"episode,omitempty"`
+	XMLName   xml.Name
+	Title     string       `xml:"title"`
+	Show      string       `xml:"showtitle,omitempty"`
+	Original  string       `xml:"originaltitle,omitempty"`
+	Year      int          `xml:"year,omitempty"`
+	Premiered string       `xml:"premiered,omitempty"`
+	Runtime   int          `xml:"runtime,omitempty"`
+	Plot      string       `xml:"plot,omitempty"`
+	Genres    []string     `xml:"genre"`
+	Tags      []string     `xml:"tag,omitempty"`
+	IDs       []UniqueID   `xml:"uniqueid"`
+	IMDb      string       `xml:"imdbid,omitempty"`
+	Season    int          `xml:"season,omitempty"`
+	Number    int          `xml:"episode,omitempty"`
+	FileInfo  *NFOFileInfo `xml:"fileinfo,omitempty"`
 }
 
 func Decode(b []byte) (NFO, error) {
@@ -306,10 +336,62 @@ func (r Record) Encode(id string) ([]byte, error) {
 			n.Number = e.Number
 		}
 	}
-	for _, k := range []string{"imdb", "douban"} {
+	for _, k := range []string{"tmdb", "imdb", "douban", "bangumi"} {
 		if v := r.External[k]; v != "" {
 			n.IDs = append(n.IDs, UniqueID{k, v})
 		}
+	}
+	b, err := xml.MarshalIndent(n, "", "  ")
+	return append([]byte(xml.Header), b...), err
+}
+
+// EncodePersonal produces a Kodi/Emby/Glass-compatible local NFO for personal
+// videos without querying any external scraper (ported from Glass personal.mjs).
+func (r Record) EncodePersonal(info PersonalInfo) ([]byte, error) {
+	yearVal := r.Year
+	premiered := ""
+	if info.RecordedAt != "" {
+		if t, err := time.Parse(time.RFC3339Nano, info.RecordedAt); err == nil {
+			premiered = t.Format("2006-01-02")
+			if yearVal == 0 {
+				yearVal = t.Year()
+			}
+		} else if len(info.RecordedAt) >= 10 {
+			premiered = info.RecordedAt[:10]
+			if yearVal == 0 {
+				yearVal, _ = strconv.Atoi(info.RecordedAt[:4])
+			}
+		}
+	}
+	n := NFO{
+		XMLName:   xml.Name{Local: "movie"},
+		Title:     r.Name,
+		Year:      yearVal,
+		Premiered: premiered,
+		Plot:      r.Summary,
+		Genres:    r.Genres,
+		Tags:      []string{"个人视频"},
+	}
+	if info.DurationMs > 0 {
+		n.Runtime = max(1, int((info.DurationMs+30000)/60000))
+	}
+	var sd NFOStreamDetails
+	if info.Width > 0 || info.Height > 0 || info.DurationMs > 0 || info.VideoCodec != "" {
+		sd.Video = &NFOStreamVideo{
+			Codec:  info.VideoCodec,
+			Width:  info.Width,
+			Height: info.Height,
+			Secs:   int(info.DurationMs / 1000),
+		}
+	}
+	if info.AudioCodec != "" || info.Channels > 0 {
+		sd.Audio = &NFOStreamAudio{
+			Codec:    info.AudioCodec,
+			Channels: info.Channels,
+		}
+	}
+	if sd.Video != nil || sd.Audio != nil {
+		n.FileInfo = &NFOFileInfo{StreamDetails: &sd}
 	}
 	b, err := xml.MarshalIndent(n, "", "  ")
 	return append([]byte(xml.Header), b...), err

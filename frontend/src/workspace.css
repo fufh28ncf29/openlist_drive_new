@@ -408,3 +408,237 @@ textarea {
 .remote-hit > button:first-child svg { color: var(--accent); }
 .page-title .switch { flex-shrink: 0; }
 .compact .page-title .switch button { height: 40px; padding: 0 7px; }
+
+/* Apple HIG functional-layer Liquid Glass chrome */
+.top {
+  background: var(--glass-bg);
+  backdrop-filter: blur(20px) saturate(1.35);
+  -webkit-backdrop-filter: blur(20px) saturate(1.35);
+}
+.dock {
+  background: var(--glass-bg);
+  backdrop-filter: blur(22px) saturate(1.4);
+  -webkit-backdrop-filter: blur(22px) saturate(1.4);
+  box-shadow: var(--glass-highlight);
+}
+.cover {
+  border: 1px solid var(--line);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
+  transition: transform 0.22s var(--ease), box-shadow 0.22s var(--ease);
+}
+.cover img {
+  transition: transform 0.28s var(--ease);
+}
+.work-block {
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
+}
+
+/* Live media-center scan progress banner & large-folder streaming status */
+.scan-banner {
+  margin: 10px 0 6px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--glass-bg);
+  backdrop-filter: blur(20px) saturate(1.35);
+  -webkit-backdrop-filter: blur(20px) saturate(1.35);
+  box-shadow: var(--glass-highlight), 0 4px 14px rgba(15, 23, 42, 0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  flex-shrink: 0;
+}
+.scan-banner.compact {
+  padding: 8px 12px;
+  gap: 0;
+}
+.scan-banner-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.scan-banner-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  font-size: 0.86rem;
+}
+.scan-banner-meta strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+.scan-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 560;
+  font-variant-numeric: tabular-nums;
+  background: var(--soft);
+  color: var(--ink2);
+  border: 1px solid var(--line);
+}
+.scan-pill.accent {
+  background: var(--active);
+  color: var(--accent-text);
+  border-color: transparent;
+}
+.scan-track {
+  position: relative;
+  height: 6px;
+  width: 100%;
+  border-radius: 999px;
+  background: var(--soft);
+  overflow: hidden;
+}
+.scan-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent-fill);
+  transition: width 0.25s var(--ease);
+}
+@keyframes scan-slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(260%); }
+}
+.scan-fill.indeterminate {
+  width: 38%;
+  animation: scan-slide 1.4s var(--ease) infinite;
+}
+
+/* NAS inline credential panels, password reveal toggle & auth pills */
+.nas-cred-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+}
+.nas-cred-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+}
+.nas-cred-box input:not([type="checkbox"]) {
+  background: var(--paper);
+}
+.nas-auth-prompt {
+  border-style: dashed;
+  border-color: var(--line-strong);
+  background: var(--soft);
+}
+.password-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.password-field input {
+  width: 100%;
+  padding-right: 42px !important;
+}
+.password-field .icon {
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+}
+.surface form label.check-inline,
+.work-block label.check-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  color: var(--ink2);
+  min-height: var(--hit);
+  cursor: pointer;
+}
+.surface form label.check-inline input[type="checkbox"],
+.work-block label.check-inline input[type="checkbox"] {
+  appearance: auto;
+  accent-color: var(--accent);
+  width: 17px;
+  height: 17px;
+  min-height: 0;
+  margin: 0;
+  flex-shrink: 0;
+}
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 560;
+  background: var(--soft);
+  color: var(--ink2);
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+.status-pill.ok {
+  background: var(--ok-bg);
+  color: var(--ok);
+  border-color: transparent;
+}
+.status-pill.warn {
+  background: var(--warn-bg);
+  color: var(--warn);
+  border-color: transparent;
+}
+.status-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 0.84rem;
+  background: var(--soft);
+  color: var(--ink2);
+  border: 1px solid var(--line);
+}
+.status-banner.ok {
+  background: var(--ok-bg);
+  color: var(--ok);
+  border-color: transparent;
+}
+
+/* Apple HIG accessibility fallbacks for Reduced Transparency & Increased Contrast */
+@media (prefers-reduced-transparency: reduce) {
+  .top,
+  .dock,
+  .menu .surface,
+  .scan-banner {
+    background: var(--paper);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+@media (prefers-contrast: more) {
+  :root {
+    --line: rgba(30, 35, 48, 0.34);
+    --sub: #2f3542;
+  }
+  :root[data-theme="dark"] {
+    --line: rgba(255, 255, 255, 0.3);
+    --sub: rgba(240, 244, 255, 0.82);
+  }
+  .top,
+  .dock,
+  .menu .surface,
+  .scan-banner {
+    background: var(--paper);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}

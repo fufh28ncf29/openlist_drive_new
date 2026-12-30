@@ -31,9 +31,9 @@ type Client struct {
 }
 
 var transport = &http.Transport{
-	DialContext:         (&net.Dialer{Timeout: 8 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
-	TLSHandshakeTimeout: 8 * time.Second, ResponseHeaderTimeout: 20 * time.Second,
-	IdleConnTimeout: 60 * time.Second, MaxIdleConnsPerHost: 4, DisableCompression: true,
+	DialContext:         (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+	TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 120 * time.Second,
+	IdleConnTimeout: 60 * time.Second, MaxIdleConnsPerHost: 16, DisableCompression: true,
 }
 
 // Redirects are not part of our upstream JSON or forced-proxy contract.
@@ -72,10 +72,14 @@ type Item struct {
 }
 
 func (c Client) call(ctx context.Context, path string, body, target any) error {
+	return c.callWith(ctx, path, body, target, 30*time.Second, 8<<20)
+}
+
+func (c Client) callWith(ctx context.Context, path string, body, target any, timeout time.Duration, maxBytes int64) error {
 	if c.DAV {
 		return ErrUnsupported
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	method := http.MethodGet
 	var reader io.Reader
@@ -107,8 +111,8 @@ func (c Client) call(ctx context.Context, path string, body, target any) error {
 		Data json.RawMessage
 	}
 	if res.StatusCode == 200 {
-		data, err := io.ReadAll(io.LimitReader(res.Body, 8<<20+1))
-		if err != nil || len(data) > 8<<20 || json.Unmarshal(data, &out) != nil {
+		data, err := io.ReadAll(io.LimitReader(res.Body, maxBytes+1))
+		if err != nil || int64(len(data)) > maxBytes || json.Unmarshal(data, &out) != nil {
 			return ErrUpstream
 		}
 	} else {
@@ -197,8 +201,21 @@ func (c Client) Authenticate(ctx context.Context, in Login) (Client, Account, er
 
 // List does not release an incomplete listing if a later page fails.
 func (c Client) List(ctx context.Context, dir string, refresh bool) ([]Item, error) {
+	return c.ListPages(ctx, dir, refresh, nil)
+}
+
+// ListPages fetches directory pages (up to 1000 items/page, 120s timeout, 64 MiB limit)
+// and optionally invokes onPage after each page arrives so interactive browsers can
+// display large folders progressively while strict completeness checks still apply.
+func (c Client) ListPages(ctx context.Context, dir string, refresh bool, onPage func(page int, items []Item, total int) error) ([]Item, error) {
 	if c.DAV {
-		return c.davList(ctx, dir)
+		items, err := c.davList(ctx, dir)
+		if err == nil && onPage != nil {
+			if err = onPage(1, items, len(items)); err != nil {
+				return nil, err
+			}
+		}
+		return items, err
 	}
 	var all []Item
 	seen := map[string]bool{}
@@ -208,11 +225,11 @@ func (c Client) List(ctx context.Context, dir string, refresh bool) ([]Item, err
 			Content []Item
 			Total   *int
 		}
-		err := c.call(ctx, "/api/fs/list", map[string]any{"path": dir, "page": page, "per_page": 200, "refresh": refresh && page == 1}, &part)
+		err := c.callWith(ctx, "/api/fs/list", map[string]any{"path": dir, "page": page, "per_page": 1000, "refresh": refresh && page == 1}, &part, 120*time.Second, 64<<20)
 		if err != nil {
 			return nil, err
 		}
-		if part.Total == nil || *part.Total < 0 || *part.Total > 100000 || (total != -1 && total != *part.Total) {
+		if part.Total == nil || *part.Total < 0 || *part.Total > 250000 || (total != -1 && total != *part.Total) {
 			return nil, ErrUpstream
 		}
 		total = *part.Total
@@ -224,6 +241,11 @@ func (c Client) List(ctx context.Context, dir string, refresh bool) ([]Item, err
 			seen[item.Name] = true
 		}
 		all = append(all, part.Content...)
+		if onPage != nil && len(part.Content) > 0 {
+			if err := onPage(page, part.Content, total); err != nil {
+				return nil, err
+			}
+		}
 		if len(all) == total {
 			return all, nil
 		}

@@ -31,9 +31,10 @@ type Device struct {
 	Routes []Route `json:"routes"`
 }
 type Service struct {
-	ID        string     `json:"id"`
-	Kind      string     `json:"kind"`
-	Endpoints []Endpoint `json:"endpoints"`
+	ID          string     `json:"id"`
+	Kind        string     `json:"kind"`
+	Endpoints   []Endpoint `json:"endpoints"`
+	InsecureTLS bool       `json:"insecureTls,omitempty"`
 }
 type Endpoint struct {
 	ID       string `json:"id"`
@@ -47,11 +48,14 @@ type Mapping struct {
 	Remote    transfer.Path `json:"remote"`
 }
 type Route struct {
-	Service  string     `json:"serviceId"`
-	Endpoint *string    `json:"endpointId"`
-	Online   bool       `json:"online"`
-	Latency  int64      `json:"latencyMs,omitempty"`
-	Retry    *time.Time `json:"retryAt,omitempty"`
+	Service       string     `json:"serviceId"`
+	Endpoint      *string    `json:"endpointId"`
+	Online        bool       `json:"online"`
+	Latency       int64      `json:"latencyMs,omitempty"`
+	Retry         *time.Time `json:"retryAt,omitempty"`
+	Authenticated bool       `json:"authenticated,omitempty"`
+	Username      string     `json:"username,omitempty"`
+	HasSavedCreds bool       `json:"hasSavedCreds,omitempty"`
 }
 
 var identifier = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}$`)
@@ -104,6 +108,21 @@ func tailnet(ip net.IP) bool {
 	v := ip.To4()
 	return len(v) == 4 && v[0] == 100 && v[1] >= 64 && v[1] < 128 || strings.HasPrefix(ip.String(), "fd7a:115c:a1e0:")
 }
+func allowInsecureTLS(e Endpoint, requested bool) bool {
+	if !requested || e.Kind == "wan" {
+		return false
+	}
+	u, err := url.Parse(e.URL)
+	if err != nil || u.Scheme != "https" {
+		return false
+	}
+	host := u.Hostname()
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback() || (e.Kind == "lan" && ip.IsPrivate()) || (e.Kind == "tailscale" && tailnet(ip))
+	}
+	low := strings.ToLower(host)
+	return e.Kind == "lan" && (low == "localhost" || strings.HasSuffix(low, ".local") || strings.HasSuffix(low, ".lan"))
+}
 func (d Device) Destination(p transfer.Path) (string, error) {
 	if !transfer.ValidPath(p) {
 		return "", os.ErrInvalid
@@ -121,3 +140,6 @@ func (d Device) Destination(p transfer.Path) (string, error) {
 	return dest, nil
 }
 func fingerprint(v any) string { b, _ := json.Marshal(v); return fmt.Sprintf("%x", sha256.Sum256(b)) }
+
+// ServiceFingerprint returns a stable digest of a service's configuration for vault scoping.
+func ServiceFingerprint(s Service) string { return fingerprint(s) }

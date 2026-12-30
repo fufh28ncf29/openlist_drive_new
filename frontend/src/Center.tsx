@@ -16,7 +16,7 @@ import { useState, useEffect, useMemo, useLayoutEffect, useRef } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { photoRatio, photoRows, uniqueItems } from "./photoRows";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { BookOpen, Film, Music, Plus, RefreshCw } from "lucide-react";
+import { BookOpen, Film, Music, Plus, RefreshCw, X } from "lucide-react";
 import {
   cache,
   get,
@@ -81,6 +81,28 @@ const cinema = {
   series: "剧集",
   anime: "动漫",
 };
+const ACTIVE_SCAN_STATES = new Set(["running", "queued", "waiting", "cancelling"]);
+function scanPhaseLabel(job: Job, kind: Kind): string {
+  if (job.state === "queued") return "已排队，即将开始扫描…";
+  if (job.state === "waiting") return "等待站点连接恢复…";
+  if (job.state === "cancelling") return "正在取消扫描…";
+  switch (job.phase) {
+    case "enumerate":
+      return "正在扫描目录结构…";
+    case "metadata":
+      if (kind === "photos") return "正在读取照片与视频信息…";
+      if (kind === "music") return "正在解析音频标签与封面…";
+      return "正在读取书籍目录与信息…";
+    case "catalog":
+    case "nfo":
+      return "正在整理影片、NFO 与海报…";
+    case "preview":
+    case "review":
+      return "正在检查命名与剧集归类…";
+    default:
+      return "正在后台扫描，已扫内容将实时展示…";
+  }
+}
 export function Center({
   player,
   site,
@@ -100,6 +122,7 @@ export function Center({
   const [chosen, select] = useState(""),
     [adding, add] = useState(false),
     [busy, setBusy] = useState(false),
+    [cancelling, setCancelling] = useState(false),
     [book, read] = useState<Item>();
   const [saved, change] = usePreference<number | null>("photoHeight", null);
   const narrow = useNarrow();
@@ -121,17 +144,42 @@ export function Center({
     queryFn: ({ signal }) =>
       get<Page<Job>>(url("/jobs", { siteId: site, kind: scanKind, limit: 100 }), signal),
     refetchInterval: (q) =>
-      q.state.data?.items.some((j) => ["running", "queued"].includes(j.state)) ? 3000 : false,
+      q.state.data?.items.some((j) => ACTIVE_SCAN_STATES.has(j.state)) ? 1200 : false,
   });
   const recent = scans.data?.items.find((j) => j.libraryId === id);
-  const active = recent && ["running", "queued"].includes(recent.state) ? recent : undefined;
+  const active = recent && ACTIVE_SCAN_STATES.has(recent.state) ? recent : undefined;
+  const lastLiveRefresh = useRef(0);
+  useEffect(() => {
+    if (!active || !id) return;
+    const now = Date.now();
+    if (now - lastLiveRefresh.current < 1400) return;
+    lastLiveRefresh.current = now;
+    void cache.invalidateQueries({ queryKey: ["center", kind, site, id] });
+    void cache.invalidateQueries({ queryKey: ["libraries", site] });
+  }, [id, kind, site, active?.id, active?.phase, active?.progress?.done, active?.progress?.total]);
   useEffect(() => {
     // Recover even when the completion event raced the initial feed request
     // or the view was suspended while another center was open.
-    if (recent?.state !== "succeeded") return;
+    if (!recent || !["succeeded", "partial", "cancelled", "failed"].includes(recent.state)) return;
     void cache.invalidateQueries({ queryKey: ["center", kind, site, id] });
     void cache.invalidateQueries({ queryKey: ["libraries", site] });
   }, [id, kind, site, recent?.id, recent?.state]);
+  async function cancelScan() {
+    if (!active || cancelling || !active.actions?.includes("cancel")) return;
+    setCancelling(true);
+    try {
+      await write("/jobs/" + active.id + "/actions", {
+        action: "cancel",
+        rev: active.rev,
+      });
+      void cache.invalidateQueries({ queryKey: ["jobs"] });
+      notify("已请求取消扫描");
+    } catch (e) {
+      notify(message(e));
+    } finally {
+      setCancelling(false);
+    }
+  }
   const [filter, filterBy] = useState(""),
     [query, search] = useState(""),
     [period, choose] = useState<Period>(),
@@ -244,7 +292,7 @@ export function Center({
           id: string;
           name: string;
           services: { id: string; kind: string }[];
-          routes: { serviceId: string; online: boolean }[];
+          routes: { serviceId: string; online: boolean; authenticated?: boolean; hasSavedCreds?: boolean }[];
         }[]
       >("/nas/devices", signal),
   });
@@ -253,7 +301,14 @@ export function Center({
     const out: { id: string; name: string }[] = [];
     for (const d of nasDevices.data) {
       for (const s of d.services) {
-        if (s.kind === "dsm" && d.routes?.some((r) => r.serviceId === s.id && r.online)) {
+        if (
+          s.kind === "dsm" &&
+          d.routes?.some(
+            (r) =>
+              r.serviceId === s.id &&
+              (r.authenticated || r.hasSavedCreds || r.online),
+          )
+        ) {
           out.push({ id: s.id, name: d.name });
         }
       }
@@ -412,6 +467,39 @@ export function Center({
                   </button>
                 </>
               )}
+              {kind === "movies" && items.length > 0 && (
+                <button
+                  className="btn"
+                  disabled={busy}
+                  onClick={async () => {
+                    const missing = items
+                      .filter((v) => !v.posterId)
+                      .flatMap((v) => v.fileIds ?? (v.fileId ? [v.fileId] : []));
+                    const targets = (
+                      missing.length
+                        ? missing
+                        : items.flatMap((v) => v.fileIds ?? (v.fileId ? [v.fileId] : []))
+                    ).slice(0, 200);
+                    if (!targets.length) return;
+                    setBusy(true);
+                    try {
+                      await write<Job>("/cinema/writeback", {
+                        fileIds: targets,
+                        kinds: ["nfo", "poster"],
+                        overwrite: false,
+                      });
+                      void cache.invalidateQueries({ queryKey: ["jobs"] });
+                      notify(`已在后台为 ${targets.length} 个视频补齐缺失 NFO 与海报`);
+                    } catch (e) {
+                      notify(message(e));
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  补齐 NFO 与海报
+                </button>
+              )}
               {kind === "movies" && !personal && (
                 <button className="btn" onClick={() => show("organize")}>
                   <Settings2 size={16} />
@@ -454,6 +542,46 @@ export function Center({
           }}
         />
       )}
+      {active && (() => {
+        const done = Number(active.progress?.done ?? 0);
+        const total = Number(active.progress?.total ?? 0);
+        const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+        const unit = active.phase === "enumerate" ? "目录" : "项";
+        return (
+          <div className="scan-banner" role="status" aria-live="polite">
+            <div className="scan-banner-head">
+              <div className="scan-banner-meta">
+                <Spinner />
+                <strong>{scanPhaseLabel(active, kind)}</strong>
+                {total > 0 && (
+                  <span className="scan-pill">
+                    {done} / {total} {unit} · {pct}%
+                  </span>
+                )}
+                {items.length > 0 && (
+                  <span className="scan-pill accent">已展示 {items.length} 项</span>
+                )}
+              </div>
+              {active.actions?.includes("cancel") && (
+                <button
+                  className="btn"
+                  disabled={cancelling}
+                  onClick={() => void cancelScan()}
+                >
+                  <X size={14} />
+                  取消扫描
+                </button>
+              )}
+            </div>
+            <div className="scan-track" aria-hidden="true">
+              <div
+                className={"scan-fill" + (total > 0 ? "" : " indeterminate")}
+                style={total > 0 ? { width: `${Math.max(4, pct)}%` } : undefined}
+              />
+            </div>
+          </div>
+        );
+      })()}
       <div className="scroll" key={id + filter + query + (period?.start || "")}>
         {libs.error || (feed.error && !items.length) ? (
           <Empty
@@ -463,13 +591,14 @@ export function Center({
         ) : libs.isLoading || feed.isLoading || (!items.length && (busy || active)) ? (
           <div className="empty">
             <Spinner />
-            {(busy || active) && (active?.state === "queued" ? "已排队" : "正在扫描，可继续添加目录")}
+            {(busy || active) && (active ? scanPhaseLabel(active, kind) : "正在启动扫描…")}
           </div>
         ) : !id ? (
           <Empty>添加一个目录，开始整理{title}。</Empty>
         ) : !items.length ? (
           <Empty>
             {recent?.state === "failed" ? "扫描失败，请在传输任务中查看详情或重试" :
+              recent?.state === "cancelled" ? "扫描已取消，可随时重新扫描" :
               recent?.state === "waiting" ? "正在等待站点连接，可继续添加其他目录" :
               "此目录暂时没有匹配的内容"}
           </Empty>

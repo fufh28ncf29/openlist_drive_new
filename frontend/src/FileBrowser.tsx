@@ -10,7 +10,7 @@ import {
   type PointerEvent,
   type KeyboardEvent,
 } from "react";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ArrowDownWideNarrow,
@@ -180,6 +180,24 @@ function IndexedBrowser({
     },
     getNextPageParam: (p) => p.next ?? undefined,
   });
+  const dirStatus = useQuery({
+    queryKey: ["dir-status", site, path],
+    enabled: plain && !query.isPending && !query.error,
+    queryFn: ({ signal }) =>
+      get<{ complete?: boolean }>(url("/index/status", { siteId: site, path }), signal),
+    refetchInterval: (q) => (q.state.data?.complete === false ? 1500 : false),
+  });
+  const wasIncomplete = useRef(false);
+  useEffect(() => {
+    const incomplete = dirStatus.data?.complete === false;
+    if (incomplete) {
+      wasIncomplete.current = true;
+      void cache.invalidateQueries({ queryKey: ["files", site, path] });
+    } else if (wasIncomplete.current) {
+      wasIncomplete.current = false;
+      void cache.invalidateQueries({ queryKey: ["files", site, path] });
+    }
+  }, [dirStatus.data?.complete, site, path]);
   const files = useMemo(() => {
     const all = query.data?.pages.flatMap((v) => v.items) ?? [];
     if (!plain)
@@ -693,6 +711,16 @@ function IndexedBrowser({
           />
         </div>
       </section>
+      {plain && dirStatus.data?.complete === false && (
+        <div className="scan-banner compact" role="status" aria-live="polite">
+          <div className="scan-banner-head">
+            <div className="scan-banner-meta">
+              <Spinner />
+              <span>大目录后台加载中，已显示 {files.length} 项…</span>
+            </div>
+          </div>
+        </div>
+      )}
       <div
         className={
           "scroll " +

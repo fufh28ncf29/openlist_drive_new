@@ -5,12 +5,14 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/jobs"
@@ -18,6 +20,7 @@ import (
 	b "github.com/fufh28ncf29/openlist_drive_new/backend/internal/media/books"
 	m "github.com/fufh28ncf29/openlist_drive_new/backend/internal/media/music"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/media/photos"
+	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/openlist"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/store"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/transfer"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/transport/wire"
@@ -139,7 +142,14 @@ func (s *server) fileBytes(ctx context.Context, f store.File, limit int64, prefi
 	}
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	res, e := session.client.Stream(ctx, f.Path, "")
+	span := ""
+	if prefix && limit > 0 {
+		span = fmt.Sprintf("bytes=0-%d", limit-1)
+	}
+	res, e := session.client.Stream(ctx, f.Path, span)
+	if span != "" && errors.Is(e, openlist.ErrRange) {
+		res, e = session.client.Stream(ctx, f.Path, "")
+	}
 	if e != nil {
 		return nil, e
 	}
@@ -158,6 +168,68 @@ func (s *server) fileBytes(ctx context.Context, f store.File, limit int64, prefi
 		raw = raw[:limit]
 	}
 	return raw, nil
+}
+func (s *server) attachTrackPeers(ctx context.Context, track *m.Track, f store.File, folders, peers map[string]string) {
+	track.Folder = folders[path.Dir(f.Path)]
+	if track.Folder == "" {
+		if folder, e := s.Store.ByPath(ctx, f.Site, path.Dir(f.Path)); e == nil {
+			track.Folder = folder.ID
+		}
+	}
+	stem := strings.ToLower(strings.TrimSuffix(f.Path, path.Ext(f.Path)))
+	track.Sibling = peers[stem+".lrc"]
+	track.Cover = nil
+	for _, name := range []string{
+		stem + ".jpg",
+		stem + ".png",
+		path.Join(strings.ToLower(path.Dir(f.Path)), "cover.jpg"),
+		path.Join(strings.ToLower(path.Dir(f.Path)), "cover.png"),
+		path.Join(strings.ToLower(path.Dir(f.Path)), "folder.jpg"),
+	} {
+		if id := peers[name]; id != "" {
+			track.Cover = &id
+			break
+		}
+	}
+	var info media.Metadata
+	if s.Store.Load(ctx, "probe", f.ID+":"+f.Rev, &info) == nil && info.Duration > 0 {
+		track.Duration = &info.Duration
+	}
+}
+func (s *server) flushCollectionStream(ctx context.Context, l photos.Library, jobID string, changes []store.Change, totalCount int) error {
+	if len(changes) == 0 {
+		return nil
+	}
+	s.work.mu.Lock()
+	fresh, e := s.library(ctx, l.ID)
+	if e != nil {
+		s.work.mu.Unlock()
+		return e
+	}
+	if fresh.Rev != l.Rev {
+		s.work.mu.Unlock()
+		return jobs.Conflict
+	}
+	batch := make([]store.Change, len(changes), len(changes)+1)
+	copy(batch, changes)
+	if totalCount > 0 {
+		fresh.Count = strconv.Itoa(totalCount)
+		batch = append(batch, save(libBucket(l.Root.Site), fresh.ID, fresh))
+	}
+	e = s.Store.Batch(ctx, batch...)
+	s.work.mu.Unlock()
+	if e != nil {
+		return e
+	}
+	if totalCount > 0 {
+		s.libraryChanged(jobID, fresh, "upsert")
+	}
+	if l.Kind == "books" {
+		s.publishChange("books.changed", jobID, l.Root.Site, l.ID, fresh.Rev, "upsert")
+	} else {
+		_ = s.Bus.Publish("media.changed", jobID, map[string]string{"siteId": l.Root.Site, "libraryId": l.ID})
+	}
+	return nil
 }
 func (s *server) collectionScan(ctx context.Context, env transfer.Env, t jobs.Task, report jobs.Report) error {
 	var in struct {
@@ -179,6 +251,7 @@ func (s *server) collectionScan(ctx context.Context, env transfer.Env, t jobs.Ta
 	if err != nil {
 		return err
 	}
+	initialEmpty := len(existing) == 0
 	prev := map[string]collectionItem{}
 	for _, v := range existing {
 		prev[v.File] = v
@@ -186,20 +259,72 @@ func (s *server) collectionScan(ctx context.Context, env transfer.Env, t jobs.Ta
 	var files []store.File
 	peers := map[string]string{}
 	folders := map[string]string{}
-	err = s.walkLibrary(ctx, env, l, t.Job.ID, report, func(f store.File) {
-		if f.Kind == "folder" {
-			folders[f.Path] = f.ID
-			return
+	var walkChanges []store.Change
+	streamedCount := 0
+	lastFlush := time.Now()
+	err = s.walkLibraryDirs(ctx, env, l, t.Job.ID, report, func(_ string, dirFiles []store.File) error {
+		var dirMedia []store.File
+		for _, f := range dirFiles {
+			if f.Kind == "folder" {
+				folders[f.Path] = f.ID
+				continue
+			}
+			peers[strings.ToLower(f.Path)] = f.ID
+			if l.Kind == "music" && f.Kind == "audio" || l.Kind == "books" && b.Supported(f.Name) {
+				files = append(files, f)
+				dirMedia = append(dirMedia, f)
+			}
 		}
-		peers[strings.ToLower(f.Path)] = f.ID
-		if l.Kind == "music" && f.Kind == "audio" || l.Kind == "books" && b.Supported(f.Name) {
-			files = append(files, f)
+		if !initialEmpty || len(dirMedia) == 0 {
+			return nil
 		}
+		for _, f := range dirMedia {
+			item := collectionItem{File: f.ID, Rev: f.Rev}
+			if l.Kind == "music" {
+				song := m.Inspect(f.Name, f.ID, nil)
+				s.attachTrackPeers(ctx, &song, f, folders, peers)
+				item.Track = &song
+			} else {
+				ext := strings.ToLower(path.Ext(f.Name))
+				rec := b.Record{
+					Book: b.Book{
+						ID:     f.ID,
+						File:   f.ID,
+						Rev:    f.Rev,
+						Title:  strings.TrimSuffix(f.Name, path.Ext(f.Name)),
+						Format: strings.TrimPrefix(ext, "."),
+					},
+					Library: l.ID,
+				}
+				item.Book = &rec
+			}
+			walkChanges = append(walkChanges, save(bucket, f.ID, item))
+		}
+		if len(walkChanges) >= 24 || time.Since(lastFlush) >= streamFlushEvery {
+			streamedCount += len(walkChanges)
+			if e := s.flushCollectionStream(ctx, l, t.Job.ID, walkChanges, streamedCount); e != nil {
+				return e
+			}
+			walkChanges = walkChanges[:0]
+			lastFlush = time.Now()
+		}
+		return nil
 	})
 	if err != nil {
 		return err
 	}
-	changes := []store.Change{}
+	if initialEmpty && len(walkChanges) > 0 {
+		streamedCount += len(walkChanges)
+		if err = s.flushCollectionStream(ctx, l, t.Job.ID, walkChanges, streamedCount); err != nil {
+			return err
+		}
+		walkChanges = nil
+		lastFlush = time.Now()
+	}
+
+	items := make([]collectionItem, len(files))
+	var toRead []int
+	var reusedChanges []store.Change
 	for i, f := range files {
 		item, ok := prev[f.ID]
 		delete(prev, f.ID)
@@ -207,56 +332,180 @@ func (s *server) collectionScan(ctx context.Context, env transfer.Env, t jobs.Ta
 		item.Rev = f.Rev
 		item.File = f.ID
 		if l.Kind == "music" {
-			if !reuse || item.Track == nil {
-				raw, e := s.fileBytes(ctx, f, 2<<20, true)
-				if e != nil {
-					return e
-				}
-				song := m.Inspect(f.Name, f.ID, raw)
-				item.Track = &song
+			if reuse && item.Track != nil {
+				s.attachTrackPeers(ctx, item.Track, f, folders, peers)
+				items[i] = item
+				reusedChanges = append(reusedChanges, save(bucket, f.ID, item))
+			} else {
+				items[i] = item
+				toRead = append(toRead, i)
 			}
-			track := item.Track
-			track.Folder = folders[path.Dir(f.Path)]
-			if track.Folder == "" {
-				if folder, e := s.Store.ByPath(ctx, f.Site, path.Dir(f.Path)); e == nil {
-					track.Folder = folder.ID
-				}
-			}
-			stem := strings.ToLower(strings.TrimSuffix(f.Path, path.Ext(f.Path)))
-			track.Sibling = peers[stem+".lrc"]
-			track.Cover = nil
-			for _, name := range []string{stem + ".jpg", stem + ".png", path.Join(strings.ToLower(path.Dir(f.Path)), "cover.jpg"), path.Join(strings.ToLower(path.Dir(f.Path)), "folder.jpg")} {
-				if id := peers[name]; id != "" {
-					track.Cover = &id
-					break
-				}
-			}
-			var info media.Metadata
-			if s.Store.Load(ctx, "probe", f.ID+":"+f.Rev, &info) == nil && info.Duration > 0 {
-				track.Duration = &info.Duration
-			}
-		} else if !reuse || item.Book == nil {
+		} else {
 			ext := strings.ToLower(path.Ext(f.Name))
-			rec := b.Record{Book: b.Book{ID: f.ID, File: f.ID, Rev: f.Rev, Title: strings.TrimSuffix(f.Name, path.Ext(f.Name)), Format: strings.TrimPrefix(ext, ".")}, Library: l.ID}
-			if ext == ".epub" {
-				raw, e := s.fileBytes(ctx, f, 32<<20, false)
-				if e == nil {
-					meta, _, e := b.EPUB(raw)
-					if e == nil {
-						if meta.Title != "" {
-							rec.Title = meta.Title
+			if reuse && item.Book != nil {
+				items[i] = item
+				reusedChanges = append(reusedChanges, save(bucket, f.ID, item))
+			} else if ext == ".epub" {
+				items[i] = item
+				toRead = append(toRead, i)
+			} else {
+				rec := b.Record{Book: b.Book{ID: f.ID, File: f.ID, Rev: f.Rev, Title: strings.TrimSuffix(f.Name, path.Ext(f.Name)), Format: strings.TrimPrefix(ext, ".")}, Library: l.ID}
+				item.Book = &rec
+				items[i] = item
+				reusedChanges = append(reusedChanges, save(bucket, f.ID, item))
+			}
+		}
+	}
+
+	if len(reusedChanges) > 0 && len(toRead) > 0 {
+		if err = s.flushCollectionStream(ctx, l, t.Job.ID, reusedChanges, len(files)); err != nil {
+			return err
+		}
+		reusedChanges = nil
+		lastFlush = time.Now()
+	}
+
+	changes := reusedChanges
+	doneCount := int64(len(files) - len(toRead))
+	totalCount := int64(len(files))
+	if len(toRead) > 0 {
+		type readResult struct {
+			idx     int
+			track   *m.Track
+			book    *b.Record
+			skipped bool
+			err     error
+		}
+		workCtx, cancelWork := context.WithCancel(ctx)
+		defer cancelWork()
+		jobsCh := make(chan int, scanWorkers*2)
+		resCh := make(chan readResult, scanWorkers*2)
+		workers := scanWorkers
+		if len(toRead) < workers {
+			workers = len(toRead)
+		}
+		var wg sync.WaitGroup
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for idx := range jobsCh {
+					if workCtx.Err() != nil {
+						return
+					}
+					f := files[idx]
+					var r readResult
+					r.idx = idx
+					if l.Kind == "music" {
+						raw, e := s.fileBytes(workCtx, f, 512<<10, true)
+						if e != nil {
+							if workCtx.Err() != nil || errors.Is(e, jobs.Offline) {
+								r.err = e
+							} else {
+								song := m.Inspect(f.Name, f.ID, nil)
+								r.track = &song
+								r.skipped = true
+							}
+						} else {
+							song := m.Inspect(f.Name, f.ID, raw)
+							r.track = &song
 						}
-						rec.Author = meta.Author
+					} else {
+						ext := strings.ToLower(path.Ext(f.Name))
+						rec := b.Record{Book: b.Book{ID: f.ID, File: f.ID, Rev: f.Rev, Title: strings.TrimSuffix(f.Name, path.Ext(f.Name)), Format: strings.TrimPrefix(ext, ".")}, Library: l.ID}
+						raw, e := s.fileBytes(workCtx, f, 32<<20, false)
+						if e == nil {
+							meta, _, e := b.EPUB(raw)
+							if e == nil {
+								if meta.Title != "" {
+									rec.Title = meta.Title
+								}
+								rec.Author = meta.Author
+							}
+						} else if workCtx.Err() != nil || errors.Is(e, jobs.Offline) {
+							r.err = e
+						}
+						r.book = &rec
+					}
+					select {
+					case resCh <- r:
+					case <-workCtx.Done():
+						return
 					}
 				}
-			}
-			item.Book = &rec
+			}()
 		}
-		changes = append(changes, save(bucket, f.ID, item))
-		if err = report("metadata", int64(i+1), int64(len(files)), "items", nil); err != nil {
+		go func() {
+			defer close(jobsCh)
+			for _, idx := range toRead {
+				select {
+				case jobsCh <- idx:
+				case <-workCtx.Done():
+					return
+				}
+			}
+		}()
+		go func() {
+			wg.Wait()
+			close(resCh)
+		}()
+
+		for r := range resCh {
+			doneCount++
+			f := files[r.idx]
+			if r.err != nil {
+				cancelWork()
+				for range resCh {
+				}
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				return r.err
+			}
+			item := items[r.idx]
+			if l.Kind == "music" {
+				s.attachTrackPeers(ctx, r.track, f, folders, peers)
+				item.Track = r.track
+			} else {
+				item.Book = r.book
+			}
+			items[r.idx] = item
+			changes = append(changes, save(bucket, f.ID, item))
+			var result *jobs.Result
+			if r.skipped {
+				result = &jobs.Result{
+					ID:      f.ID,
+					Label:   f.Name,
+					Outcome: "skipped",
+					Problem: &jobs.Problem{Code: "tag_read_failed", Message: "标签读取失败，已按文件名入库"},
+				}
+			}
+			if len(changes) >= 24 || time.Since(lastFlush) >= streamFlushEvery {
+				if e := s.flushCollectionStream(ctx, l, t.Job.ID, changes, len(files)); e != nil {
+					cancelWork()
+					for range resCh {
+					}
+					return e
+				}
+				changes = changes[:0]
+				lastFlush = time.Now()
+			}
+			if e := report("metadata", doneCount, totalCount, "items", result); e != nil {
+				cancelWork()
+				for range resCh {
+				}
+				return e
+			}
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+	} else if len(files) > 0 {
+		if err = report("metadata", totalCount, totalCount, "items", nil); err != nil {
 			return err
 		}
 	}
+
 	for id := range prev {
 		changes = append(changes, save(bucket, id, nil))
 	}

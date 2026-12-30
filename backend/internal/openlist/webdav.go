@@ -175,7 +175,7 @@ const davQuery = `<propfind xmlns="DAV:"><prop><resourcetype/><getcontentlength/
 
 func (c Client) davProps(ctx context.Context, dir, depth string) (davProp, []Item, error) {
 	var root davProp
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
 	req, err := c.davRequest(ctx, "PROPFIND", dir, strings.NewReader(davQuery))
 	if err != nil {
@@ -198,8 +198,8 @@ func (c Client) davProps(ctx context.Context, dir, depth string) (davProp, []Ite
 		return root, nil, ErrUpstream
 	}
 	var multi davMulti
-	data, err := io.ReadAll(io.LimitReader(res.Body, (16<<20)+1))
-	if err != nil || len(data) > 16<<20 || xml.Unmarshal(data, &multi) != nil || len(multi.Rows) > 100001 {
+	data, err := io.ReadAll(io.LimitReader(res.Body, (64<<20)+1))
+	if err != nil || len(data) > 64<<20 || xml.Unmarshal(data, &multi) != nil || len(multi.Rows) > 200001 {
 		return root, nil, ErrUpstream
 	}
 	parent := strings.TrimSuffix(req.URL.Path, "/")

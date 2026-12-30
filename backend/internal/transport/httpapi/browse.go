@@ -205,7 +205,7 @@ func (s *server) browse(w response, r *http.Request, params url.Values, route, i
 		}
 		q.GroupMedia = params.Get("groupMedia") == "true"
 		if cursor == "" {
-			if err = catalog.Refresh(ctx, site, a.client, dir, w.id, r.Header.Get("Cache-Control") == "no-cache"); err != nil {
+			if err = catalog.RefreshBrowse(ctx, a.ctx, site, a.client, dir, w.id, r.Header.Get("Cache-Control") == "no-cache"); err != nil {
 				remoteError(w, err)
 				return
 			}

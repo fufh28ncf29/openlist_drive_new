@@ -19,6 +19,9 @@ var catalog string
 //go:embed migrations/003.sql
 var records string
 
+//go:embed migrations/004.sql
+var perfIndexes string
+
 var ErrRevision = errors.New("settings revision changed")
 
 type Settings struct {
@@ -61,7 +64,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 }
 
 func (s *Store) setup(ctx context.Context) error {
-	for _, q := range []string{"PRAGMA busy_timeout=2000", "PRAGMA foreign_keys=ON"} {
+	for _, q := range []string{"PRAGMA busy_timeout=5000", "PRAGMA foreign_keys=ON"} {
 		if _, err := s.conn.ExecContext(ctx, q); err != nil {
 			return err
 		}
@@ -77,6 +80,10 @@ func (s *Store) setup(ctx context.Context) error {
 	if mode != "wal" || fk != 1 {
 		return errors.New("SQLite requires WAL and foreign keys")
 	}
+	// WAL-safe performance tuning for large directories and progressive media scans.
+	for _, q := range []string{"PRAGMA synchronous=NORMAL", "PRAGMA cache_size=-16384", "PRAGMA temp_store=MEMORY"} {
+		_, _ = s.conn.ExecContext(ctx, q)
+	}
 	return s.write(ctx, func(tx *sql.Tx) error {
 		var v int
 		if err := tx.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
@@ -88,7 +95,7 @@ func (s *Store) setup(ctx context.Context) error {
 			}
 			v = 1
 		}
-		if v < 1 || v > 3 {
+		if v < 1 || v > 4 {
 			return fmt.Errorf("unsupported schema version %d", v)
 		}
 		if err := tx.QueryRow("SELECT version FROM schema_migrations WHERE version=?", v).Scan(&v); err != nil {
@@ -101,7 +108,13 @@ func (s *Store) setup(ctx context.Context) error {
 			v = 2
 		}
 		if v == 2 {
-			_, err := tx.Exec(records)
+			if _, err := tx.Exec(records); err != nil {
+				return err
+			}
+			v = 3
+		}
+		if v == 3 {
+			_, err := tx.Exec(perfIndexes)
 			return err
 		}
 		return nil

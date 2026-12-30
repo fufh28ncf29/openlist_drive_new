@@ -50,6 +50,58 @@ func (x cinemaRun) companions(peers []store.File) sidecarIndex {
 	return idx
 }
 
+func (x cinemaRun) localPoster(f store.File, idx sidecarIndex) *store.File {
+	stem := strings.ToLower(c.Stem(f.Name))
+	hasNFO := idx.files[stem+".nfo"] != nil || (idx.videos == 1 && x.l.Kind != "personal" && idx.files["movie.nfo"] != nil)
+	keys := store.ArtworkKeys(stem, hasNFO, idx.videos == 1)
+	if !hasNFO {
+		keys = append(keys, stem)
+	}
+	for _, key := range keys {
+		for _, ext := range []string{".jpg", ".jpeg", ".png", ".webp", ".avif"} {
+			if image := idx.files[key+ext]; image != nil {
+				return image
+			}
+		}
+	}
+	return nil
+}
+
+func (x cinemaRun) flushPreview(batch []c.Record, totalCount int) error {
+	if len(batch) == 0 {
+		return nil
+	}
+	s := x.s
+	s.work.mu.Lock()
+	fresh, err := s.library(x.ctx, x.l.ID)
+	if err != nil {
+		s.work.mu.Unlock()
+		return err
+	}
+	if fresh.Rev != x.l.Rev {
+		s.work.mu.Unlock()
+		return stalePlan
+	}
+	changes := make([]store.Change, 0, len(batch)+1)
+	for _, rec := range batch {
+		changes = append(changes, store.Change{Bucket: titles(x.l), ID: rec.ID, Value: rec})
+	}
+	if totalCount > 0 {
+		fresh.Count = strconv.Itoa(totalCount)
+		changes = append(changes, store.Change{Bucket: libBucket(x.l.Root.Site), ID: fresh.ID, Value: fresh})
+	}
+	err = s.Store.Batch(x.ctx, changes...)
+	s.work.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if totalCount > 0 {
+		s.libraryChanged(x.task.Job.ID, fresh, "upsert")
+	}
+	s.cinemaChanged(x.task.Job.ID, x.l.Root.Site, x.l.ID)
+	return nil
+}
+
 func (x cinemaRun) local(f store.File, idx sidecarIndex) (c.NFO, *store.File, error) {
 	var n c.NFO
 	stem := strings.ToLower(c.Stem(f.Name))
@@ -57,21 +109,7 @@ func (x cinemaRun) local(f store.File, idx sidecarIndex) (c.NFO, *store.File, er
 	if nfo == nil && idx.videos == 1 && x.l.Kind != "personal" {
 		nfo = idx.files["movie.nfo"]
 	}
-	var poster *store.File
-	// Preserve cinema's legacy same-name fallback even without an NFO.
-	keys := store.ArtworkKeys(stem, nfo != nil, idx.videos == 1)
-	if nfo == nil {
-		keys = append(keys, stem)
-	}
-findArt:
-	for _, key := range keys {
-		for _, ext := range []string{".jpg", ".jpeg", ".png", ".webp", ".avif"} {
-			if image := idx.files[key+ext]; image != nil {
-				poster = image
-				break findArt
-			}
-		}
-	}
+	poster := x.localPoster(f, idx)
 	if nfo == nil {
 		return n, poster, nil
 	}
@@ -134,7 +172,58 @@ func (x *cinemaRun) catalog(videos []store.File, req c.Scrape, full bool) error 
 	}
 	groups := map[string]string{}
 	pending := map[string]*c.Record{}
+	dirty := map[string]*c.Record{}
 	art := map[string]sidecarIndex{}
+	lastFlush := time.Now()
+	flushDirty := func() error {
+		if len(dirty) == 0 {
+			return nil
+		}
+		s.work.mu.Lock()
+		fresh, e := s.library(ctx, l.ID)
+		if e != nil {
+			s.work.mu.Unlock()
+			return e
+		}
+		if fresh.Rev != l.Rev {
+			s.work.mu.Unlock()
+			return stalePlan
+		}
+		changes := make([]store.Change, 0, len(dirty)+1)
+		for id, v := range dirty {
+			if before, existed := old[id]; existed {
+				var current c.Record
+				if e = s.Store.Load(ctx, titles(l), id, &current); e != nil || current.Rev != before.Rev {
+					s.work.mu.Unlock()
+					return jobs.Conflict
+				}
+				if v.Rev == before.Rev {
+					v.Rev = photos.Next(v.Rev)
+				}
+			}
+			sort.SliceStable(v.Episodes, func(i, j int) bool {
+				a, b := v.Episodes[i], v.Episodes[j]
+				if a.Season != b.Season {
+					return a.Season < b.Season
+				}
+				return a.Number < b.Number
+			})
+			changes = append(changes, store.Change{Bucket: titles(l), ID: id, Value: v})
+			old[id] = *v
+		}
+		fresh.Count = strconv.Itoa(len(old))
+		changes = append(changes, store.Change{Bucket: libBucket(l.Root.Site), ID: fresh.ID, Value: fresh})
+		e = s.Store.Batch(ctx, changes...)
+		s.work.mu.Unlock()
+		if e != nil {
+			return e
+		}
+		s.libraryChanged(x.task.Job.ID, fresh, "upsert")
+		s.cinemaChanged(x.task.Job.ID, l.Root.Site, l.ID)
+		clear(dirty)
+		lastFlush = time.Now()
+		return nil
+	}
 	for i, f := range videos {
 		if !inScope(l, f) {
 			return os.ErrPermission
@@ -213,6 +302,12 @@ func (x *cinemaRun) catalog(videos []store.File, req c.Scrape, full bool) error 
 				v.Episodes = append(v.Episodes, ep)
 			} else {
 				v.Episodes[j] = ep
+			}
+		}
+		dirty[id] = v
+		if len(dirty) >= 16 || time.Since(lastFlush) >= streamFlushEvery {
+			if err = flushDirty(); err != nil {
+				return err
 			}
 		}
 		if err = x.report("catalog", int64(i+1), int64(len(videos)), "items", nil); err != nil {
