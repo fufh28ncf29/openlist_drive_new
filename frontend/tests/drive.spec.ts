@@ -1291,6 +1291,14 @@ test("unified 4-platform media centers UI, command palette & responsive layouts"
 
   // 5. Books Center: virtualized cloth hardcover spines & 3-theme PlainReader
   await button(p, "图书中心").click();
+  const docsLib = p
+    .getByLabel("媒体目录")
+    .locator("option")
+    .filter({ hasText: "/文档资料" })
+    .first();
+  await expect(docsLib).toBeAttached();
+  const docsVal = await docsLib.getAttribute("value");
+  if (docsVal) await p.getByLabel("媒体目录").selectOption(docsVal);
   await expect(p.locator(".collection.books .book-cover").first()).toBeVisible();
   await p.getByText("旅行笔记", { exact: true }).click();
   await expect(p.locator(".reader")).toBeVisible();
