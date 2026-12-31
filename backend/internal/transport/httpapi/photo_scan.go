@@ -105,6 +105,7 @@ func (s *server) executePhotos(ctx context.Context, env transfer.Env, t jobs.Tas
 	var items []photos.Source
 	var unflushed []photos.Source
 	streamedCount := len(initialExisting)
+	streamed := make(map[string]string)
 	lastFlush := time.Now()
 	err = s.walkLibraryDirs(ctx, env, l, t.Job.ID, report, func(_ string, dirFiles []store.File) error {
 		for _, f := range dirFiles {
@@ -120,6 +121,9 @@ func (s *server) executePhotos(ctx context.Context, env transfer.Env, t jobs.Tas
 		// full walk may remove rows or reconcile a cross-page Live Photo pair.
 		if streamNew && len(unflushed) > 0 && (streamedCount == len(initialExisting) || len(unflushed) >= streamBatchSize || time.Since(lastFlush) >= streamFlushEvery) {
 			paired := photos.Pair(l.ID, unflushed, nil)
+			for _, a := range paired {
+				streamed[a.ID] = a.Kind
+			}
 			streamedCount += len(paired)
 			if e := s.flushPhotoStream(ctx, l, t.Job.ID, paired, streamedCount); e != nil {
 				return e
@@ -138,6 +142,11 @@ func (s *server) executePhotos(ctx context.Context, env transfer.Env, t jobs.Tas
 	for i := range items {
 		a := &items[i]
 		f := a.File
+		if !scan.Refresh && scan.Mode == "incremental" {
+			if prior, ok := oldMap[l.ID+"."+f.ID]; !ok || prior.FileRev == f.Rev {
+				continue
+			}
+		}
 		k := f.ID + ":" + f.Rev
 		e := s.Store.Load(ctx, "probe", k, &a.Metadata)
 		if e != nil && !errors.Is(e, sql.ErrNoRows) {
@@ -295,20 +304,37 @@ func (s *server) executePhotos(ctx context.Context, env transfer.Env, t jobs.Tas
 	if current.Rev != l.Rev {
 		return jobs.Conflict
 	}
-	existing, err := store.All[photos.Asset](ctx, s.Store, assets(l))
-	if err != nil {
-		return err
-	}
-	old := make(map[string]photos.Asset, len(existing))
-	for _, a := range existing {
-		old[a.ID] = a
+	fast := !scan.Refresh && scan.Mode == "incremental"
+	old := oldMap
+	if !fast || !initialEmpty {
+		existing, e := store.All[photos.Asset](ctx, s.Store, assets(l))
+		if e != nil {
+			return e
+		}
+		old = make(map[string]photos.Asset, len(existing))
+		for _, a := range existing {
+			old[a.ID] = a
+		}
 	}
 	out := photos.Pair(l.ID, items, old)
 	for _, a := range out {
+		prev, found := old[a.ID]
 		delete(old, a.ID)
+		kind, published := streamed[a.ID]
+		delete(streamed, a.ID)
+		if fast && (published && kind == a.Kind || found && prev.FileRev == a.FileRev && prev.Kind == a.Kind && prev.Folder == a.Folder && prev.FileName == a.FileName && prev.Motion == nil && a.Motion == nil) {
+			continue
+		}
+		if fast && found && prev.FileRev == a.FileRev && prev.Kind == a.Kind {
+			a.Taken, a.Exif, a.Width, a.Height, a.Duration = prev.Taken, prev.Exif, prev.Width, prev.Height, prev.Duration
+		}
 		pending = append(pending, store.Change{Bucket: assets(l), ID: a.ID, Value: a})
 	}
 	for id := range old {
+		delete(streamed, id)
+		pending = append(pending, store.Change{Bucket: assets(l), ID: id})
+	}
+	for id := range streamed {
 		pending = append(pending, store.Change{Bucket: assets(l), ID: id})
 	}
 	now := time.Now().UTC()

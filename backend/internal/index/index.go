@@ -88,10 +88,11 @@ func (c Catalog) ScanPages(ctx context.Context, site store.Site, client openlist
 	if old.Snapshot != nil {
 		prev = *old.Snapshot
 	}
-	var entries []store.File
+	generation := events.ID()
+	count := 0
 	seen := map[string]bool{}
 	_, err = client.ListPages(ctx, dir, true, func(page int, items []openlist.Item, total int) error {
-		if len(entries)+len(items) > total {
+		if count+len(items) > total {
 			return openlist.ErrUpstream
 		}
 		batch, err := mapItems(dir, items, seen)
@@ -105,11 +106,11 @@ func (c Catalog) ScanPages(ctx context.Context, site store.Site, client openlist
 			}
 			part := batch[start:end]
 			next := events.ID()
-			if err = c.DB.PublishScanPage(ctx, site, dir, prev, next, part, total); err != nil {
+			if err = c.DB.PublishScanPage(ctx, site, dir, prev, next, generation, part, total); err != nil {
 				return err
 			}
 			prev = next
-			entries = append(entries, part...)
+			count += len(part)
 			if err = visit(part); err != nil {
 				return err
 			}
@@ -120,11 +121,10 @@ func (c Catalog) ScanPages(ctx context.Context, site store.Site, client openlist
 	if err != nil {
 		return err
 	}
-	next := events.ID()
-	if err = c.DB.Publish(ctx, site, dir, prev, next, entries); err != nil {
+	if err = c.DB.FinishScan(ctx, site, dir, prev, generation, count); err != nil {
 		return err
 	}
-	return c.publishState(ctx, site.ID, dir, request, next)
+	return c.publishState(ctx, site.ID, dir, request, generation)
 }
 
 func (c Catalog) Refresh(ctx context.Context, site store.Site, client openlist.Client, dir, request string, force bool) error {

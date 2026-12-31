@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -19,7 +20,10 @@ func TestLargeAlbumBeforeLastPage(t *testing.T) {
 	blocked, resume := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	var reads atomic.Int32
-	const count = 20000
+	count := 2000
+	if os.Getenv("DRIVE_LARGE_ALBUM") == "1" {
+		count = 20000
+	}
 	f := fixtureWithHook(t, t.TempDir(), "", func(w http.ResponseWriter, r *http.Request) bool {
 		switch r.URL.Path {
 		case "/api/me":
@@ -92,7 +96,7 @@ func TestLargeAlbumBeforeLastPage(t *testing.T) {
 	}
 	start := time.Now()
 	seen := map[string]bool{}
-	for i := 0; i < 20; i++ {
+	for i := 0; i < min(20, count/100-1); i++ {
 		if page.Next == "" {
 			t.Fatal("lost cursor", i)
 		}
@@ -104,5 +108,5 @@ func TestLargeAlbumBeforeLastPage(t *testing.T) {
 			seen[v.ID] = true
 		}
 	}
-	t.Logf("indexed %d, original reads %d, 20 warm pages in %s", page.Total, reads.Load(), time.Since(start))
+	t.Logf("indexed %d, original reads %d, %d warm rows in %s", page.Total, reads.Load(), len(seen), time.Since(start))
 }

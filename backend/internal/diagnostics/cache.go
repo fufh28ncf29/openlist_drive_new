@@ -34,6 +34,7 @@ func (c Clear) Valid() bool {
 	return true
 }
 
+var previewName = regexp.MustCompile(`^preview-[a-f0-9]{64}\.jpg$`)
 var scratch = regexp.MustCompile(`^(drive|media|rcat)-[0-9]+$`)
 
 // Only the serial job worker can clear. Upload sessions, exports, frame
@@ -64,6 +65,9 @@ func Inspect(ctx context.Context, db *store.Store, dir string, c Clear) (Cache, 
 			return result, err
 		}
 		name := f.Name()
+		if previewName.MatchString(name) {
+			thumbs[name] = true
+		}
 		if !thumbs[name] && !scratch.MatchString(name) {
 			continue
 		}

@@ -53,16 +53,16 @@ func (s *Store) Directory(ctx context.Context, site, dir string) (Directory, err
 // initial items immediately while remaining pages continue loading in the background.
 // It marks complete=0 and never deletes existing entries until a full Publish completes.
 func (s *Store) PublishPartial(ctx context.Context, site Site, dir, next string, entries []File, estimatedTotal int) error {
-	return s.publishBatch(ctx, site, dir, nil, next, entries, estimatedTotal)
+	return s.publishBatch(ctx, site, dir, nil, next, next, entries, estimatedTotal)
 }
 
 // PublishScanPage preserves the catalog IDs on conflict. Do not invalidate a
 // newer directory generation or delete missing rows on a partial response.
-func (s *Store) PublishScanPage(ctx context.Context, site Site, dir, prev, next string, entries []File, total int) error {
-	return s.publishBatch(ctx, site, dir, &prev, next, entries, total)
+func (s *Store) PublishScanPage(ctx context.Context, site Site, dir, prev, next, generation string, entries []File, total int) error {
+	return s.publishBatch(ctx, site, dir, &prev, next, generation, entries, total)
 }
 
-func (s *Store) publishBatch(ctx context.Context, site Site, dir string, prev *string, next string, entries []File, estimatedTotal int) error {
+func (s *Store) publishBatch(ctx context.Context, site Site, dir string, prev *string, next, generation string, entries []File, estimatedTotal int) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		if prev != nil {
 			var current string
@@ -99,7 +99,7 @@ func (s *Store) publishBatch(ctx context.Context, site Site, dir string, prev *s
 		for i := range entries {
 			f := &entries[i]
 			f.Site = site.ID
-			if err = stmt.QueryRow(f.ID, site.ID, dir, f.Path, f.Name, f.Kind, f.Size, f.Modified, next).Scan(&f.ID, &f.Rev); err != nil {
+			if err = stmt.QueryRow(f.ID, site.ID, dir, f.Path, f.Name, f.Kind, f.Size, f.Modified, generation).Scan(&f.ID, &f.Rev); err != nil {
 				return err
 			}
 		}
@@ -111,6 +111,16 @@ func (s *Store) publishBatch(ctx context.Context, site Site, dir string, prev *s
 // Compare both the account revision and the previous directory generation.
 // A late scan can never overwrite a newer successful publication.
 func (s *Store) Publish(ctx context.Context, site Site, dir, previous, next string, entries []File) error {
+	return s.publish(ctx, site, dir, previous, next, entries, len(entries), false)
+}
+
+// FinishScan only closes an uninterrupted generation. Its pages already
+// contain the final rows, so no second upsert pass is necessary.
+func (s *Store) FinishScan(ctx context.Context, site Site, dir, previous, next string, count int) error {
+	return s.publish(ctx, site, dir, previous, next, nil, count, true)
+}
+
+func (s *Store) publish(ctx context.Context, site Site, dir, previous, next string, entries []File, count int, strict bool) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		s.art = nil
 		var current string
@@ -119,11 +129,11 @@ func (s *Store) Publish(ctx context.Context, site Site, dir, previous, next stri
 		if err != nil {
 			return err
 		}
-		if wasComplete != 0 && current != previous {
+		if (strict || wasComplete != 0) && current != previous {
 			return ErrRevision
 		}
 		_, err = tx.Exec(`INSERT INTO directories(site,path,snapshot,updated,count,complete) VALUES(?,?,?,?,?,1)
- ON CONFLICT(site,path) DO UPDATE SET snapshot=excluded.snapshot,updated=excluded.updated,count=excluded.count,complete=1`, site.ID, dir, next, time.Now().UTC().Format(time.RFC3339Nano), len(entries))
+ ON CONFLICT(site,path) DO UPDATE SET snapshot=excluded.snapshot,updated=excluded.updated,count=excluded.count,complete=1`, site.ID, dir, next, time.Now().UTC().Format(time.RFC3339Nano), count)
 		if err != nil {
 			return err
 		}
