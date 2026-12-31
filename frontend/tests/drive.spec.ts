@@ -423,6 +423,53 @@ test("system health, resource CAS, logs, sites and audit", async ({
   }
 });
 
+test("Windows cloud status uses disk readings and blocks release for edits", async ({ page: p }) => {
+  const file = () => entry(p, "云上雪山.jpg");
+  await file().click({ button: "right" });
+  await expect(button(p, "Windows 按需文件")).toHaveCount(0);
+  await p.keyboard.press("Escape");
+  let state = "dirty";
+  const writes: string[] = [];
+  await p.route("**/v1/status", async route => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.data.capabilities.cloudFiles = true;
+    await route.fulfill({ response, json });
+  });
+  await p.route("**/v1/cloud-files**", async route => {
+    const req = route.request();
+    if (req.method() === "POST") {
+      const body = req.postDataJSON();
+      expect(body.confirm).toBe(true);
+      expect(body.fileId).toBeTruthy();
+      expect(body.rev).toBeTruthy();
+      writes.push(body.action);
+      state = body.action === "release" ? "online" : "pinned";
+      return route.fulfill({ status: 202, json: { data: { id: "job", state: "succeeded" } } });
+    }
+    return route.fulfill({ json: { data: {
+      state, onDiskBytes: state === "online" ? 0 : 8192,
+      inSync: state !== "dirty", modifiedBytes: state === "dirty" ? 64 : 0,
+      pinned: state === "pinned",
+    } } });
+  });
+  await p.reload();
+  await file().click({ button: "right" });
+  await button(p, "Windows 按需文件").click();
+  await expect(button(p, "释放空间")).toBeDisabled();
+  await expect(button(p, "上传编辑副本")).toBeVisible();
+  state = "local";
+  await button(p, "刷新系统状态").click();
+  await expect(button(p, "释放空间")).toBeEnabled();
+  p.on("dialog", dialog => dialog.accept());
+  await button(p, "释放空间").click();
+  await expect(p.getByText("仅联机", { exact: true })).toBeVisible();
+  await expect(button(p, "释放空间")).toBeDisabled();
+  await button(p, "固定离线").click();
+  await expect(p.getByText("始终在此设备上保留", { exact: true })).toBeVisible();
+  expect(writes).toEqual(["release", "pin"]);
+});
+
 test("folder downloads and local art work without a movie probe", async ({ page: p }) => {
   const folder = entry(p, "旅行影像");
   await folder.click({ button: "right" });

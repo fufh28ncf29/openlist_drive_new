@@ -1,3 +1,4 @@
+import { CloudDialog, hasCloudFiles } from "./CloudFiles";
 import { Shares } from "./Shares";
 import { CapacityDialog, RemoteResults, Scope } from "./Discovery";
 import {
@@ -72,7 +73,7 @@ import {
 import { Info, Thumb } from "./Media";
 import type { Open } from "./main";
 type Sort = "name" | "modified" | "size";
-type Tool = "rename" | "delete" | "create" | "info" | "sort" | "selection";
+type Tool = "cloud" | "rename" | "delete" | "create" | "info" | "sort" | "selection";
 type Overlay = { tool: Tool; items: Entry[]; x: number; y: number };
 export type Place = {
   path: string;
@@ -874,6 +875,11 @@ function IndexedBrowser({
               >
                 {first.favorite ? "取消收藏" : "添加收藏"}
               </Action>
+              {hasCloudFiles() && (
+                <Action icon={HardDrive} onClick={() => show({ ...overlay, tool: "cloud" })}>
+                  Windows 按需文件
+                </Action>
+              )}
               {first.kind === "folder" ? (
                 <Action
                   icon={FolderDown}
@@ -943,6 +949,7 @@ function IndexedBrowser({
           {error && <p role="alert">{error}</p>}
         </Menu>
       )}
+      {overlay?.tool === "cloud" && first && <CloudDialog site={site} file={first} close={close} />}
       {overlay?.tool === "info" && <Info file={first!} close={close} />}
       {overlay && confirm && (
         <Modal label={confirm} close={close}>
