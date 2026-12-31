@@ -87,7 +87,11 @@ export function CloudDialog({ site, file, close }: {
       });
       void cache.invalidateQueries({ queryKey: ["jobs"] });
       await waitJob(job);
-      const status = (await query.refetch()).data;
+      const result = await query.refetch();
+      if (result.isError) throw Error("任务已执行，暂时无法核对系统状态，请刷新。");
+      const status = result.data;
+      if (action === "pin" && status?.state !== "pinned")
+        throw Error("尚未确认文件已完整保留在本机，请刷新状态。");
       if (action === "release" && (status?.state !== "online" || status.onDiskBytes !== 0))
         throw Error("尚未确认磁盘空间已释放，请刷新状态。");
       setNote(action === "copy" ? "已上传本地编辑副本，云端原件未改动。" : "任务完成，已重新读取系统状态。");

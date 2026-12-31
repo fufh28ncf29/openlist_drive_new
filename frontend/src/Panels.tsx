@@ -449,6 +449,9 @@ export function Tasks({ notify }: { notify: (s: string) => void }) {
               <div className="flex-1">
                 <strong>{kinds[j.kind] ?? j.kind}</strong>
                 <small>{date(j.createdAt)}</small>
+                {j.state === "failed" && j.problem?.code.startsWith("cloud_") && (
+                  <small role="alert">{j.problem.message}</small>
+                )}
                 {j.folder && <small className="break-all select-text">{j.folder}</small>}
                 {j.state === "running" && (
                   <progress

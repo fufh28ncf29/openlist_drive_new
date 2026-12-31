@@ -119,6 +119,15 @@ func TestCloudFilterRoundTrip(t *testing.T) {
 	if err = os.WriteFile(full, []byte("local edits"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	edited, length, err := root.OpenEdits(rel, "one")
+	if err != nil {
+		t.Fatal("edit open", err)
+	}
+	read, err := io.ReadAll(edited)
+	edited.Close()
+	if err != nil || int64(len(read)) != length || string(read) != "local edits" {
+		t.Fatal("edit read", length, err)
+	}
 	if root.Change(rel, "one", "release", size) == nil {
 		t.Fatal("released dirty file")
 	}

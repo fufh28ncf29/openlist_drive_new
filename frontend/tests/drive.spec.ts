@@ -444,6 +444,11 @@ test("Windows cloud status uses disk readings and blocks release for edits", asy
       expect(body.fileId).toBeTruthy();
       expect(body.rev).toBeTruthy();
       writes.push(body.action);
+      if (writes.length === 1) {
+        return route.fulfill({ status: 202, json: { data: {
+          id: "job", state: "failed", problem: { code: "cloud_conflict", message: "文件版本已变化，请先核对云端文件。" },
+        } } });
+      }
       state = body.action === "release" ? "online" : "pinned";
       return route.fulfill({ status: 202, json: { data: { id: "job", state: "succeeded" } } });
     }
@@ -463,11 +468,14 @@ test("Windows cloud status uses disk readings and blocks release for edits", asy
   await expect(button(p, "释放空间")).toBeEnabled();
   p.on("dialog", dialog => dialog.accept());
   await button(p, "释放空间").click();
+  await expect(p.getByText("文件版本已变化，请先核对云端文件。")).toBeVisible();
+  await expect(p.getByText("已下载到本机", { exact: true })).toBeVisible();
+  await button(p, "释放空间").click();
   await expect(p.getByText("仅联机", { exact: true })).toBeVisible();
   await expect(button(p, "释放空间")).toBeDisabled();
   await button(p, "固定离线").click();
   await expect(p.getByText("始终在此设备上保留", { exact: true })).toBeVisible();
-  expect(writes).toEqual(["release", "pin"]);
+  expect(writes).toEqual(["release", "release", "pin"]);
 });
 
 test("folder downloads and local art work without a movie probe", async ({ page: p }) => {

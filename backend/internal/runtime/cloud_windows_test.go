@@ -81,15 +81,33 @@ func TestWindowsCloudDrive(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if attempt.State != "failed" {
-		t.Fatal("dirty release must fail", attempt.State)
+	if attempt.State != "failed" || attempt.Problem == nil || attempt.Problem.Code != "cloud_dirty" {
+		t.Fatal("dirty release must fail", attempt.State, attempt.Problem)
 	}
 	mustRead(t, dir, file.Name, "external edit")
 	copyJob := f.run("/cloud-files", body(file, "copy"))
 	mustRead(t, remote, "docs/test (本地编辑-"+copyJob.ID+").txt", "external edit")
 	mustRead(t, remote, "docs/test.txt", content)
+	var other store.File
+	f.call("POST", "/directories", fmt.Sprintf(`{"siteId":%q,"path":"/second"}`, f.site), 201, &other)
+	f.run("/cloud-files", body(other, "register"))
+	second := status(other)
+	if second.RootID == v.RootID || len(second.RootID) != 64 || second.State != "connected" {
+		t.Fatal("second root", second)
+	}
+	t.Cleanup(func() {
+		_ = f.app.Stop()
+		name, _ := windows.UTF16PtrFromString(filepath.Join(f.home, "CloudFiles", second.RootID))
+		windows.NewLazySystemDLL("cldapi.dll").NewProc("CfUnregisterSyncRoot").Call(uintptr(unsafe.Pointer(name)))
+	})
+	var roots []view
+	f.call("GET", "/cloud-files?siteId="+f.site, "", 200, &roots)
+	if len(roots) != 2 {
+		t.Fatal("missing roots")
+	}
 	f.run("/cloud-files", body(folder, "pause"))
-	if status(folder).State != "paused" {
-		t.Fatal("pause did not persist")
+	f.restart()
+	if status(folder).State != "paused" || status(other).State != "connected" {
+		t.Fatal("roots did not restore independently")
 	}
 }

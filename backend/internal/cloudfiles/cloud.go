@@ -26,7 +26,7 @@ type Root interface {
 	Create(relative, identity string, size int64) error
 	Inspect(relative, identity string) (Info, error)
 	Change(relative, identity, action string, size int64) error
-	OpenEdits(relative, identity string) (*os.File, error)
+	OpenEdits(relative, identity string) (*os.File, int64, error)
 	Close()
 }
 

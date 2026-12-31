@@ -253,17 +253,22 @@ func (r *connection) Inspect(rel, identity string) (Info, error) {
 	return r.info(h, identity)
 }
 
-func (r *connection) OpenEdits(rel, identity string) (*os.File, error) {
+func (r *connection) OpenEdits(rel, identity string) (*os.File, int64, error) {
 	h, err := r.handle(rel, true)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
+	// A cloud placeholder is a reparse point. Check the actual file and
+	// length on the same non-write-shared handle as the provider identity.
 	info, err := r.info(h, identity)
-	if err != nil || !info.Dirty() {
+	var meta windows.ByHandleFileInformation
+	if err != nil || !info.Dirty() || windows.GetFileInformationByHandle(h, &meta) != nil ||
+		meta.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0 || meta.NumberOfLinks != 1 || meta.FileSizeHigh >= 1<<31 {
 		windows.CloseHandle(h)
-		return nil, ErrConflict
+		return nil, 0, ErrConflict
 	}
-	return os.NewFile(uintptr(h), rel), nil
+	size := int64(meta.FileSizeHigh)<<32 | int64(meta.FileSizeLow)
+	return os.NewFile(uintptr(h), rel), size, nil
 }
 
 func (r *connection) Change(rel, identity, action string, size int64) error {

@@ -235,7 +235,7 @@ func (s *server) dispatch(parent context.Context, t jobs.Task, report jobs.Repor
 	}
 	switch t.Job.Kind {
 	case "cloud.register", "cloud.pause", "cloud.pin", "cloud.release", "cloud.copy":
-		return s.runCloud(ctx, env.Clients[t.Job.Site], t, report)
+		return cloudProblem(s.runCloud(ctx, env.Clients[t.Job.Site], t, report))
 	case "folder.download":
 		return s.downloadFolder(ctx, env, t, report)
 	case "nas.container":

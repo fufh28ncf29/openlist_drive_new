@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -305,6 +306,27 @@ func (s *server) prepareCloud(ctx context.Context, raw []byte) (jobs.Task, strin
 	return jobs.Create("cloud."+v.Action, f.Site, v, owners)
 }
 
+func cloudProblem(err error) error {
+	var problem *jobs.Problem
+	if errors.As(err, &problem) {
+		return problem
+	}
+	switch {
+	case err == nil, errors.Is(err, jobs.Offline), errors.Is(err, context.Canceled):
+		return err
+	case errors.Is(err, cloudfiles.ErrDirty):
+		return &jobs.Problem{Code: "cloud_dirty", Message: "本机有未同步的修改，已阻止操作。请先保存编辑副本。", Retryable: true}
+	case errors.Is(err, cloudfiles.ErrUnconfirmed):
+		return &jobs.Problem{Code: "cloud_unconfirmed", Message: "Windows 尚未确认磁盘状态，请刷新后再检查。", Retryable: true}
+	case errors.Is(err, jobs.Conflict), errors.Is(err, cloudfiles.ErrConflict):
+		return &jobs.Problem{Code: "cloud_conflict", Message: "无法核对文件名、版本或占位文件身份。请刷新目录并核对本机文件。", Retryable: true}
+	case errors.Is(err, os.ErrPermission):
+		return &jobs.Problem{Code: "cloud_permission", Message: "无法访问文件，请检查当前账号和目录的读写权限。", Retryable: true}
+	default:
+		return &jobs.Problem{Code: "cloud_failed", Message: "按需文件操作未完成。请检查站点连接、Windows 云文件支持和文件占用情况。", Retryable: true}
+	}
+}
+
 func (s *server) runCloud(ctx context.Context, client openlist.Client, t jobs.Task, report jobs.Report) error {
 	var v cloudRequest
 	if json.Unmarshal(t.Input, &v) != nil || !v.Confirm || t.Job.Kind != "cloud."+v.Action {
@@ -432,22 +454,22 @@ func (s *server) copyCloudEdit(ctx context.Context, c openlist.Client, req strin
 	if _, exists, err := c.Find(ctx, dst); err != nil || exists {
 		return jobs.Conflict
 	}
-	file, err := root.OpenEdits(m.relative(f), m.token(f))
+	file, size, err := root.OpenEdits(m.relative(f), m.token(f))
 	if err != nil {
-		return err
+		return &jobs.Problem{Code: "cloud_edit_open", Message: "无法锁定已修改的占位文件，请先关闭编辑器并确认文件身份。"}
 	}
 	defer file.Close()
-	st, err := file.Stat()
-	if err != nil || !st.Mode().IsRegular() {
-		return os.ErrPermission
+	if err = c.Put(ctx, dst, io.LimitReader(file, size), size); err != nil {
+		return &jobs.Problem{Code: "cloud_edit_upload", Message: "上传结果未知，请核对远端目录后再决定是否重试。"}
 	}
-	if err = c.Put(ctx, dst, file, st.Size()); err != nil {
-		return err
+	if item, exists, err := c.Find(ctx, dst); err != nil || !exists || item.Size != size {
+		return &jobs.Problem{Code: "cloud_edit_verify", Message: "未能核实云端副本大小，请检查远端目录，避免重复上传。"}
 	}
-	if item, exists, err := c.Find(ctx, dst); err != nil || !exists || item.Size != st.Size() {
-		return jobs.Conflict
+	if err := s.refresh(ctx, c, m.Site, path.Dir(dst), req); err != nil {
+		return &jobs.Problem{Code: "cloud_edit_refresh", Message: "已确认远端副本大小，目录索引未刷新。请刷新目录，无需重新上传。"}
 	}
-	return s.refresh(ctx, c, m.Site, path.Dir(dst), req)
+	_ = s.Bus.Publish("files.changed", req, map[string]string{"siteId": m.Site})
+	return nil
 }
 
 func (s *server) shellCloudChange(parent context.Context, m cloudMount, root cloudfiles.Root, rel, action string) {
