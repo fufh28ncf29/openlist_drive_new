@@ -1,1 +1,1 @@
-2026-12-30 • All four clients • Unified 4-platform media centers UI redesign (Apple HIG + UI/UX Pro Max) with Radix UI, cmdk, sonner & TanStack Virtual across Photos/Cinema/Music/Books • PR #13
+2026-12-31 • All four clients • Windows x64 on-demand files, verified space release, local edit protection and multi-root restart • PR #14
