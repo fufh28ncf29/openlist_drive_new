@@ -188,7 +188,7 @@ IndexState = Path & {snapshot:ID?,complete:bool,updatedAt:Time?,count:U,jobId:ID
 Operation = {action:"rename/copy/move/trash/delete",items:FileOp[],collision:"fail/keepBoth/replace",confirmPermanent?:bool}
 FileOp = {source:Ref,destination?:Path}
 ContentQ = {disposition?:"inline/attachment",versionId?:ID}
-ThumbQ = {edge:int,format?:"jpeg/webp"}
+ThumbQ = {edge:int,format?:"jpeg/webp",load?:"visible"}
 Version = {id:ID,createdAt:Time,size:U}
 Restore = {versionId:ID,rev:Rev}
 Trash = Ref & {original:Path,deletedAt:Time,expiresAt:Time?}
@@ -305,10 +305,10 @@ PositionInput = {positionMs?:int,durationMs?:int,chapterId?:ID,page?:int,offset?
 Position = PositionInput & {rev:Rev,updatedAt:Time?}
 SkipInput = {introEndMs:int,creditsStartMs:int?}
 Skip = SkipInput & {rev:Rev}
-PhotoQ = PageQ & {libraryId:ID,from?:Time,to?:Time,kind?:"still/live/video",favorite?:bool,hidden?:bool,q?:str,tags?:str[]}
+PhotoQ = PageQ & {libraryId:ID,folder?:str,folders?:bool,located?:bool,anniversary?:YYYY-MM-DD,zone?:str,from?:Time,to?:Time,kind?:"still/live/video",favorite?:bool,hidden?:bool,q?:str,tags?:str[]}
 TimelineQ = PhotoQ & {group:"year/month/day",timezone:str}
 Bucket = {start:Time,end:Time,count:U,firstId:ID}
-Photo = Ref & {libraryId:ID,kind:"still/live/video",fileId:ID,motionFileId:ID?,takenAt:Time,width:int?,height:int?,durationMs:int?,favorite:bool,hidden:bool,tags:str[],exif?:Exif}
+Photo = Ref & {libraryId:ID,fileName?:str,fileRev?:str,fileSize?:U?,folder?:str,kind:"still/live/video",fileId:ID,motionFileId:ID?,takenAt:Time,width:int?,height:int?,durationMs:int?,favorite:bool,hidden:bool,tags:str[],exif?:Exif}
 Exif = {model?:str,lens?:str,iso?:int,orientation?:int,latitude?:num,longitude?:num}
 PhotoPatch = {favorite?:bool,hidden?:bool,takenAt?:Time}
 MetadataRequest = {photoIds:ID[],mode:"exif"} or {mode:"tags",entries:Map<str[]>}
@@ -336,8 +336,8 @@ MetadataRequest = {photoIds:ID[],mode:"exif"} or {mode:"tags",entries:Map<str[]>
 |POST /cinema/writeback|Writeback|202 Job|明确写回同目录 NFO、海报|
 
 ```text
-TitleQ = PageQ & {libraryId:ID,q?:str,year?:int,genre?:str,watched?:bool,favorite?:bool}
-Title = Ref & {libraryId:ID,name:str,originalName?:str,year?:int,summary?:str,genres:str[],posterId:ID?,fileIds:ID[],externalIds:Map<str>,locked:str[],watched:bool}
+TitleQ = PageQ & {libraryId:ID,q?:str,year?:int,genre?:str,watched?:bool,favorite?:bool,resume?:bool}
+Title = Ref & {libraryId:ID,name:str,originalName?:str,year?:int,summary?:str,genres:str[],posterId:ID?,fileIds:ID[],externalIds:Map<str>,locked:str[],watched:bool,resume?:{fileId:ID,positionMs:int,durationMs:int,updatedAt:Time}}
 EpisodeQ = PageQ & {season?:int}
 Episode = {id:ID,season:int,number:int,title:str,fileId:ID,watched:bool}
 TitlePatch = {name?:str,year?:int,summary?:str,genres?:str[],posterId?:ID,locked?:str[]}
@@ -389,8 +389,8 @@ Writeback = {fileIds:ID[],kinds:str[],overwrite:bool}
 |POST /book-sources/{id}/subscribe|Subscription|202 Job|加入书架、更新章节|
 
 ```text
-TrackQ = PageQ & {libraryId:ID,q?:str,artist?:str,album?:str,folderId?:ID}
-Song = {id:ID,fileId:ID,title:str,artist:str,album?:str,durationMs:int?,coverId:ID?}
+TrackQ = PageQ & {libraryId:ID,q?:str,artist?:str,album?:str,folderId?:ID,group?:"albums/artists/folders",groupKey?:str}
+Song = {id:ID,fileId:ID,title:str,artist:str,album?:str,folder?:str,folderId?:ID,fileRev?:str,durationMs:int?,coverId:ID?}
 LyricsQ = {source?:"auto/sibling/embedded/lrclib"}
 LyricsInput = {lrc:str,offsetMs:int}
 Lyrics = {rev:Rev,source:str,offsetMs:int,lines:Line[]}
@@ -401,7 +401,7 @@ Queue = {rev:Rev,entries:Entry[],currentId:ID?,repeat:"off/one/all",shuffle:bool
 Entry = {id:ID,trackId:ID}
 QueueAction = {rev:Rev,action:"replace/append/appendFolder/select/remove/next/previous/mode/clear",trackIds?:ID[],folderId?:ID,entryId?:ID,repeat?:"off/one/all",shuffle?:bool}
 PlaybackEvent = {sessionId:ID,entryId:ID,seq:U,state:"playing/paused/ended/error",positionMs:int}
-BookQ = PageQ & {libraryId:ID,q?:str,author?:str}
+BookQ = PageQ & {libraryId:ID,q?:str,author?:str,category?:"ebook/pdf/comic/text"}
 Book = Ref & {title:str,author?:str,format:str,fileId?:ID,sourceId?:ID,coverId?:ID}
 Chapter = {id:ID,title:str,ordinal:int}
 ChapterText = {chapterId:ID,text:str}
@@ -608,3 +608,10 @@ HTTP 409 计划过期，不自动覆盖目标。
 - `GET /files?groupMedia=true` 按同一目录快照配对，再排序分页。命中的视频返回 `poster`，图片读取使用海报自己的 `id` 与 `rev`。切换展示模式后必须重置游标。未传参数或传 `false` 返回原始目录，搜索、同步、相册和下载也保留原始文件。
 - `POST /folder-downloads` 要求与其他写请求相同的幂等键。返回 `kind=folder.download` 和只读展示字段 `folder`。枚举阶段总数未知，下载阶段按文件数计。单任务最多十万项，拒绝非法路径和大小写冲突，不覆盖已存在的不同大小文件。暂停、取消、重试走通用任务接口，取消保留已写入的文件。
 - `library.scan`、`cinema.scan` 和两类 `collection.scan` 各有独立执行队列，返回 `libraryId`。提交后即可关闭表单，不需要轮询至成功才能继续添加。调用方按库展示状态，收到资料库变化后刷新内容。单独的文件操作队列仍按顺序运行。
+
+### 四中心分批可见与预览
+
+- 文件管理与中心共享 drive.db。GET /search 的 kind=reading 包含 book 以及 PDF、TXT、MD 文档，仅查已索引目录。
+- 相册 incremental 扫描使用目录时间作为缺少 EXIF 时的时间，分批提交已发现文件。需要精确拍摄时间时使用选中项元数据任务或显式 full。GET /photos 返回 total 整数，变更后游标失效返回 410。folders=true 返回 Page<{path,count,coverId}>，folder 为精确父目录。anniversary 传本地日期，zone 传 IANA 时区，返回以往年份同月同日，排除缺失时间。
+- GET /files/{fileId}/thumbnail 的 load=visible 对照片和音频返回 JPEG，找不到可用图时返回 404。优先缓存、站点提供的同源缩略图或内嵌预览，照片缺图时可能按需读取原件，超过 40 MiB 的原件不作完整解码。生成上限为同时两项。磁盘缓存按站点身份、文件版本及尺寸隔离。
+- GET /music/tracks 带 group 时先按全库搜索结果分组再分页，返回 Page<{id,name,count,cover:Song}>。带同一 group 和 groupKey=id 时返回组内 Page<Song>。GET /books 的 category 在分页前应用。GET /cinema/titles 的 resume=true 只保留有未结束进度的条目。

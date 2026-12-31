@@ -81,6 +81,7 @@ export function Filters({
   const options =
     kind === "photos"
       ? [
+          ["anniversary", "那年今日"],
           ["still", "照片"],
           ["live", "实况"],
           ["located", "有位置信息"],

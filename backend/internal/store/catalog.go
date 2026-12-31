@@ -205,7 +205,9 @@ func (s *Store) Query(ctx context.Context, q Query) ([]File, string, error) {
 		}
 		where = "WHERE site=? AND instr(path,?)=1 AND instr(lower(name),lower(?))>0"
 		args = []any{q.Site, strings.TrimSuffix(q.Dir, "/") + "/", q.Text}
-		if q.Kind != "" {
+		if q.Kind == "reading" {
+			where += " AND (kind='book' OR (kind='document' AND lower(substr(name,-4)) IN ('.pdf','.txt')) OR (kind='document' AND lower(substr(name,-3))='.md'))"
+		} else if q.Kind != "" {
 			where += " AND kind=?"
 			args = append(args, q.Kind)
 		}

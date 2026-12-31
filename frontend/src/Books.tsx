@@ -515,7 +515,7 @@ function PlainReader({
               const x = (e.clientX - e.currentTarget.getBoundingClientRect().left) / e.currentTarget.clientWidth;
               if (paged && (x < .32 || x > .68)) void turn(x < .32 ? -1 : 1);
               else focus(!immersive);
-            }
+            }}
           >
             {text.isLoading ? (
               <Spinner />

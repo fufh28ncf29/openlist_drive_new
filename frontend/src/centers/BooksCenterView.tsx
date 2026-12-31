@@ -1,11 +1,10 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { BookOpen, FileText, Layers, Library } from "lucide-react";
 import { LibraryThumb } from "../Media";
 import { SegmentedControl, scrollOffsetIn } from "../components/DesignPrimitives";
 import type { Item } from "../Center";
 
-type BookCategory = "all" | "ebook" | "pdf" | "comic" | "text";
 
 // WCAG AA/AAA verified classic cloth hardcover tones (all >= 9.8:1 with white text)
 const SPINE_PALETTES = [
@@ -25,14 +24,6 @@ function hashPalette(seed: string) {
   return SPINE_PALETTES[h % SPINE_PALETTES.length];
 }
 
-function classifyFormat(fmt?: string): Exclude<BookCategory, "all"> {
-  const f = (fmt || "").toLowerCase();
-  if (f === "pdf") return "pdf";
-  if (["cbz", "cbr"].includes(f)) return "comic";
-  if (["txt", "md"].includes(f)) return "text";
-  return "ebook";
-}
-
 function coverMonogram(title: string): string {
   const trimmed = title.trim();
   if (!trimmed) return "书";
@@ -46,17 +37,18 @@ function coverMonogram(title: string): string {
  * - Realistic cloth spine covers with binding crease & format badge (without duplicating title text in DOM)
  */
 export function BooksCenterView({
-  items,
+  items, category, setCategory,
   openBook,
   more,
   next,
 }: {
   items: Item[];
+  category: string;
+  setCategory: (c:string) => void;
   openBook: (v: Item) => void;
   more: boolean;
   next: () => void;
 }) {
-  const [category, setCategory] = useState<BookCategory>("all");
   const root = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [scrollEl, setScrollEl] = useState<HTMLElement | null>(null);
@@ -77,19 +69,7 @@ export function BooksCenterView({
     return () => observer.disconnect();
   }, [category, items.length]);
 
-  const counts = useMemo(() => {
-    const c = { ebook: 0, pdf: 0, comic: 0, text: 0 };
-    for (const v of items) c[classifyFormat(v.format)]++;
-    return c;
-  }, [items]);
-
-  const filtered = useMemo(
-    () =>
-      category === "all"
-        ? items
-        : items.filter((v) => classifyFormat(v.format) === category),
-    [items, category],
-  );
+  const filtered = items;
 
   const gap = width < 600 ? 14 : 22;
   const minCard = width < 480 ? 128 : width < 900 ? 148 : 162;
@@ -116,7 +96,6 @@ export function BooksCenterView({
   const requested = useRef(-1);
   useEffect(() => {
     if (
-      category === "all" &&
       more &&
       last >= 0 &&
       last >= rowCount - 2 &&
@@ -128,16 +107,15 @@ export function BooksCenterView({
   }, [category, last, more, next, rowCount, items.length]);
 
   const tabOptions = [
-    { value: "all" as const, label: "全部", icon: Library, count: items.length },
-    ...(counts.ebook ? [{ value: "ebook" as const, label: "电子书", icon: BookOpen, count: counts.ebook }] : []),
-    ...(counts.pdf ? [{ value: "pdf" as const, label: "PDF", icon: FileText, count: counts.pdf }] : []),
-    ...(counts.comic ? [{ value: "comic" as const, label: "漫画", icon: Layers, count: counts.comic }] : []),
-    ...(counts.text ? [{ value: "text" as const, label: "文本", icon: FileText, count: counts.text }] : []),
+    {value:"all",label:"全部",icon:Library},
+    {value:"ebook",label:"电子书",icon:BookOpen},
+    {value:"pdf",label:"PDF",icon:FileText},
+    {value:"comic",label:"漫画",icon:Layers},
+    {value:"text",label:"文本",icon:FileText},
   ];
 
   return (
     <div className="books-center-wrap">
-      {tabOptions.length > 2 && (
         <div className="books-subbar">
           <SegmentedControl
             size="sm"
@@ -147,7 +125,7 @@ export function BooksCenterView({
             options={tabOptions}
           />
         </div>
-      )}
+      {!items.length && <p className="empty">此分类暂无图书</p>}
 
       <div
         ref={root}

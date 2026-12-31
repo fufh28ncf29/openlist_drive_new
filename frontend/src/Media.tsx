@@ -358,6 +358,17 @@ function Slide({ file, next }: { file: Picture; next: (n: number) => void }) {
     zoom(Math.min(6, Math.max(1, n)));
     if (n <= 1) pan({ x: 0, y: 0 });
   };
+  useEffect(() => {
+    if (kind !== "photo" || live) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "+" || e.key === "=") adjust(scale * 1.3);
+      if (e.key === "-") adjust(scale / 1.3);
+      if (e.key === "0") { adjust(1); turn(0); }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [kind, live, scale]);
   const pdf = /\.pdf$/i.test(name),
     text = /\.(md|txt|lrc|json|srt|log|nfo)$/i.test(name);
   const readable = !pdf && (text || kind === "photo");
@@ -462,7 +473,7 @@ function Slide({ file, next }: { file: Picture; next: (n: number) => void }) {
           icon={Minus}
           onClick={() => adjust(scale / 1.3)}
         />
-        <button onClick={() => adjust(1)}>{Math.round(scale * 100)}%</button>
+        <button aria-label="重置缩放" onClick={() => adjust(1)}>{Math.round(scale * 100)}%</button>
         <IconButton
           label="放大"
           icon={Plus}
@@ -538,7 +549,11 @@ export function Preview({
         <strong>{f.name}</strong>
         {f.takenAt && <span>{new Date(f.takenAt).toLocaleString()}</span>}
         <span>{[f.exif?.model, f.exif?.lens].filter(Boolean).join(" · ") || "尚无相机信息，可在相册选择照片后读取 EXIF"}</span>
-        {f.exif?.latitude != null && f.exif.longitude != null && <span>拍摄位置　{f.exif.latitude.toFixed(5)}, {f.exif.longitude.toFixed(5)}</span>}
+        {f.exif?.latitude != null && f.exif.longitude != null && <>
+          <span>拍摄位置　{f.exif.latitude.toFixed(5)}, {f.exif.longitude.toFixed(5)}</span>
+          <a className="underline" target="_blank" rel="noopener noreferrer" href={`https://www.openstreetmap.org/?mlat=${f.exif.latitude}&mlon=${f.exif.longitude}#map=16/${f.exif.latitude}/${f.exif.longitude}`}
+            onClick={e => { if (!confirm("将拍摄坐标发送给 OpenStreetMap 并打开地图？")) e.preventDefault(); }}>在地图中查看拍摄位置</a>
+        </>}
       </aside>}
       {error && <p role="alert">{error}</p>}
       <motion.div

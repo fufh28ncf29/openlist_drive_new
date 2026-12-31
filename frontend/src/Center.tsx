@@ -284,9 +284,14 @@ export function Center({
     [picking, pick] = useState(false);
 
   const [folder, setFolder] = useState("");
+  const day = new Date();
+  const anniversary = filter === "anniversary" ? [day.getFullYear(), String(day.getMonth()+1).padStart(2,"0"), String(day.getDate()).padStart(2,"0")].join("-") : undefined;
   const filters = useMemo(
     () => ({
       q: query || undefined,
+      anniversary,
+      zone: anniversary ? Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" : undefined,
+      category: kind === "books" && filter ? filter : undefined,
       folder: kind === "photos" && folder ? folder : undefined,
       located: filter === "located" ? "true" : undefined,
       kind: ["still", "live", "video"].includes(filter) ? filter : undefined,
@@ -296,7 +301,7 @@ export function Center({
       watched:
         filter === "seen" ? "true" : filter === "new" ? "false" : undefined,
     }),
-    [query, filter, folder, kind],
+    [query, filter, folder, kind, anniversary],
   );
   const personal = currentLib?.kind === "personal";
   const clear = () => {
@@ -841,7 +846,7 @@ export function Center({
                   </button>
                 }
               />
-            ) : !items.length ? (
+            ) : !items.length && !(kind === "books" && filter) ? (
               <Empty icon={CenterIcon}>
                 {recent?.state === "failed"
                   ? "扫描失败，请在传输任务中查看详情或重试"
@@ -892,6 +897,7 @@ export function Center({
                   />
                 ) : kind === "music" ? (
                   <MusicCenterView
+                    libraryId={id} query={query}
                     items={items}
                     player={player}
                     onPlayTrack={(v) => void play(v)}
@@ -908,6 +914,7 @@ export function Center({
                   />
                 ) : (
                   <BooksCenterView
+                    category={filter || "all"} setCategory={c => filterBy(c === "all" ? "" : c)}
                     items={items}
                     openBook={(v) => void play(v)}
                     more={

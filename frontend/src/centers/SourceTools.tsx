@@ -39,7 +39,7 @@ export function IndexedShelf({ site, kind, open, close }: {
   site: string; kind: Kind; open: Open; close: () => void;
 }) {
   const [q, set] = useState("");
-  const fileKind = {music:"audio", movies:"video", photos:"photo", books:"book"}[kind];
+  const fileKind = {music:"audio", movies:"video", photos:"photo", books:"reading"}[kind];
   const index = usePages<Entry>(url("/search", { siteId:site, path:"/", scope:"index", q, kind:fileKind }));
   return <Modal label="全盘索引" className="wide" close={close}>
     <p>只浏览文件管理已索引的内容，不启动扫描或更改目录库。</p>
@@ -47,7 +47,7 @@ export function IndexedShelf({ site, kind, open, close }: {
       <input type="search" name="q" aria-label="搜索全盘索引" placeholder="文件名" />
       <button className="btn"><Search size={16}/>搜索</button>
     </form>
-    {index.items.map((v,i) => <button className="action indexed-row" key={v.id} onClick={() => open(index.items,i)}>
+    {index.items.map((v,i) => <button className="action indexed-row" key={v.id} onClick={() => { close(); open(index.items,i); }}>
       <LibraryThumb file={{...v, artwork:v.kind === "audio"}} edge={160}/>
       <span className="truncate flex-1">{v.name}<small className="block truncate">{v.path}</small></span>
     </button>)}

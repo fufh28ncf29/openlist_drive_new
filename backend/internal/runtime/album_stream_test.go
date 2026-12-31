@@ -82,6 +82,24 @@ func TestLargeAlbumBeforeLastPage(t *testing.T) {
 		t.Fatal("no usable first page", len(page.Items), page.Total)
 	}
 	t.Logf("while page two blocked: %d visible, first query by %s", page.Total, time.Since(begin))
+	var folders struct {
+		Items []struct {
+			Path  string
+			Count int
+		}
+	}
+	f.call("GET", url+"&folders=true", "", 200, &folders)
+	if len(folders.Items) != 1 || folders.Items[0].Count != 1000 || folders.Items[0].Path != "/" {
+		t.Fatal("folder groups not visible during scan")
+	}
+	f.call("GET", url+"&anniversary=2026-08-15&zone=UTC", "", 200, &page)
+	if page.Total != 1000 {
+		t.Fatal("missing anniversaries", page.Total)
+	}
+	f.call("GET", url+"&anniversary=2025-08-15&zone=UTC", "", 200, &page)
+	if page.Total != 0 {
+		t.Fatal("current year is not a memory")
+	}
 	close(resume)
 	deadline := time.Now().Add(90 * time.Second)
 	for time.Now().Before(deadline) {

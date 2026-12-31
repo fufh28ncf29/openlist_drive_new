@@ -147,13 +147,13 @@ export function TrackName({ id }: { id: string }) {
   );
 }
 
-export function TrackArt({ id, cover, rev, large = false }: {
-  id: string; cover?: string; rev?: string; large?: boolean;
+export function TrackArt({ id, cover, rev, large = false, edge }: {
+  id: string; cover?: string; rev?: string; large?: boolean; edge?: number;
 }) {
   return <LibraryThumb
     file={cover ? { id: cover, kind: "photo", name: "专辑封面" }
       : { id, kind: "audio", name: "内嵌封面", rev, artwork: true }}
-    edge={large ? 512 : 160}
+    edge={edge ?? (large ? 512 : 160)}
   />;
 }
 

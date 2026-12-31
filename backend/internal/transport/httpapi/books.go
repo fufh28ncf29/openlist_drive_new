@@ -66,7 +66,7 @@ func (s *server) bookRequest(w response, r *http.Request, p []string, key string
 	ctx := r.Context()
 	q := r.URL.Query()
 	if len(p) == 1 {
-		if !queryOK(q, "libraryId, q, author, cursor, limit") {
+		if !queryOK(q, "libraryId, q, author, cursor, limit, category") || q.Has("category") && !allowed("text, ebook, pdf, comic", q.Get("category")) {
 			w.fail(400, "invalid_request")
 			return
 		}
@@ -91,6 +91,18 @@ func (s *server) bookRequest(w response, r *http.Request, p []string, key string
 		}
 		out := []b.Book{}
 		add := func(v b.Book) {
+			category := "ebook"
+			switch strings.ToLower(v.Format) {
+			case "pdf":
+				category = "pdf"
+			case "txt", "md":
+				category = "text"
+			case "cbz", "cbr":
+				category = "comic"
+			}
+			if q.Has("category") && category != q.Get("category") {
+				return
+			}
 			if (!q.Has("author") || strings.EqualFold(v.Author, q.Get("author"))) && strings.Contains(strings.ToLower(v.Title+" "+v.Author), strings.ToLower(q.Get("q"))) {
 				out = append(out, v)
 			}
