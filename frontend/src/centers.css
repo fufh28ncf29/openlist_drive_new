@@ -2080,3 +2080,29 @@
 @media (prefers-reduced-motion: reduce) {
   .center *, .book-modal *, .thumb-fade { animation: none !important; transition: none !important; }
 }
+
+.mini-art, .music-cover, .music-album-art, .music-artist-avatar { overflow: hidden; }
+:is(.mini-art,.music-cover,.music-album-art,.music-artist-avatar,.music-stage-art) .thumb {
+  display: grid; place-items: center; width: 100%; height: 100%; overflow: hidden;
+}
+:is(.mini-art,.music-cover,.music-album-art,.music-artist-avatar,.music-stage-art) img {
+  width: 100%; height: 100%; object-fit: cover;
+}
+.photo-tile .thumb-fade { animation: none; }
+.photo-scrubber .photo-scrubber-track { height: 100%; }
+@media (max-width:720px) {
+  .center-photos .photo-scrubber { display: flex; width: 30px; top: 42%; bottom: 20%; right: env(safe-area-inset-right); }
+  .photo-scrubber-track { width: 26px; padding-inline: 0; }
+  .photo-scrubber-year { font-size: 10px; padding-inline: 0; }
+}
+
+.lite-mode { display: flex; align-items: center; gap: 12px; padding-block: 12px; }
+.lite-mode small { color: var(--sub); }
+.surface .lite-mode input[type=checkbox] { width: 20px; min-width: 20px; height: 20px; padding: 0; }
+
+.mini-art, .music-cover, .music-stage-art, .music-artist-avatar, .music-album-art {
+  position: relative;
+}
+.mini-art .thumb { pointer-events: none; }
+.indexed-row > .thumb { position: relative; inset: auto; flex: 0 0 40px; }
+.indexed-row .thumb .thumb { position: absolute; width: 100%; height: 100%; }

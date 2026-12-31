@@ -149,7 +149,11 @@ func (s *server) mediaRequest(w response, r *http.Request, p []string, key strin
 			workError(w, tools.ErrUnavailable)
 			return
 		}
-		if q.Get("load") == "visible" && (f.Kind == "photo" || f.Kind == "audio") {
+		if q.Has("load") && !allowed("visible, lite", q.Get("load")) {
+			w.fail(400, "invalid_request")
+			return
+		}
+		if q.Get("load") == "visible" && (f.Kind == "photo" || f.Kind == "audio") || q.Get("load") == "lite" && f.Kind == "photo" {
 			s.visiblePreview(w, r, f, edge)
 			return
 		}

@@ -195,6 +195,7 @@ export function Center({
     [busy, setBusy] = useState(false),
     [cancelling, setCancelling] = useState(false),
     [book, read] = useState<Item>();
+  const [lite, conserve] = usePreference("photos.lite",false);
   const [saved, change] = usePreference<number | null>("photoHeight", null);
   const narrow = useNarrow();
   const height = saved ?? (narrow ? 80 : 124);
@@ -513,13 +514,17 @@ export function Center({
               } catch (err) { notify(message(err)); }
             }}>移除目录</button>
           </div>)}
+          {kind === "photos" && <label className="lite-mode">
+            <input type="checkbox" checked={lite} onChange={e=>conserve(e.target.checked)}/>
+            <span>相册省流浏览<small className="block">每张最多读取 128 KiB 预览，不自动截取视频帧。缺图可点开原件查看。</small></span>
+          </label>}
           {kind === "photos" && <button className="btn" disabled={busy || !!active} onClick={() => {
             if (!window.confirm("从当前目录逐件读取 EXIF 和视频信息？可能产生较大流量。")) return;
             show(""); void scan(undefined, true);
           }}>完整读取当前目录元数据</button>}
         </div>
       </Modal>}
-      {id && panel === "folders" && <PhotoFolders id={id} close={() => show("")}
+      {id && panel === "folders" && <PhotoFolders id={id} lite={lite} close={() => show("")}
         choose={p => { setFolder(p); clear(); choose(undefined); filterBy(""); search(""); show(""); }}/>}
       {kind === "photos" && onlineDsmServices.length > 0 && (
         <div className="tools center-source-bar">
@@ -861,6 +866,7 @@ export function Center({
                 {kind === "photos" ? (
                   <PhotoCenterView
                     libraryId={id}
+                    lite={lite}
                     items={items}
                     filters={filters}
                     target={height}

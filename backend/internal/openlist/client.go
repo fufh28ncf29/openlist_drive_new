@@ -264,8 +264,12 @@ func (c Client) Stream(ctx context.Context, path, span string) (*http.Response, 
 
 // Preview prefers a provider thumbnail on this exact origin. Never expose
 // signed paths to the WebView or send a token to a supplied URL.
-func (c Client) Preview(ctx context.Context, path string) (*http.Response, error) {
-	return c.stream(ctx, path, "", true)
+func (c Client) Preview(ctx context.Context, path string, lite bool) (*http.Response, error) {
+	span := ""
+	if lite {
+		span = "bytes=0-131071"
+	}
+	return c.stream(ctx, path, span, true)
 }
 
 func (c Client) stream(ctx context.Context, path, span string, preview bool) (*http.Response, error) {

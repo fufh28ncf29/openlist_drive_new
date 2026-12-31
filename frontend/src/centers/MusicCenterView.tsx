@@ -80,6 +80,8 @@ export function MusicCenterView({
   const params = {libraryId, group:by, q:query || undefined};
   const groups = usePages<{id:string;name:string;cover:Item;count:number}>(by ? url("/music/tracks", params) : "");
   const songs = usePages<Item>(by && picked ? url("/music/tracks",{...params,groupKey:picked.id}) : "");
+  useEffect(() => { player.remember(items); }, [items]);
+  useEffect(() => { if (songs.items.length) player.remember(songs.items); }, [songs.items.length, picked]);
   const fallback = by === "artists" ? "未知歌手" : by === "albums" ? "未知专辑" : "根目录";
   const virtual = useVirtualizer({
     count: tab === "songs" ? items.length : 0,
@@ -111,7 +113,7 @@ export function MusicCenterView({
 
   const q = player.queue;
   const repeatMode = q?.repeat ?? "off";
-  const heroCover = activeItem?.coverId || activeItem?.posterId;
+  const heroCover = activeItem?.coverId || activeItem?.posterId || (currentTrackId ? player.artwork(currentTrackId)?.coverId : undefined);
 
   return (
     <div className="music-center-wrap">

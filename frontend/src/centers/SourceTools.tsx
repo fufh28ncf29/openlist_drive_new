@@ -23,12 +23,12 @@ export function PickDirectory({ site, choose, close }: { site: string; choose: (
   </Modal>;
 }
 
-export function PhotoFolders({ id, choose, close }: { id: string; choose: (p:string) => void; close: () => void }) {
+export function PhotoFolders({ id, choose, close, lite }: { id: string; lite: boolean; choose: (p:string) => void; close: () => void }) {
   const groups = usePages<{path:string; count:number; coverId:string}>(url("/photos", {libraryId:id, folders:"true"}));
   return <Modal label="相册文件夹" className="wide" close={close}>
     <button className="action" onClick={() => choose("")}>全部照片</button>
     {groups.items.map(g => <button key={g.path} className="action indexed-row" onClick={() => choose(g.path)}>
-      <LibraryThumb file={{ id:g.coverId, kind:"photo", name:"目录封面" }} edge={160}/>
+      <LibraryThumb file={{ id:g.coverId, lite, kind:"photo", name:"目录封面" }} edge={160}/>
       <strong className="truncate flex-1">{g.path}</strong><small>{g.count} 项</small>
     </button>)}
     {groups.footer}

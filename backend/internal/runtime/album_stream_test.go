@@ -182,3 +182,26 @@ func TestVisiblePreviewUsesProviderAndDisk(t *testing.T) {
 		t.Fatal("cache miss", provider.Load(), original.Load())
 	}
 }
+
+func TestLitePreviewNeverRetriesFullOriginal(t *testing.T) {
+	var hits atomic.Int32
+	f := fixtureWithHook(t, t.TempDir(), "", func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != "/p/no-preview.jpg" {
+			return false
+		}
+		hits.Add(1)
+		if r.Header.Get("Range") != "bytes=0-131071" {
+			t.Error("unexpected full original request")
+		}
+		// Deliberately ignore the range. A retry would consume the entire file.
+		w.WriteHeader(http.StatusOK)
+		return true
+	})
+	mustWrite(t, f.remote, "no-preview.jpg", "not a preview")
+	var items struct{ Items []store.File }
+	f.call("GET", "/files?siteId="+f.site+"&path=/", "", 200, &items)
+	f.call("GET", "/files/"+items.Items[0].ID+"/thumbnail?edge=160&load=lite", "", 404, nil)
+	if hits.Load() != 1 {
+		t.Fatal("unexpected number of original reads", hits.Load())
+	}
+}

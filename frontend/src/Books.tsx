@@ -273,6 +273,8 @@ function PlainReader({
   const start = offset ?? progress.data?.offset ?? 0;
   const [paged, paginate] = usePreference("reading.paged", true);
   const [immersive, focus] = useState(false);
+  const [find, setFind] = useState(false);
+  const [term, setTerm] = useState("");
   const [family, setFamily] = usePreference("reading.family", "serif");
   const [leading, setLeading] = usePreference("reading.leading", 1.85);
   const [page, setPage] = useState(1), [pages, setPages] = useState(1);
@@ -337,6 +339,18 @@ function PlainReader({
     window.addEventListener("keydown",key);
     return () => window.removeEventListener("keydown",key);
   });
+  const matches: {at:number;preview:string}[] = [];
+  if (find && term) {
+    let last = 0, runes = 0;
+    while (matches.length < 100) {
+      const index = body.indexOf(term,last);
+      if (index === -1) break;
+      runes += Array.from(body.slice(last,index)).length;
+      matches.push({at:runes,preview:body.slice(Math.max(0,index-16),index+term.length+24)});
+      last = index+term.length;
+      runes += Array.from(term).length;
+    }
+  }
   const save = () =>
     work.run(async () => {
       await write(
@@ -395,6 +409,7 @@ function PlainReader({
               <option value={1.5}>紧凑</option><option value={1.85}>标准</option><option value={2.2}>宽松</option>
             </select>
             <ReadAloud text={body}/>
+            <button className="btn" onClick={() => setFind(!find)}>章内搜索</button>
             <button
               className="btn"
               onClick={() => resize(Math.max(14, font - 2))}
@@ -444,6 +459,14 @@ function PlainReader({
             )}
           </div>
           {work.status}
+          {find && <div className="work-stack foliate-drawer">
+            <input type="search" aria-label="章内关键词" placeholder="搜索本章" value={term} onChange={e=>setTerm(e.target.value)}/>
+            {term && !matches.length && <small>本章无匹配段落</small>}
+            {matches.map(hit => <button key={hit.at} className="action" onClick={() => {
+              move(chapter.id,hit.at); setFind(false);
+            }}>{hit.preview}</button>)}
+            {matches.length === 100 && <small>仅展示前 100 处，请缩小搜索范围</small>}
+          </div>}
           {list && (
             <div className="work-stack">
               <WorkForm

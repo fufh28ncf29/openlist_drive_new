@@ -83,7 +83,7 @@ func jpegPreview(b []byte, edge int) []byte {
 	return out
 }
 
-func (s *server) loadPreview(ctx context.Context, client openlist.Client, f store.File, edge int) ([]byte, error) {
+func (s *server) loadPreview(ctx context.Context, client openlist.Client, f store.File, edge int, lite bool) ([]byte, error) {
 	if f.Kind == "audio" {
 		raw, err := s.fileBytes(ctx, f, 4<<20, true)
 		if err != nil {
@@ -91,7 +91,7 @@ func (s *server) loadPreview(ctx context.Context, client openlist.Client, f stor
 		}
 		return tools.Thumbnail(music.Artwork(raw), edge)
 	}
-	res, err := client.Preview(ctx, f.Path)
+	res, err := client.Preview(ctx, f.Path, lite)
 	if err != nil {
 		return nil, err
 	}
@@ -101,10 +101,15 @@ func (s *server) loadPreview(ctx context.Context, client openlist.Client, f stor
 	if err != nil {
 		return nil, err
 	}
-	if edge <= 320 {
+	if lite || edge <= 320 {
 		if jpeg := jpegPreview(prefix, edge); len(jpeg) > 0 {
 			return jpeg, nil
 		}
+	}
+	if lite {
+		// A server may supply an ordinary small file or an embedded preview.
+		// Never fall back to a larger read or a second request in this mode.
+		return tools.Thumbnail(prefix, edge)
 	}
 	if res.ContentLength > limit {
 		return nil, os.ErrInvalid
@@ -152,7 +157,7 @@ func (s *server) visiblePreview(w response, r *http.Request, f store.File, edge 
 		case <-ctx.Done():
 			return
 		}
-		data, err = s.loadPreview(ctx, env.Clients[f.Site], f, edge)
+		data, err = s.loadPreview(ctx, env.Clients[f.Site], f, edge, r.URL.Query().Get("load") == "lite")
 		<-p.slots
 		if err != nil || ctx.Err() != nil {
 			w.fail(404, "not_found")

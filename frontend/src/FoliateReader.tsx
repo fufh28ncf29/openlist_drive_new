@@ -1,4 +1,4 @@
-import { ExportNotes } from "./ReaderTools";
+import { ExportNotes, ReadAloud } from "./ReaderTools";
 import { useEffect, useRef, useState } from "react";
 import {
   Bookmark,
@@ -96,7 +96,7 @@ function flattenToc(items: TocItem[] | undefined, depth = 0): { label: string; h
   return out;
 }
 
-function buildReaderCSS(font: number, theme: ThemeKey): string {
+function buildReaderCSS(font: number, theme: ThemeKey, fontName:string, leading:number): string {
   const t = THEMES[theme];
   const colorRules =
     theme === "auto"
@@ -106,8 +106,8 @@ function buildReaderCSS(font: number, theme: ThemeKey): string {
     ${colorRules}
     html, body {
       font-size: ${font}px !important;
-      line-height: 1.75 !important;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Songti SC", serif !important;
+      line-height: ${leading} !important;
+      font-family: ${fontName === "kai" ? "KaiTi, STKaiti, serif" : fontName === "song" ? '"Songti SC", SimSun, serif' : 'system-ui, "PingFang SC", sans-serif'} !important;
     }
     img, svg, video { max-width: 100% !important; height: auto !important; }
     p, li, blockquote { text-align: justify; widows: 2; orphans: 2; }
@@ -142,6 +142,9 @@ export function FoliateReader({
   const marks = usePages<Mark>(base + "/highlights");
   const work = useWork();
   const [font, resize] = usePreference("reading.font", 18);
+  const [fontName, setFontName] = usePreference("reading.richFont","sans");
+  const [leading, setLeading] = usePreference("reading.leading",1.85);
+  const [chapterText, setChapterText] = useState("");
   const [theme, setTheme] = usePreference<ThemeKey>("reading.theme", "auto");
   const [layout, setLayout] = usePreference<LayoutKey>("reading.layout", "paginated");
 
@@ -202,6 +205,8 @@ export function FoliateReader({
             tocItem?: { label?: string };
           };
           if (!detail) return;
+          const section = el?.renderer?.getContents?.().find(c => c.index === detail.index);
+          setChapterText(section?.doc?.body?.textContent || "");
           setLoc({
             cfi: detail.cfi || "",
             index: typeof detail.index === "number" ? detail.index : 0,
@@ -286,8 +291,8 @@ export function FoliateReader({
     if (!ready || !el?.renderer) return;
     el.renderer.setAttribute("flow", layout === "scrolled" ? "scrolled" : "paginated");
     el.renderer.setAttribute("max-column-count", layout === "double" ? "2" : "1");
-    el.renderer.setStyles?.(buildReaderCSS(font, theme));
-  }, [ready, font, theme, layout]);
+    el.renderer.setStyles?.(buildReaderCSS(font, theme, fontName, leading));
+  }, [ready, font, theme, layout, fontName, leading]);
 
   // Paint saved CFI annotations onto the rendered pages.
   useEffect(() => {
@@ -430,6 +435,13 @@ export function FoliateReader({
             </option>
           ))}
         </select>
+        <select aria-label="正文字体" value={fontName} onChange={e => setFontName(e.target.value)}>
+          <option value="sans">黑体</option><option value="song">宋体</option><option value="kai">楷体</option>
+        </select>
+        <select aria-label="行距" value={leading} onChange={e => setLeading(Number(e.target.value))}>
+          <option value={1.5}>紧凑</option><option value={1.85}>标准</option><option value={2.2}>宽松</option>
+        </select>
+        <ReadAloud text={chapterText}/>
         <button className="btn" disabled={!ready || work.busy} onClick={saveProgress}>
           保存进度
         </button>

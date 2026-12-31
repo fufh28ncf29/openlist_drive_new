@@ -27,6 +27,7 @@ import {
 import { motion } from "motion/react";
 import {
   Failure,
+  cache,
   get,
   blob,
   content,
@@ -86,6 +87,7 @@ export type Picture = {
   size?: string | null;
   motionFileId?: string;
   artwork?: boolean;
+  lite?: boolean;
   exif?: { model?: string; lens?: string; latitude?: number; longitude?: number };
   takenAt?: string;
 };
@@ -166,7 +168,10 @@ export function LibraryThumb({
   className?: string;
 }) {
   const el = useRef<HTMLSpanElement>(null);
-  const [active, show] = useState(false);
+  const [active, show] = useState(() => {
+    const key = file.poster || file;
+    return !!cache.getQueryData(["thumb", key.id, key.rev, edge, !!file.artwork, !!file.lite]);
+  });
   useEffect(() => {
     let delay = 0;
     const observer = new IntersectionObserver(([entry]) => {
@@ -178,7 +183,7 @@ export function LibraryThumb({
     return () => { window.clearTimeout(delay); observer.disconnect(); };
   }, []);
   // Album pages include file identity. Do not issue an extra /files request per tile.
-  const ready = file.size !== undefined || file.artwork || file.kind === "photo";
+  const ready = file.size !== undefined || file.lite || file.artwork || file.kind === "photo";
   const { data, error } = useEntry(file, active && !ready);
   return (
     <span ref={el} className={`thumb ${!active || (!ready && !data && !error) ? "thumb-shimmer " : ""}${className}`}>
@@ -194,16 +199,20 @@ export function Thumb({ file, edge = 512 }: { file: Picture; edge?: number }) {
     : file;
   const Icon = art[file.kind];
   const image = useQuery({
-    queryKey: ["thumb", id, rev, edge, !!file.artwork],
-    enabled: kind === "photo" || kind === "video" || file.artwork === true,
-    staleTime: Infinity,
+    queryKey: ["thumb", id, rev, edge, !!file.artwork, !!file.lite],
+    enabled: kind === "photo" || (kind === "video" && !file.lite) || file.artwork === true,
+    staleTime: 300000,
     gcTime: 120000,
     queryFn: ({ signal }) =>
       withThumbSlot(signal, async () => {
+        // A small sidecar is already a thumbnail. Never probe the movie for it.
+        if (file.poster && size != null && Number(size) <= 8 * 1024 * 1024 && !heic(file.poster.name)) {
+          return blob(content(id), signal);
+        }
         const path = "/files/" + id + "/thumbnail?edge=" + edge;
         if (kind === "photo" || file.artwork) {
           try {
-            return await blob(path + "&load=visible", signal);
+            return await blob(path + (file.lite ? "&load=lite" : "&load=visible"), signal);
           } catch (err) {
             if (!(err instanceof Failure) || err.status !== 404) throw err;
             return null;

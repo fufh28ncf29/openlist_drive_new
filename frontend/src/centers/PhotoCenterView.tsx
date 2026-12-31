@@ -33,6 +33,7 @@ function formatBucket(raw: string | undefined, granularity: PhotoGranularity): s
  */
 export function PhotoCenterView({
   libraryId,
+  lite,
   items,
   filters,
   target,
@@ -46,6 +47,7 @@ export function PhotoCenterView({
   next,
 }: {
   libraryId: string;
+  lite: boolean;
   items: Item[];
   filters: Record<string, string | undefined>;
   target: number;
@@ -104,6 +106,7 @@ export function PhotoCenterView({
     const days = items.map((v) => formatBucket(v.takenAt, granularity));
     const pictures: Picture[] = items.map((v) => ({
       id: v.fileId!,
+      lite,
       kind: v.kind === "video" ? "video" : "photo",
       rev: v.fileRev ?? v.rev,
       size: v.fileSize,
@@ -113,7 +116,7 @@ export function PhotoCenterView({
       motionFileId: v.motionFileId,
     }));
     return { days, pictures };
-  }, [items, granularity]);
+  }, [items, granularity, lite]);
 
   const rows = useMemo(
     () => photoRows(items, days, width, target),
@@ -324,7 +327,7 @@ export function PhotoCenterView({
       </div>
 
       {/* Immich / Apple Photos Floating Right-Edge Timeline Scrubber Rail */}
-      {months.length > 2 && width >= 540 && (
+      {months.length > 2 && width > 0 && (
         <div
           ref={railRef}
           className="photo-scrubber"
@@ -343,6 +346,7 @@ export function PhotoCenterView({
             setScrubberActive(null);
             if (hit) choosePeriod(hit);
           }}
+          onPointerCancel={() => setScrubberActive(null)}
           onPointerLeave={() => setScrubberActive(null)}
         >
           <div className="photo-scrubber-track">

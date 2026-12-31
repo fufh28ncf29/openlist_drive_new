@@ -147,6 +147,7 @@ function seed() {
       });
   for (let i = 0; i < 254; i++)
     files.set("/我的照片/IMG_" + (1000 + i) + ".jpg", pics[i % 12]);
+  files.set("/音乐收藏/cover.jpg", pics[1]);
   files.set("/旅行影像/沿途.nfo", Buffer.from("<movie><title>沿途</title></movie>"));
   files.set("/旅行影像/沿途-poster.jpg", pics[0]);
   const pdf = new PDFDocument();
@@ -160,7 +161,9 @@ function seed() {
   files.set("/电脑备份/大图册.pdf", sparsePDF());
   files.set(
     "/文档资料/旅行笔记.txt",
-    Buffer.from("第一章 山间清晨\n出发去山谷。\n第二章 湖畔\n暮色中的帆船。"),
+    Buffer.from("第一章 山间清晨\n出发去山谷。\n" +
+      Array.from({length:120}, (_,i) => (i+1) + " 沿着山谷行走，经过桥梁和湖泊。").join("\n") +
+      "\n第二章 湖畔\n暮色中的帆船。"),
   );
   for (const [key, params] of [
     [

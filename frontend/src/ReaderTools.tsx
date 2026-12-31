@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 // The server stores Unicode character offsets. DOM ranges use UTF-16.
 function point(p: Element, index: number) {
@@ -39,6 +39,7 @@ export function restorePosition(el: HTMLElement, paged: boolean, offset: number)
 }
 
 export function ReadAloud({ text }: { text: string }) {
+  const generation = useRef(0);
   const [speaking, toggle] = useState(false);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   useEffect(() => {
@@ -48,18 +49,20 @@ export function ReadAloud({ text }: { text: string }) {
     speechSynthesis.addEventListener("voiceschanged",update);
     return () => speechSynthesis.removeEventListener("voiceschanged",update);
   }, []);
-  useEffect(() => { toggle(false); return () => window.speechSynthesis?.cancel(); }, [text]);
+  useEffect(() => { toggle(false); return () => { generation.current++; window.speechSynthesis?.cancel(); }; }, [text]);
   return <button className="btn" disabled={!voices.length || !text} title={!voices.length ? "当前设备未提供本地语音" : "使用设备本地语音"}
     onClick={() => {
+      const session = ++generation.current;
       if (speaking) { speechSynthesis.cancel(); toggle(false); return; }
       const voice = voices.find(v => /^zh/i.test(v.lang)) ?? voices[0];
       const parts = text.match(/[\s\S]{1,160}/gu) || [];
       function read(index:number) {
+        if (generation.current !== session) return;
         if (!parts[index]) { toggle(false); return; }
         const chunk = new SpeechSynthesisUtterance(parts[index]);
         chunk.voice = voice;
         chunk.onend = () => read(index+1);
-        chunk.onerror = () => toggle(false);
+        chunk.onerror = () => { if (generation.current === session) toggle(false); };
         speechSynthesis.speak(chunk);
       }
       toggle(true);
@@ -68,11 +71,19 @@ export function ReadAloud({ text }: { text: string }) {
 }
 
 export function ExportNotes({ records }: { records: {note?: string; quote?: string}[] }) {
-  return <button className="btn" disabled={!records.length} onClick={() => {
-    const link = document.createElement("a");
-    link.download = "阅读笔记.txt";
-    link.href = URL.createObjectURL(new Blob([records.map(m => [m.quote,m.note].filter(Boolean).join("\n")).join("\n\n")],{type:"text/plain;charset=utf-8"}));
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(link.href),30000);
-  }}>导出已加载笔记</button>;
+  const [status, tell] = useState("");
+  const markdown = () => records.map(m => [m.quote && "> " + m.quote.replaceAll("\n","\n> "), m.note].filter(Boolean).join("\n\n")).join("\n\n---\n\n");
+  return <div className="work-actions">
+    <button className="btn" disabled={!records.length} onClick={() => {
+      const link = document.createElement("a");
+      link.download = "阅读笔记.md";
+      link.href = URL.createObjectURL(new Blob([markdown()],{type:"text/markdown;charset=utf-8"}));
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(link.href),30000);
+    }}>导出已加载笔记</button>
+    <button className="btn" disabled={!records.length} onClick={async () => {
+      try { await navigator.clipboard.writeText(markdown()); tell("已复制"); }
+      catch { tell("无法访问剪贴板，请使用导出"); }
+    }}>复制 Markdown</button><small role="status">{status}</small>
+  </div>;
 }

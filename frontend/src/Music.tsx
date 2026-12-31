@@ -43,6 +43,14 @@ export function usePlayer(notify: (v: string) => void, stopDirect: () => void) {
     [timeMs, setTimeMs] = useState(0),
     [durationMs, setDurationMs] = useState(0);
   const audioRef = useRef<HTMLAudioElement>(null);
+  const covers = useRef(new Map<string, {coverId?: string; fileRev?: string}>());
+  function remember(songs: {id: string; coverId?: string; fileRev?: string}[]) {
+    for (const {id,coverId,fileRev} of songs) {
+      if (covers.current.size >= 2048) covers.current.delete(covers.current.keys().next().value!);
+      covers.current.set(id,{coverId,fileRev});
+    }
+  }
+  function artwork(id: string) { return covers.current.get(id); }
   const chain = useRef(Promise.resolve()),
     epoch = useRef(0),
     seq = useRef(0);
@@ -124,7 +132,7 @@ export function usePlayer(notify: (v: string) => void, stopDirect: () => void) {
     play,
     panel,
     view,
-    audioRef,
+    audioRef, remember, artwork,
     playing,
     setPlaying,
     timeMs,
@@ -287,7 +295,7 @@ export function QueueBar({ player: p }: { player: Player }) {
               className={`mini-art music ${p.playing ? "spinning" : ""}`}
               aria-hidden="true"
             >
-              <TrackArt id={current.trackId} />
+              <TrackArt id={current.trackId} cover={p.artwork(current.trackId)?.coverId} rev={p.artwork(current.trackId)?.fileRev} />
             </div>
             <button
               className="mini-title-btn"

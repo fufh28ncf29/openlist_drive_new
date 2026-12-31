@@ -201,24 +201,19 @@ for (const [title, path] of [
   test("scan and open " + title, async ({ page: p }) => {
     const reads: string[] = [];
     p.on("request", r => { if (r.method() === "GET") reads.push(r.url()); });
-    if (title === "图书中心") {
-      await p.route(/\/books\/[^/]+\/chapters\/[^/?]+$/, async route => {
-        const response = await route.fetch();
-        const json = await response.json();
-        json.data.text += "\n" + Array.from({length:120}, (_,i) => (i+1) + " 沿着山谷行走，经过桥梁和湖泊。").join("\n");
-        await route.fulfill({response,json});
-      });
-    }
     await button(p, title).click();
     await button(p, "添加目录").click();
     await p.getByPlaceholder("/我的照片").fill(path);
     if (title === "视界影院")
       await p.locator("select[name=kind]").selectOption("movies");
+    const started = Date.now();
     await button(p, "添加并扫描").click();
     const first = p.locator(".collection button").first();
     await expect(first).toBeVisible({ timeout: 16000 });
     if (title === "时光相册") {
       await expect(first.locator("img")).toBeVisible();
+      await first.locator("img").evaluate((img:HTMLImageElement) => img.decode());
+      console.log("fixture photo add to first tile decoded ms", Date.now() - started);
       expect(reads.some(u => u.includes("/thumbnail?") && u.includes("load=visible"))).toBeTruthy();
       expect(reads.filter(u => /\/files\/[^/?]+$/.test(u))).toHaveLength(0);
       const grid = p.locator(".collection.photos");
@@ -228,8 +223,14 @@ for (const [title, path] of [
       await grid.evaluate(el => el.parentElement!.scrollTop = el.scrollHeight);
       await expect(grid).toHaveAttribute("data-count", "200");
       await expect(first).not.toHaveAttribute("data-photo", initial!);
+      const initialURL = reads.find(u=>u.includes("/thumbnail?"));
+      const before = reads.filter(u=>u===initialURL).length;
+      const returning = Date.now();
       await grid.evaluate(el => el.parentElement!.scrollTop = 0);
       await expect(first).toHaveAttribute("data-photo", initial!);
+      await first.locator("img").evaluate((img:HTMLImageElement) => img.decode());
+      console.log("fixture warm return to decoded tile ms", Date.now()-returning);
+      expect(reads.filter(u=>u===initialURL)).toHaveLength(before);
       expect(
         (await p.locator(".collection button").nth(4).boundingBox())!.y,
       ).toEqual((await first.boundingBox())!.y);
@@ -296,13 +297,18 @@ for (const [title, path] of [
       await expect(p.getByText(/不支持的规则 ·/)).toBeVisible();
       await p.keyboard.press("Escape");
       await p.getByText("旅行笔记", { exact: true }).click();
-    } else await first.click();
+      await expect.poll(() => reader.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+    } else {
+      if (title === "音乐中心") await expect(first.locator(".music-cover img")).toBeVisible();
+      await first.click();
+    }
     if (title === "时光相册")
       await expect(p.locator(".preview img")).toBeVisible();
     if (title === "图书中心")
       await expect(p.locator(".reader,.pdf canvas").first()).toBeVisible();
     if (title === "音乐中心") {
       await expect(p.locator(".audio-bar")).toBeVisible();
+      await expect(p.locator(".mini-art img")).toBeVisible();
       await button(p, "当前播放队列").click();
       await button(p, "顺序播放").click();
       await expect(button(p, "列表循环")).toBeVisible();
