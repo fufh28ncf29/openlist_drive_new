@@ -8,7 +8,9 @@ import { usePlayer, QueueBar } from "./Music";
 import { createRoot } from "react-dom/client";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useQuery, QueryClientProvider } from "@tanstack/react-query";
-import { motion, MotionConfig } from "motion/react";
+import { MotionConfig } from "motion/react";
+import { Toaster, toast as sonnerToast } from "sonner";
+import { CommandPalette } from "./components/DesignPrimitives";
 import {
   Files,
   Star,
@@ -30,6 +32,7 @@ import {
   Settings2,
   Server,
   House,
+  Command as CommandIcon,
 } from "lucide-react";
 import { submit, useWork } from "./workspace";
 import { cache, download, get, initialize, subscribe, type Site } from "./api";
@@ -50,6 +53,7 @@ import logo from "../logo.svg";
 import "./styles.css";
 import "./layers.css";
 import "./workspace.css";
+import "./centers.css";
 const System = lazy(() =>
   import("./System").then((m) => ({ default: m.System })),
 );
@@ -102,20 +106,16 @@ function Drive({
     [searching, showSearch] = useState(false);
   const [preview, view] = useState<{ files: Picture[]; index: number }>(),
     [audio, play] = useState<Picture>();
-  const [clipboard, clip] = useState<Clipboard | null>(null),
-    [toast, tell] = useState("");
+  const [clipboard, clip] = useState<Clipboard | null>(null);
   const [transfer, progress] = useState<{
     name: string;
     n: number;
     abort: AbortController;
   }>();
-  const ref = useRef<HTMLInputElement>(null),
-    timer = useRef<number>(0);
+  const ref = useRef<HTMLInputElement>(null);
   const narrow = useNarrow();
   const notify = (s: string) => {
-    tell(s);
-    clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => tell(""), 3200);
+    sonnerToast(s, { duration: 3200 });
   };
   const sites = useQuery({
     queryKey: ["sites"],
@@ -160,6 +160,10 @@ function Drive({
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         focus();
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
+        e.preventDefault();
+        layer((cur) => (cur === "command" ? "" : "command"));
       }
       if (e.key === "Escape" && (searching || place.search)) {
         showSearch(false);
@@ -355,6 +359,13 @@ function Drive({
               onClick={searching ? () => showSearch(false) : focus}
             />
           )}
+          {!narrow && (
+            <IconButton
+              icon={CommandIcon}
+              label="快捷命令"
+              onClick={() => layer("command")}
+            />
+          )}
           <IconButton
             icon={Settings2}
             label="偏好设置"
@@ -484,17 +495,23 @@ function Drive({
           ))}
         </Modal>
       )}
+      <CommandPalette
+        open={dialog === "command"}
+        close={close}
+        hasKernel={hasKernel}
+        theme={theme}
+        setTheme={setTheme}
+        onNavigate={(view) => navigate({ view: view as Place["view"] })}
+        onSearch={(q) => navigate({ path: place.path, search: q, scope: place.scope })}
+        onOpenDialog={(d) => layer(d)}
+      />
       {preview && <Preview {...preview} close={() => view(undefined)} />}
-      {toast && (
-        <motion.div
-          className="toast"
-          role="status"
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-        >
-          {toast}
-        </motion.div>
-      )}
+      <Toaster
+        position="bottom-center"
+        theme={theme}
+        offset={narrow ? 76 : 22}
+        toastOptions={{ className: "drive-toast" }}
+      />
     </div>
   );
 }

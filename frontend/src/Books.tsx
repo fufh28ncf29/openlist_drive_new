@@ -250,6 +250,10 @@ function PlainReader({
     [offset, setOffset] = useState<number>(),
     [list, show] = useState(false);
   const [font, resize] = usePreference("reading.font", 18);
+  const [paperTheme, setPaperTheme] = usePreference<"paper" | "sepia" | "night">(
+    "reading.paperTheme",
+    "paper",
+  );
   const ref = useRef<HTMLElement>(null);
   const work = useWork();
   const target = chosen ?? progress.data?.chapterId;
@@ -341,7 +345,7 @@ function PlainReader({
               }}
             />
           </div>
-          <div className="work-actions mt-3">
+          <div className="work-actions mt-3 reader-toolbar">
             <button
               className="btn"
               onClick={() => resize(Math.max(14, font - 2))}
@@ -354,6 +358,25 @@ function PlainReader({
             >
               A+
             </button>
+            <div className="reader-theme-dots" role="group" aria-label="阅读纸张主题">
+              {(
+                [
+                  ["paper", "纸白"],
+                  ["sepia", "羊皮纸"],
+                  ["night", "深墨"],
+                ] as const
+              ).map(([k, label]) => (
+                <button
+                  key={k}
+                  type="button"
+                  className={`reader-dot ${k} ${paperTheme === k ? "active" : ""}`}
+                  aria-label={label}
+                  aria-pressed={paperTheme === k}
+                  title={label}
+                  onClick={() => setPaperTheme(k)}
+                />
+              ))}
+            </div>
             <button
               className="btn"
               disabled={!body || work.busy || !progress.data}
@@ -362,7 +385,7 @@ function PlainReader({
               保存进度
             </button>
             <button className="btn" onClick={() => show(!list)}>
-              <Bookmark size={16} />
+              <Bookmark size={16} aria-hidden="true" />
               书签
             </button>
             {onSwitchRich && (
@@ -422,7 +445,11 @@ function PlainReader({
               {marks.footer}
             </div>
           )}
-          <article className="reader" ref={ref} style={{ fontSize: font }}>
+          <article
+            className={`reader reader-paper-${paperTheme}`}
+            ref={ref}
+            style={{ fontSize: font }}
+          >
             {text.isLoading ? (
               <Spinner />
             ) : (

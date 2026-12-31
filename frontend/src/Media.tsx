@@ -15,6 +15,7 @@ import {
   Minus,
   Plus,
   Maximize,
+  Pause,
   Play,
   X,
   RotateCw,
@@ -39,6 +40,7 @@ import {
   type Kind,
 } from "./api";
 import { IconButton, Layer, Spinner, bytes } from "./ui";
+import { MediaSlider, formatClock } from "./components/DesignPrimitives";
 
 function FolderArt({ name }: { name: string }) {
   const Badge = /图|照|相册|摄影|photo/i.test(name)
@@ -151,20 +153,30 @@ function useEntry(file: Picture, visible: boolean) {
     queryFn: ({ signal }) => get<Entry>("/files/" + file.id, signal),
   });
 }
-export function LibraryThumb({ file }: { file: Picture }) {
+export function LibraryThumb({
+  file,
+  edge = 512,
+  className = "",
+}: {
+  file: Picture;
+  edge?: number;
+  className?: string;
+}) {
   const el = useRef<HTMLSpanElement>(null);
   const [active, show] = useState(false);
   useEffect(() => {
     const observer = new IntersectionObserver(([e]) => show(e.isIntersecting), {
-      rootMargin: "240px",
+      rootMargin: "280px",
     });
     observer.observe(el.current!);
     return () => observer.disconnect();
   }, []);
   const { data, error } = useEntry(file, active);
   return (
-    <span ref={el} className="thumb">
-      {active && (data || error) ? <Thumb file={{ ...file, ...data }} /> : null}
+    <span ref={el} className={`thumb ${!active || (!data && !error) ? "thumb-shimmer " : ""}${className}`}>
+      {active && (data || error) ? (
+        <Thumb file={{ ...file, ...data }} edge={edge} />
+      ) : null}
     </span>
   );
 }
@@ -203,16 +215,24 @@ export function Thumb({ file, edge = 512 }: { file: Picture; edge?: number }) {
   });
   const src = useBlobURL(image.data ?? undefined);
   if (kind === "folder") return <FolderArt name={name} />;
+  const loading = (kind === "photo" || kind === "video") && image.isLoading && !src;
   return (
-    <div className={"thumb " + file.kind + (file.poster ? " with-poster" : "")}>
+    <div
+      className={
+        "thumb " +
+        file.kind +
+        (file.poster ? " with-poster" : "") +
+        (loading ? " thumb-shimmer" : "")
+      }
+    >
       {src ? (
-        <img draggable={false} src={src} alt="" />
+        <img draggable={false} decoding="async" src={src} alt="" className="thumb-fade" />
       ) : (
-        <Icon size={39} strokeWidth={1.65} />
+        <Icon size={34} strokeWidth={1.6} aria-hidden="true" />
       )}
       {file.kind === "video" && (
-        <span className="play-mark">
-          <Play size={12} fill="currentColor" />
+        <span className="play-mark" aria-hidden="true">
+          <Play size={11} fill="currentColor" />
         </span>
       )}
       {file.motionFileId && <span className="live-mark">实况</span>}
@@ -233,20 +253,72 @@ export function AudioBar({
   file: Picture;
   close: () => void;
 }) {
-  const [error, set] = useState(false);
+  const ref = useRef<HTMLAudioElement>(null);
+  const [error, setError] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [current, setCurrent] = useState(0);
+  const [duration, setDuration] = useState(0);
+
+  const toggle = () => {
+    const el = ref.current;
+    if (!el) return;
+    if (el.paused) void el.play().catch(() => {});
+    else el.pause();
+  };
+
   return (
-    <div className="audio-bar">
-      <Music2 size={21} />
-      <b className="truncate">{file.name}</b>
-      {error ? (
-        <span>当前格式无法播放</span>
-      ) : (
-        <audio
-          controls
-          autoPlay
-          src={mediaURL(file.id)}
-          onError={() => set(true)}
-        />
+    <div className="audio-bar mini-player">
+      <div className="mini-art" aria-hidden="true">
+        <Music2 size={18} />
+      </div>
+      <div className="mini-meta">
+        <b className="truncate block">{file.name}</b>
+        {error ? (
+          <small className="mini-err">当前格式无法播放</small>
+        ) : (
+          <small className="mini-time">
+            {formatClock(current)} / {formatClock(duration)}
+          </small>
+        )}
+      </div>
+      {!error && (
+        <>
+          <audio
+            ref={ref}
+            className="sr-only"
+            preload="auto"
+            autoPlay
+            src={mediaURL(file.id)}
+            onPlay={() => setPlaying(true)}
+            onPause={() => setPlaying(false)}
+            onEnded={() => setPlaying(false)}
+            onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
+            onDurationChange={(e) => setDuration(e.currentTarget.duration || 0)}
+            onTimeUpdate={(e) => setCurrent(e.currentTarget.currentTime || 0)}
+            onError={() => setError(true)}
+          />
+          <div className="mini-scrubber">
+            <MediaSlider
+              compact
+              label="播放进度"
+              value={current}
+              min={0}
+              max={duration > 0 ? duration : 1}
+              step={0.5}
+              disabled={!duration}
+              onChange={(v) => {
+                setCurrent(v);
+                if (ref.current) ref.current.currentTime = v;
+              }}
+            />
+          </div>
+          <IconButton
+            icon={playing ? Pause : Play}
+            label={playing ? "暂停" : "播放"}
+            className="mini-play-btn"
+            onClick={toggle}
+          />
+        </>
       )}
       <IconButton label="关闭播放" icon={X} onClick={close} />
     </div>

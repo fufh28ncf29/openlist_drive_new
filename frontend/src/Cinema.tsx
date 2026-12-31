@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { Check, Film, Play } from "lucide-react";
 import { type Entry, get, write } from "./api";
+import { LibraryThumb } from "./Media";
 import { Modal } from "./ui";
 import {
   usePages,
@@ -243,101 +245,162 @@ export function FilmDetails({
   const list = episodes.items.length
     ? episodes.items.map((v) => ({
         id: v.fileId,
+        short: `S${v.season}E${v.number}`,
         label: `第 ${v.season} 季 · 第 ${v.number} 集  ${v.title}`,
+        watched: v.watched,
       }))
-    : item.fileIds?.map((id, i) => ({ id, label: "视频 " + (i + 1) }));
+    : item.fileIds?.map((fileId, i) => ({
+        id: fileId,
+        short: `P${i + 1}`,
+        label: "视频 " + (i + 1),
+        watched: false,
+      }));
+  const poster = item.posterId || item.coverId;
   return (
-    <Modal label={item.name || "影片详情"} className="wide" close={close}>
+    <Modal label={item.name || "影片详情"} className="wide film-modal" close={close}>
       <div className="work-stack">
-        <p>{[item.year, ...(item.genres ?? [])].filter(Boolean).join(" · ")}</p>
-        {item.summary && <p>{item.summary}</p>}
+        <div className="film-detail-hero">
+          <div className="film-detail-poster">
+            {poster ? (
+              <LibraryThumb
+                file={{ id: poster, kind: "photo", name: item.name || "海报" }}
+                edge={512}
+              />
+            ) : (
+              <span className="cinema-cover-placeholder" aria-hidden="true">
+                <Film size={36} strokeWidth={1.5} />
+              </span>
+            )}
+          </div>
+          <div className="film-detail-body">
+            <div className="film-detail-tags">
+              {item.year && <span className="status-pill">{item.year}</span>}
+              {(item.genres ?? []).map((g) => (
+                <span className="status-pill" key={g}>
+                  {g}
+                </span>
+              ))}
+              {seen?.watched && (
+                <span className="status-pill ok">
+                  <Check size={12} aria-hidden="true" />
+                  已看
+                </span>
+              )}
+            </div>
+            {item.summary && <p className="film-detail-summary">{item.summary}</p>}
+            {info.data?.name && (
+              <small className="film-detail-file truncate">{info.data.name}</small>
+            )}
+            <div className="work-actions">
+              <button
+                className="btn primary"
+                disabled={!info.data}
+                onClick={() => {
+                  close();
+                  open([info.data!], 0);
+                }}
+              >
+                <Play size={15} fill="currentColor" aria-hidden="true" />
+                立即播放
+              </button>
+              {seen && (
+                <button
+                  className="btn"
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      await write(
+                        "/cinema/watched/" + id,
+                        { watched: !seen.watched },
+                        "PUT",
+                        seen.rev,
+                      );
+                      await watched.refetch();
+                      refresh("center");
+                    })
+                  }
+                >
+                  {seen.watched ? "取消已看" : "标记已看"}
+                </button>
+              )}
+              <button className="btn" onClick={() => editing(!edit)}>
+                编辑资料
+              </button>
+              <button
+                className="btn"
+                disabled={busy || !id}
+                onClick={() =>
+                  run(async () => {
+                    await submit("/cinema/writeback", {
+                      fileIds: [id],
+                      kinds: ["nfo", "poster"],
+                      overwrite: false,
+                    });
+                    refresh("center", "files");
+                  }, "已补齐同目录 NFO 与海报")
+                }
+              >
+                补齐 NFO 与海报
+              </button>
+              <button
+                className="btn"
+                disabled={busy}
+                onClick={() =>
+                  run(async () => {
+                    const providers = personal
+                      ? []
+                      : (await get<Policy>("/cinema/settings?siteId=" + site))
+                          .providers;
+                    await submit("/cinema/scrape", {
+                      fileIds: [id],
+                      providers,
+                      overwrite: false,
+                    });
+                    refresh("center");
+                    close();
+                  })
+                }
+              >
+                {personal ? "重读本地资料" : "按策略重新刮削"}
+              </button>
+            </div>
+          </div>
+        </div>
+
         {!!list && list.length > 1 && (
-          <select
-            aria-label="选集"
-            value={id}
-            onChange={(e) => pick(e.target.value)}
-          >
-            {list.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.label}
-              </option>
-            ))}
-          </select>
+          <div className="film-episodes-box">
+            <div className="film-episodes-head">
+              <strong>剧集与分片（{list.length}）</strong>
+              <select
+                aria-label="选集"
+                value={id}
+                onChange={(e) => pick(e.target.value)}
+              >
+                {list.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="film-episodes-grid">
+              {list.map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  className={`film-ep-chip ${v.id === id ? "active" : ""} ${v.watched ? "seen" : ""}`}
+                  title={v.label}
+                  onClick={() => pick(v.id)}
+                >
+                  <span>{v.short}</span>
+                  {v.watched && <Check size={12} aria-hidden="true" />}
+                </button>
+              ))}
+            </div>
+          </div>
         )}
         {episodes.footer}
-        {info.data?.name}
-        <div className="work-actions">
-          <button
-            className="btn primary"
-            disabled={!info.data}
-            onClick={() => {
-              close();
-              open([info.data!], 0);
-            }}
-          >
-            立即播放
-          </button>
-          {seen && (
-            <button
-              className="btn"
-              disabled={busy}
-              onClick={() =>
-                run(async () => {
-                  await write(
-                    "/cinema/watched/" + id,
-                    { watched: !seen.watched },
-                    "PUT",
-                    seen.rev,
-                  );
-                  await watched.refetch();
-                  refresh("center");
-                })
-              }
-            >
-              {seen.watched ? "取消已看" : "标记已看"}
-            </button>
-          )}
-          <button className="btn" onClick={() => editing(!edit)}>
-            编辑资料
-          </button>
-          <button
-            className="btn"
-            disabled={busy || !id}
-            onClick={() =>
-              run(async () => {
-                await submit("/cinema/writeback", {
-                  fileIds: [id],
-                  kinds: ["nfo", "poster"],
-                  overwrite: false,
-                });
-                refresh("center", "files");
-              }, "已补齐同目录 NFO 与海报")
-            }
-          >
-            补齐 NFO 与海报
-          </button>
-          <button
-            className="btn"
-            disabled={busy}
-            onClick={() =>
-              run(async () => {
-                const providers = personal
-                  ? []
-                  : (await get<Policy>("/cinema/settings?siteId=" + site))
-                      .providers;
-                await submit("/cinema/scrape", {
-                  fileIds: [id],
-                  providers,
-                  overwrite: false,
-                });
-                refresh("center");
-                close();
-              })
-            }
-          >
-            {personal ? "重读本地资料" : "按策略重新刮削"}
-          </button>
-        </div>
+
         {edit && (
           <WorkForm
             label="保存并锁定修改"

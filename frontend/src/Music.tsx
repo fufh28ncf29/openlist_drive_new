@@ -6,12 +6,19 @@ import {
   X,
   Mic2,
   Trash2,
+  Play,
+  Pause,
+  Repeat,
+  Repeat1,
+  Shuffle,
+  Music2,
 } from "lucide-react";
 import { get, write, type Entry, message, mediaURL } from "./api";
 import { Modal, IconButton } from "./ui";
 import { usePages, useResource, useWork, field, WorkForm } from "./workspace";
+import { MediaSlider, formatClock } from "./components/DesignPrimitives";
 
-type Queue = {
+export type Queue = {
   rev: string;
   entries: { id: string; trackId: string }[];
   currentId?: string;
@@ -20,7 +27,7 @@ type Queue = {
   shuffle: boolean;
 };
 type List = { id: string; rev: string; name: string; trackIds: string[] };
-type Lyrics = {
+export type Lyrics = {
   rev: string;
   source: string;
   offsetMs: number;
@@ -31,14 +38,22 @@ type Props = { close: () => void };
 export function usePlayer(notify: (v: string) => void, stopDirect: () => void) {
   const [queue, set] = useState<Queue>(),
     [visible, show] = useState(false),
-    [panel, view] = useState("");
+    [panel, view] = useState(""),
+    [playing, setPlaying] = useState(false),
+    [timeMs, setTimeMs] = useState(0),
+    [durationMs, setDurationMs] = useState(0);
+  const audioRef = useRef<HTMLAudioElement>(null);
   const chain = useRef(Promise.resolve()),
     epoch = useRef(0),
     seq = useRef(0);
+
   function stop() {
     epoch.current++;
     show(false);
     view("");
+    setPlaying(false);
+    setTimeMs(0);
+    setDurationMs(0);
   }
   function send(action: string, data: object = {}, start = false) {
     const ticket = epoch.current;
@@ -62,7 +77,10 @@ export function usePlayer(notify: (v: string) => void, stopDirect: () => void) {
           stopDirect();
           show(true);
         }
-        if (!next.currentId) show(false);
+        if (!next.currentId) {
+          show(false);
+          setPlaying(false);
+        }
       })
       .catch((e) => notify(message(e)));
     return chain.current;
@@ -80,13 +98,47 @@ export function usePlayer(notify: (v: string) => void, stopDirect: () => void) {
   function play(ids: string[]) {
     if (ids.length) {
       view("");
+      setTimeMs(0);
+      setDurationMs(0);
       void send("replace", { trackIds: ids }, true);
     }
   }
-  return { queue, visible, stop, send, event, play, panel, view };
+  function togglePlay() {
+    const el = audioRef.current;
+    if (!el) return;
+    if (el.paused) void el.play().catch(() => {});
+    else el.pause();
+  }
+  function seek(ms: number) {
+    const clamped = Math.max(0, ms);
+    setTimeMs(clamped);
+    if (audioRef.current) audioRef.current.currentTime = clamped / 1000;
+  }
+  const currentEntry = queue?.entries.find((v) => v.id === queue.currentId);
+  return {
+    queue,
+    visible,
+    stop,
+    send,
+    event,
+    play,
+    panel,
+    view,
+    audioRef,
+    playing,
+    setPlaying,
+    timeMs,
+    setTimeMs,
+    durationMs,
+    setDurationMs,
+    togglePlay,
+    seek,
+    currentEntry,
+  };
 }
 export type Player = ReturnType<typeof usePlayer>;
-function TrackName({ id }: { id: string }) {
+
+export function TrackName({ id }: { id: string }) {
   const file = useResource<Entry>("/files/" + id);
   return (
     <span className="truncate">
@@ -94,12 +146,18 @@ function TrackName({ id }: { id: string }) {
     </span>
   );
 }
-function LyricsView({
+
+export function LyricsPanel({
   id,
-  time,
+  timeMs,
   seek,
-  close,
-}: Props & { id: string; time: number; seek: (n: number) => void }) {
+  immersive = false,
+}: {
+  id: string;
+  timeMs: number;
+  seek: (ms: number) => void;
+  immersive?: boolean;
+}) {
   const [source, change] = useState("auto");
   const path = "/music/tracks/" + id + "/lyrics";
   const q = useResource<Lyrics>(path + "?source=" + source),
@@ -108,16 +166,17 @@ function LyricsView({
   let active = -1;
   const lines = v?.lines ?? [];
   lines.forEach((line, i) => {
-    if (line.startMs != null && line.startMs + (v?.offsetMs || 0) <= time)
+    if (line.startMs != null && line.startMs + (v?.offsetMs || 0) <= timeMs)
       active = i;
   });
   useEffect(() => {
-    live.current?.scrollIntoView({ block: "center" });
+    live.current?.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [active]);
+
   return (
-    <Modal label="歌词" close={close}>
-      <div className="work-stack">
-        <TrackName id={id} />
+    <div className={`lyrics-shell ${immersive ? "immersive" : ""}`}>
+      <div className="lyrics-toolbar">
+        {!immersive && <TrackName id={id} />}
         <select
           aria-label="歌词来源"
           value={source}
@@ -131,97 +190,167 @@ function LyricsView({
           <option value="netease">联网查询 网易云音乐（双语）</option>
           <option value="qq">联网查询 QQ 音乐（双语）</option>
         </select>
-        {q.error ? (
-          "读取歌词失败"
-        ) : q.isLoading ? (
-          "读取中…"
-        ) : !lines.length ? (
-          "暂无歌词"
-        ) : (
-          <div className="lyrics">
-            {lines.map((l, i) => (
+      </div>
+      {q.error ? (
+        <div className="lyrics-empty">读取歌词失败</div>
+      ) : q.isLoading ? (
+        <div className="lyrics-empty">读取中…</div>
+      ) : !lines.length ? (
+        <div className="lyrics-empty">暂无歌词</div>
+      ) : (
+        <div className={`lyrics ${immersive ? "lyrics-stage" : ""}`}>
+          {lines.map((l, i) => {
+            const dist = active < 0 ? 0 : Math.abs(i - active);
+            return (
               <button
                 key={i}
                 ref={i === active ? live : null}
-                aria-current={i === active}
+                aria-current={i === active ? "true" : undefined}
+                data-near={dist === 1 ? "true" : undefined}
                 disabled={l.startMs === null}
                 onClick={() =>
                   seek(Math.max(0, (l.startMs ?? 0) + (v?.offsetMs ?? 0)))
                 }
               >
-                {l.text}
+                <span>{l.text}</span>
                 {l.translation && (
-                  <small className="block">{l.translation}</small>
+                  <small className="block lyrics-trans">{l.translation}</small>
                 )}
               </button>
-            ))}
-          </div>
-        )}
-      </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LyricsView({
+  id,
+  time,
+  seek,
+  close,
+}: Props & { id: string; time: number; seek: (n: number) => void }) {
+  return (
+    <Modal label="歌词" className="wide" close={close}>
+      <LyricsPanel id={id} timeMs={time} seek={seek} />
     </Modal>
   );
 }
+
 export function QueueBar({ player: p }: { player: Player }) {
   const q = p.queue,
-    current = q?.entries.find((v) => v.id === q.currentId);
-  const ref = useRef<HTMLAudioElement>(null);
-  const [time, set] = useState(0);
+    current = p.currentEntry;
   if (!q) return null;
+  const repeatLabel = { off: "顺序播放", one: "单曲循环", all: "列表循环" }[
+    q.repeat
+  ];
   return (
     <>
       {p.visible && current && (
-        <div className="audio-bar queue-player">
-          <button
-            className="truncate text-left"
-            onClick={() => p.view("queue")}
-          >
-            <TrackName id={current.trackId} />
-          </button>
-          <IconButton
-            icon={SkipBack}
-            label="上一首"
-            onClick={() => p.send("previous")}
-          />
+        <div className="audio-bar queue-player mini-player">
+          <div className="mini-lead">
+            <div
+              className={`mini-art music ${p.playing ? "spinning" : ""}`}
+              aria-hidden="true"
+            >
+              <Music2 size={18} />
+            </div>
+            <button
+              className="mini-title-btn"
+              onClick={() => p.view("queue")}
+            >
+              <TrackName id={current.trackId} />
+              <small className="mini-time">
+                {formatClock(p.timeMs / 1000)} / {formatClock(p.durationMs / 1000)}
+              </small>
+            </button>
+          </div>
+
           <audio
             key={q.sessionId}
-            ref={ref}
-            controls
+            ref={p.audioRef}
+            className="sr-only"
+            preload="auto"
             autoPlay
             src={mediaURL(current.trackId)}
-            onTimeUpdate={(e) => set(e.currentTarget.currentTime * 1000)}
-            onPlaying={(e) => p.event("playing", e.currentTarget)}
+            onLoadedMetadata={(e) =>
+              p.setDurationMs((e.currentTarget.duration || 0) * 1000)
+            }
+            onDurationChange={(e) =>
+              p.setDurationMs((e.currentTarget.duration || 0) * 1000)
+            }
+            onTimeUpdate={(e) =>
+              p.setTimeMs((e.currentTarget.currentTime || 0) * 1000)
+            }
+            onPlaying={(e) => {
+              p.setPlaying(true);
+              p.event("playing", e.currentTarget);
+            }}
             onPause={(e) => {
+              p.setPlaying(false);
               if (!e.currentTarget.ended) p.event("paused", e.currentTarget);
             }}
-            onEnded={(e) => p.event("ended", e.currentTarget)}
-            onError={(e) => p.event("error", e.currentTarget)}
+            onEnded={(e) => {
+              p.setPlaying(false);
+              p.event("ended", e.currentTarget);
+            }}
+            onError={(e) => {
+              p.setPlaying(false);
+              p.event("error", e.currentTarget);
+            }}
           />
-          <IconButton
-            icon={SkipForward}
-            label="下一首"
-            onClick={() => p.send("next")}
-          />
-          <IconButton
-            icon={Mic2}
-            label="歌词"
-            onClick={() => p.view("lyrics")}
-          />
-          <IconButton
-            icon={ListMusic}
-            label="当前播放队列"
-            onClick={() => p.view("queue")}
-          />
-          <IconButton icon={X} label="关闭播放" onClick={() => p.stop()} />
+
+          <div className="mini-scrubber">
+            <MediaSlider
+              compact
+              label="曲目进度"
+              value={p.timeMs / 1000}
+              min={0}
+              max={p.durationMs > 0 ? p.durationMs / 1000 : 1}
+              step={0.5}
+              disabled={!p.durationMs}
+              onChange={(sec) => p.seek(sec * 1000)}
+            />
+          </div>
+
+          <div className="mini-controls">
+            <IconButton
+              icon={SkipBack}
+              label="上一首"
+              onClick={() => p.send("previous")}
+            />
+            <IconButton
+              icon={p.playing ? Pause : Play}
+              label={p.playing ? "暂停" : "播放"}
+              className="mini-play-btn"
+              onClick={() => p.togglePlay()}
+            />
+            <IconButton
+              icon={SkipForward}
+              label="下一首"
+              onClick={() => p.send("next")}
+            />
+            <IconButton
+              icon={Mic2}
+              label="歌词"
+              onClick={() => p.view("lyrics")}
+            />
+            <IconButton
+              icon={ListMusic}
+              label="当前播放队列"
+              onClick={() => p.view("queue")}
+            />
+            <IconButton icon={X} label="关闭播放" onClick={() => p.stop()} />
+          </div>
           {!q.sessionId && <small role="alert">当前文件无法播放</small>}
         </div>
       )}
       {p.panel === "lyrics" && current && (
         <LyricsView
           id={current.trackId}
-          time={time}
-          seek={(n) => {
-            if (ref.current) ref.current.currentTime = n / 1000;
-          }}
+          time={p.timeMs}
+          seek={(n) => p.seek(n)}
           close={() => p.view("")}
         />
       )}
@@ -234,6 +363,7 @@ export function QueueBar({ player: p }: { player: Player }) {
                 aria-pressed={q.shuffle}
                 onClick={() => p.send("mode", { shuffle: !q.shuffle })}
               >
+                <Shuffle size={15} aria-hidden="true" />
                 随机
               </button>
               <button
@@ -244,11 +374,12 @@ export function QueueBar({ player: p }: { player: Player }) {
                   })
                 }
               >
-                {
-                  { off: "顺序播放", one: "单曲循环", all: "列表循环" }[
-                    q.repeat
-                  ]
-                }
+                {q.repeat === "one" ? (
+                  <Repeat1 size={15} aria-hidden="true" />
+                ) : (
+                  <Repeat size={15} aria-hidden="true" />
+                )}
+                {repeatLabel}
               </button>
             </div>
             {!q.entries.length && <p>队列为空</p>}
@@ -276,6 +407,7 @@ export function QueueBar({ player: p }: { player: Player }) {
     </>
   );
 }
+
 export function Playlists({
   site,
   track,
@@ -381,7 +513,7 @@ export function Playlists({
               </div>
             ))}
             <button
-              className="btn"
+              className="btn destructive"
               onClick={() => {
                 if (window.confirm("删除歌单？音频文件会保留。"))
                   run(async () => {
@@ -395,7 +527,7 @@ export function Playlists({
                   });
               }}
             >
-              <Trash2 size={15} />
+              <Trash2 size={15} aria-hidden="true" />
               删除歌单
             </button>
           </div>
