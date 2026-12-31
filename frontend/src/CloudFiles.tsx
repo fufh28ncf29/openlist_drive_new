@@ -83,7 +83,10 @@ export function CloudDialog({ site, file, close }: {
     setNote("");
     try {
       const job = await write<Job>("/cloud-files", {
-        fileId: file.id, rev: file.rev, action, confirm: true,
+        fileId: file.id,
+        rev: folder && v?.fileId === file.id && v.rev ? v.rev : file.rev,
+        action,
+        confirm: true,
       });
       void cache.invalidateQueries({ queryKey: ["jobs"] });
       await waitJob(job);

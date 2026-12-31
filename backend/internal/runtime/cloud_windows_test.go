@@ -33,8 +33,8 @@ func TestWindowsCloudDrive(t *testing.T) {
 		return page.Items[0]
 	}
 	type view struct {
-		State, RootID string
-		OnDiskBytes   int64
+		State, RootID, Rev string
+		OnDiskBytes        int64
 	}
 	status := func(file store.File) view {
 		var v view
@@ -90,6 +90,7 @@ func TestWindowsCloudDrive(t *testing.T) {
 	mustRead(t, remote, "docs/test.txt", content)
 	var other store.File
 	f.call("POST", "/directories", fmt.Sprintf(`{"siteId":%q,"path":"/second"}`, f.site), 201, &other)
+	mustWrite(t, remote, "second/test.txt", content)
 	f.run("/cloud-files", body(other, "register"))
 	second := status(other)
 	if second.RootID == v.RootID || len(second.RootID) != 64 || second.State != "connected" {
@@ -105,9 +106,31 @@ func TestWindowsCloudDrive(t *testing.T) {
 	if len(roots) != 2 {
 		t.Fatal("missing roots")
 	}
+	// Refreshing the parent after the copy may have revised the folder.
+	folder.Rev = status(folder).Rev
+	stale := folder
+	stale.Rev = "outdated"
+	f.call("POST", "/cloud-files", body(stale, "pause"), 409, nil)
 	f.run("/cloud-files", body(folder, "pause"))
 	f.restart()
 	if status(folder).State != "paused" || status(other).State != "connected" {
 		t.Fatal("roots did not restore independently")
 	}
+	// A live remote version change must protect the previously cached file.
+	sibling := first("/second")
+	f.run("/cloud-files", body(sibling, "pin"))
+	mustWrite(t, remote, "second/test.txt", "new remote version")
+	var release jobs.Job
+	f.call("POST", "/cloud-files", body(sibling, "release"), 202, &release)
+	for i := 0; i < 150; i++ {
+		f.call("GET", "/jobs/"+release.ID, "", 200, &release)
+		if release.State == "failed" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if release.State != "failed" || release.Problem == nil || release.Problem.Code != "cloud_conflict" || status(sibling).State != "pinned" {
+		t.Fatal("changed remote version did not block release", release.State, release.Problem)
+	}
+	mustRead(t, filepath.Join(f.home, "CloudFiles", second.RootID), "test.txt", content)
 }

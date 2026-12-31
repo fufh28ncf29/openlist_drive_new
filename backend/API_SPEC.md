@@ -111,7 +111,7 @@ SiteSettingUpdate = {key:str,value:str}
 IndexProgress = {enabled:bool,objCount:int,isDone:bool,lastDoneTime?:str,error?:str}
 ```
 
-capabilities 固定键包含 localKernel、systemSQLite、range、rclone、ffmpeg、ffprobe、trash、versions、remoteLyrics、bookSources、nas、desktopMounts。Storage 的 mountPath 仅指 OpenList 内部虚拟目录。options 仅允许驱动声明的非秘密字段。远端连接默认 HTTPS，回环和获明确授权的局域网站点除外。重定向不得将认证头跨源转发。
+capabilities 固定键包含 localKernel、systemSQLite、range、rclone、ffmpeg、ffprobe、trash、versions、remoteLyrics、bookSources、nas、desktopMounts、cloudFiles。Storage 的 mountPath 仅指 OpenList 内部虚拟目录。options 仅允许驱动声明的非秘密字段。远端连接默认 HTTPS，回环和获明确授权的局域网站点除外。重定向不得将认证头跨源转发。
 
 本机与显式切换后的远端管理员站点均支持驱动查看、存储管理（列表、新建、编辑、启停、移除、`POST /v1/sites/{siteId}/storages/reload` 全部重载）、`GET /v1/sites/{siteId}/offline-tools` 动态离线工具列表、`GET /v1/sites/{siteId}/archive-extensions` 压缩包后缀列表、`GET/POST /v1/sites/{siteId}/index` 内置 Bleve 全站索引控制及官方备份恢复；仅系统托管的 `/本机文件`（`system: true`）受保护不可覆盖或删除。修改和移除需 If-Match，移除只解绑并清理目录索引。上游保存凭据，前端响应不返回密码、任意 addition 或驱动错误文本。loaded 表示驱动已加载，连接在实际打开目录时验证。对非系统挂载均可 PUT `{"enabled":bool}` 切换状态或调整 `cacheMinutes`，仍需 If-Match。
 
@@ -256,6 +256,20 @@ Peer = {deviceId:ID,appliedThrough:U,lastSeenAt:Time}
 迁移、配置导入与影院预览的 Job.plan 提供 planId 和 rev，逐项差异通过 results 获取。计划绑定来源快照和目标配置，30 分钟过期。提交成功后只允许同一幂等键重放。
 
 任务从 queued 进入 running，可 waiting 或 paused 后恢复，取消经 cancelling 到 cancelled。succeeded、failed、partial、cancelled 为终态。retry 创建关联原任务的新任务，仅重做未成功项。actions 表示当前支持的操作。远端到本地的 Go 下载在响应具备强 ETag 与明确长度时，将目标目录 `.drive-dl-*.part` 的已落盘前缀偏移与前缀 SHA-256 持久化到 SQLite，支持暂停恢复及跨进程重启续传；续传前校验前缀哈希并截断未提交尾字节，前缀损坏或缺失时自动回退从 0 重下，远端 ETag/长度/区间失配时清除旧暂存并返回冲突（下次重试从 0 拉取）；任务显式取消时清理对应暂存与断点。分片上传使用 application/octet-stream、Content-Length 和 X-Chunk-SHA256（小写十六进制），offset 是从零起的 U，重复分片内容一致时返回现有进度，间隙或内容冲突返回 409；每片摘要持久化至 SQLite，进程重启后的首次断点查询/续传以及 complete 与上传执行前均复核已确认分片前缀哈希，损坏或短缺返回 409，未提交尾字节在下次追加或上传前截断。完整 checksum 同格式。intervalSec=0 表示手动。跨设备按 (deviceId,seq) 去重，删除保留墓碑至对端确认；本地待推送队列非空时禁止通过 PUT /sync/metadata 切换目录、设备 ID 或移除仍有待推送变更的 scope（返回 409）。回放变更按 scope 发布对应事件（settings.changed、files.changed、media.changed、progress.changed、music.playlist.changed、books.changed、cinema.changed）。scopes 仅接受 favorites、tags、progress、playlists、highlights、watched、preferences。
+
+### 4.1 Windows 按需文件 · P1-03
+
+`capabilities.cloudFiles` 表示 Windows x64 进程能解析所需 Cloud Filter API。具体卷、权限和同步根仍需实际连接验证。其他平台隐藏入口，以下接口返回 422 `capability_unavailable`。
+
+| 请求 | 输入 | 成功结果 |
+| --- | --- | --- |
+| GET /v1/cloud-files | siteId | 200 当前站点及账号的同步根数组 |
+| GET /v1/cloud-files | siteId, fileId | 200 当前资源的 CloudView。根标识和版本字段用于管理所属文件夹，发起单文件操作使用文件列表的 id 和 rev |
+| POST /v1/cloud-files | Idempotency-Key 和 JSON `{fileId,rev,action,confirm:true}` | 202 持久 Job。文件夹接受 register、pause，文件接受 pin、release、copy。身份或版本不匹配时拒绝请求或作业失败 |
+
+`CloudView` 返回 state、可选 rootId/fileId/rev/path（云端目录），以及 onDiskBytes、modifiedBytes（非负整数字节数）、pinned、unpinned、inSync。根状态为 connected、disconnected、paused，另有未托管 unmanaged、子目录 nested、不可核实 unverified。仅 online、partial、local、pinned、dirty 的字节字段来自已核实的系统占位文件，其余状态的零值不能用于判断已释放。
+
+任务类型为 `cloud.<action>`。离线可进入 waiting。job.problem.code 包括 cloud_dirty、cloud_conflict、cloud_permission、cloud_unconfirmed、cloud_failed，以及 cloud_edit_open/upload/verify/refresh（各带 cloud_edit_ 前缀）。仅回传预定义提示。copy 在同一目录上传带任务 ID 的新名称，保留本地修改和原件，不支持重复执行同一作业。超时先核对远端。暂停保留整个根和文件。系统属性变化经核验并执行成功后发布 `cloud.changed`，含 siteId 和 fileId，客户端失效查询并重新读取。客户端窗口激活、重连和任务结束后也需重新查询，禁止将受理或取消固定直接视为释放成功。详见[验收说明](../docs/WINDOWS_CLOUD_FILES.md)。
 
 ## 5. 媒体库与时光相册
 

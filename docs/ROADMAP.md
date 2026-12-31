@@ -1,8 +1,10 @@
 # OpenList Drive New 待办与阶段交接
 
-2026-12-30 · [先读项目要求](../AGENTS.md) · [成熟项目吸纳清单](MATURE_COMPONENTS_SCAN.md) · [专项审计报告](ARCHITECTURE_AUDIT.md) · [重构计划](REFACTOR_PLAN.md) · [逐项对照 Glass](GLASS_COMPARISON.md) · [现有构建与进度](../PROGRESS.md)
+2026-12-31 · [先读项目要求](../AGENTS.md) · [成熟项目吸纳清单](MATURE_COMPONENTS_SCAN.md) · [专项审计报告](ARCHITECTURE_AUDIT.md) · [重构计划](REFACTOR_PLAN.md) · [逐项对照 Glass](GLASS_COMPARISON.md) · [现有构建与进度](../PROGRESS.md)
 
 已完成全项目底层架构与开源组件复用专项审计（[PR #6](https://github.com/fufh28ncf29/openlist_drive_new/pull/6)）、**P0-R1 / P0-R2 底层重构与 iOS LiveContainer 深度优化**（[PR #7](https://github.com/fufh28ncf29/openlist_drive_new/pull/7)）、**成熟组件吸纳 Wave 1**（[PR #8](https://github.com/fufh28ncf29/openlist_drive_new/pull/8)）、**Wave 2**（[PR #9](https://github.com/fufh28ncf29/openlist_drive_new/pull/9)）、四中心拆队与基础侧车（[PR #10](https://github.com/fufh28ncf29/openlist_drive_new/pull/10)）以及本轮**四大中心流式扫描与实时进度、群晖账号密码直输与钥匙串持久化、Glass 侧车全量隐藏与个人视频本地 NFO/海报补齐、大目录性能优化与 Apple HIG 视觉升级**（[PR #11](https://github.com/fufh28ncf29/openlist_drive_new/pull/11) + [PR #12](https://github.com/fufh28ncf29/openlist_drive_new/pull/12)），并已同源打包发布四端实机测试版 [v0.3.0-device.13](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.13)（`76b49b0`）。下方勾选仅表示共享代码与自动化验证，四端真机、真实授权或真实旧库/生产站点验收均保持待实机状态。长期签名继续暂缓。
+
+**最新衔接**　PR #13 已合并，最新测试包为 [device.14](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.14)。本轮在 `c653a8b` 上继续 P1-03，以下新增 Windows 能力尚未打包。见[复现步骤及风险](WINDOWS_CLOUD_FILES.md)。
 
 ### PR #11 / #12 实机回归清单
 
@@ -88,7 +90,7 @@
 | --- | --- | --- | --- |
 | <a name="p1-01"></a>[ ] P1-01 待实机 | 后台扩展。依赖 P0-02。用户与权限（含变更复查与防锁死）、路径元信息、站点设置脱敏与安全白名单（含 `search_index`/`auto_update_index`）、OpenList 内置 Bleve 全站索引构建/进度与压缩包引擎查询、驱动字段帮助与授权向导、未支持驱动原因与本机/远端区分（共享代码与 Go `-race` / Playwright / 真实官方内核联调已就绪；四端实机与生产远端 OpenList 待验） | `Mounts.tsx`、`AdminPanels.tsx`、`DriverForm.tsx`、`System.tsx`、`internal/openlist/admin.go`、`httpapi/admin.go`、`httpapi/sites.go`、`httpapi/mounts.go` | 普通用户与访客 403 拦截且前端无写入口；本机与远端清晰区分且远端不成为默认目标；权限修改经复查确认且硬防锁死管理员；未支持驱动展示原因；站点敏感项脱敏；索引与压缩包接口兼容开启/关闭两态 |
 | <a name="p1-02"></a>[ ] P1-02 代码与自动化已完成，待实机 | 独立 WebDAV、站点搜索、容量、站点及路径只读、限时分享与撤销、PDF 分段预览（Wave 2 已补齐 PDF 目录抽屉、可选中 `TextLayer` 与 50%–250% 缩放） | `Discovery.tsx`、`PDF.tsx`、`Shares.tsx`、`internal/openlist/webdav.go`、`httpapi/shares.go` | 真机核对 DAV 兼容性、跨挂载复制、只读目录上传及断线任务、普通账号权限与外部收件人撤销后访问。验证大 PDF 峰值内存和退出回收。无回收站时不承诺恢复 |
-| <a name="p1-03"></a>[ ] P1-03 待开发 | Windows CFAPI。依赖 P0-05。优先复现旧版下载后释放空间不同步（注：Wave 2 已先通过 `rclone mount` + WinFsp 提供 Windows 系统盘符挂载） | `frontend/src-tauri/src/` 增加 Windows 适配，Go 管理任务和状态；参考 Glass `OpenListDrive.CloudFiles` | 注册根、多挂载、占位、按需读取、固定离线、释放和外部编辑回传。释放后核对磁盘占用、系统状态与应用状态，脏文件拒绝释放，重启后仍一致 |
+| <a name="p1-03"></a>[ ] P1-03 部分完成 | Windows x64 CFAPI。依赖 P0-05。原 WinFsp 盘符保留 | [Windows 适配](../backend/internal/cloudfiles)、[Go 任务](../backend/internal/transport/httpapi/cloud_files.go)、[共享 UI](../frontend/src/CloudFiles.tsx) 和 Tauri 目录入口 | 已接入多根、按需读取、固定、释放后复读、暂停和编辑另存。实机右键与重启、异常中断、远端并发修改及替换式保存仍按[清单](WINDOWS_CLOUD_FILES.md)验收 |
 | <a name="p1-04"></a>[ ] P1-04 代码与自动化已完成，待实机 | macOS Finder 与桌面虚拟盘挂载（Wave 2 已落地）。移植 Glass `RcloneAutoTuner` 与 `WebDAVMountManager`，支持 macOS 免证书 Finder WebDAV、`rclone nfsmount`/FUSE-T、Windows WinFsp `rclone mount` 与 Linux FUSE，进程内 AES 混淆密码、仅监听回环 RC | `System.tsx`、`internal/tools/rclone_mount.go`、`internal/tools/hw_*.go`、`httpapi/desktop_mounts.go` | 实机核对 macOS 多卷挂载/卸载、Finder 拖入与外部编辑、Windows WinFsp 盘符挂载及缺驱动回退提示 |
 | <a name="p1-05"></a>[ ] P1-05 部分（Wave 2 已接入 `fsnotify` 实时监听） | 任意授权目录、已接入 `fsnotify v1.10.1` 递归防抖目录监听（自动跳过 `.drive-trash` / `.drive-*.part`）；已接入文件管理器的文件夹递归下载；仍待补齐批量控制、限速与 ETA | `Sync.tsx`、`Panels.tsx`、`internal/sync/watcher.go`、`internal/jobs`、`internal/transfer`、宿主目录授权 | 嵌套目录实时触发与暂停续传、断电重试、重名和磁盘不足不丢原件。验证 Windows 大小写冲突、macOS 权限撤销及移动端挂起 |
 | <a name="p1-06"></a>[ ] P1-06 代码与自动化已完成，待实机 | 完整移植 Glass `media-sidecars.json` 与 `personal.mjs`：文件页隐藏 NFO/剧集根 `tvshow.nfo`/`-thumbnail`/`_thumb`/`-fanart`/`.vsmeta` 并挂载子文件夹封面海报；个人视频零外查且支持本机 `ffprobe`/`ffmpeg` 12% 抽帧补齐同目录 NFO 与海报（同目录同名多格式自动跳过）；影视库支持 TMDB v3 + Bangumi + 豆瓣 + IMDb 与确认写回 | `Cinema.tsx`、`Center.tsx`、`internal/store/sidecars.go`、`internal/media/cinema`、`httpapi/cinema_*.go` | 分别测试 NFO 和海报齐全、各缺一个、全缺四种情况。已有文件不覆盖，自摄零外查，显式授权才补写。影视纠错只改目标影片，冲突可回退 |
@@ -113,10 +115,10 @@
 
 ```text
 仓库为 fufh28ncf29/openlist_drive_new。P0 六项与 P1-01 共享代码与自动化回归已全部收口，剩余项均为真机、真实授权或生产站点验收。
-没有真机时，下一项为 P1-03。先核对 Windows 同步根和占位文件的实际状态，再接入释放空间操作。
+继续 P1-03。先读 docs/WINDOWS_CLOUD_FILES.md。无真机时先覆盖编辑器替换保存、远端版本变更、离线恢复及目录通知溢出。保护本地修改，禁止静默覆盖或按缺失项删除。
 先读取 AGENTS.md、PROGRESS.md、docs/GLASS_COMPARISON.md 和 docs/ROADMAP.md。
 核对最新 main 与本地未提交修改，确认已有测试和当前缺口。
-对照 backend/API_SPEC.md、backend/internal/files/、backend/internal/transport/httpapi/browse.go 及 frontend/src/FileBrowser.tsx、Media.tsx 实现本轮功能。
+对照 backend/API_SPEC.md、backend/internal/cloudfiles/、backend/internal/transport/httpapi/cloud_files.go 及 frontend/src/CloudFiles.tsx 实现本轮功能。
 补 Go -race 和 Playwright 回归，按四端说明影响、证据与未验项，更新任务状态与文档。
 本轮只交付该任务的代码、测试与文档。未经另行明确要求不打包、不发 Release。
 ```
