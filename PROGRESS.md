@@ -1,8 +1,19 @@
 # OpenList Drive New · 项目交接
 
-2026-12-30 · [项目要求](AGENTS.md) · [四大中心 UI 对比与重构](docs/CENTERS_UI_AUDIT.md) · [成熟项目吸纳清单](docs/MATURE_COMPONENTS_SCAN.md) · [专项审计](docs/ARCHITECTURE_AUDIT.md) · [重构计划](docs/REFACTOR_PLAN.md) · [P0 到 P2 待办与验收](docs/ROADMAP.md) · [Glass 功能对照](docs/GLASS_COMPARISON.md) · [备份、恢复与故障处理](docs/P0_RECOVERY.md)
+2026-12-31 · [项目要求](AGENTS.md) · [四大中心 UI 对比与重构](docs/CENTERS_UI_AUDIT.md) · [成熟项目吸纳清单](docs/MATURE_COMPONENTS_SCAN.md) · [专项审计](docs/ARCHITECTURE_AUDIT.md) · [重构计划](docs/REFACTOR_PLAN.md) · [P0 到 P2 待办与验收](docs/ROADMAP.md) · [Glass 功能对照](docs/GLASS_COMPARISON.md) · [备份、恢复与故障处理](docs/P0_RECOVERY.md)
 
 **已完成专项架构审计（[PR #6](https://github.com/fufh28ncf29/openlist_drive_new/pull/6)）、P0-R1 / P0-R2 底层重构与 iOS LiveContainer 深度优化（[PR #7](https://github.com/fufh28ncf29/openlist_drive_new/pull/7)）、成熟组件吸纳 Wave 1（[PR #8](https://github.com/fufh28ncf29/openlist_drive_new/pull/8)）、Wave 2（[PR #9](https://github.com/fufh28ncf29/openlist_drive_new/pull/9)）、四中心拆队与基础侧车（[PR #10](https://github.com/fufh28ncf29/openlist_drive_new/pull/10)）、流式扫描/群晖密码钥匙串/Glass 侧车与大目录性能升级（[PR #11](https://github.com/fufh28ncf29/openlist_drive_new/pull/11) + [PR #12](https://github.com/fufh28ncf29/openlist_drive_new/pull/12)），以及对照 `OpenListDrive-Glass` 与 `apple-design` / `ui-ux-pro-max` 双设计技能完成的四大媒体中心四端共用 UI 重构与成熟开源 UI 组件深度融入（[PR #13](https://github.com/fufh28ncf29/openlist_drive_new/pull/13)，详见 [CENTERS_UI_AUDIT.md](docs/CENTERS_UI_AUDIT.md)），并已同源发布最新四端测试版 [v0.3.0-device.14](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.14)（`bff93fd`）。** 四端物理真机、真实云盘账号授权与生产群晖/远端站点仍待实机验收。
+
+## [PR #14](https://github.com/fufh28ncf29/openlist_drive_new/pull/14) · P1-03 Windows 按需文件（部分完成）
+
+基于 Antigravity 完成 PR #13 后的 `main@c653a8b`。本轮只更新代码、测试和文档。[device.14](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.14) 仍是上次发布，未包含本 PR。
+
+- 从文件夹菜单连接资源管理器，在同步页管理多个目录。Go 持久化配置、恢复连接并通过系统 CFAPI 提供按需读取、固定、释放和编辑另存。保留已有 WinFsp 盘符，其他平台不显示 Windows 入口。无表结构变更。
+- 释放前核对站点、账号、占位身份、远端版本及本机修改。释放后重新读取实际本机字节数，外部固定变化触发核验。版本冲突保留本地文件，补齐中断单独显示。编辑仅经确认上传新副本，原件和本地修改均保留。
+- [操作、来源、测试样例、限制和回退](docs/WINDOWS_CLOUD_FILES.md) · [接口](backend/API_SPEC.md) · [任务](docs/ROADMAP.md#p1-03)。物理 Windows 资源管理器菜单、真实网盘、离线与替换式保存仍待验证。回退先另存修改并暂停目录，保留根与数据库。
+- `995a2c9` · [Windows / macOS Intel / Linux 适配检查](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52927729702) 通过。Windows 运行器的 `TestCloudFilterRoundTrip`、`TestWindowsCloudDrive` 均实际执行，含独立句柄触发外部释放并从 HTTP 查得仅联机、重启复读、双根隔离、修改保护、上传副本和远端冲突。使用临时目录和模拟站点。
+- `995a2c9` · [后端](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52927729774) 通过单测、竞态检查、vet 和入口验证。[Linked OpenList](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52927729962) 通过内嵌与官方预编译内核检查、3 条真实内核浏览器流程及 32 条隔离样例。Windows 界面状态测试使用受控响应。
+- `1fd7e78` · [四端原生宿主](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52925912251) 通过 Windows、macOS、Android、iOS 构建或链接检查。Windows Tauri 目录标识限制单测通过。此项对应原生桥接提交，后续 Go 和共享页面变更由上面的检查覆盖。没有生成安装包或进行真机验收。
 
 ## [PR #13](https://github.com/fufh28ncf29/openlist_drive_new/pull/13) · 四大媒体中心四端共用 UI 重构与成熟开源 UI 组件融入（合并提交 `36a06ad`）
 
@@ -131,6 +142,6 @@ python3 -m unittest discover -s packaging -v
 
 ## 接手顺序
 
-先核对 main 和本地修改，按 [恢复手册](docs/P0_RECOVERY.md) 建隔离样例。无设备时继续 **P1-03** 的 Windows CFAPI。实机补验 P1-02 时按上方场景记录。设备验收优先 **P0-01**，随后验证 **P0-03** 真实旧库、**P0-02 / P0-04 / P0-05 / P0-06** 及 **P1-01** 实机项。保留上次稳定客户端和原始数据库。需要回退时先撤销未修改的新增资料，挂载单独核对，迁移报告与旧库保存在本机。不要用旧版应用的数据目录做破坏性测试。
+先核对 main 和本地修改，按 [恢复手册](docs/P0_RECOVERY.md) 建隔离样例。继续 **P1-03**，先读[按需文件验收说明](docs/WINDOWS_CLOUD_FILES.md)。无设备时优先完善替换式保存、通知丢失和远端版本冲突处理。实机补验 P1-02 时按上方场景记录。设备验收优先 **P0-01**，随后验证 **P0-03** 真实旧库、**P0-02 / P0-04 / P0-05 / P0-06** 及 **P1-01** 实机项。保留上次稳定客户端和原始数据库。需要回退时先撤销未修改的新增资料，挂载单独核对，迁移报告与旧库保存在本机。不要用旧版应用的数据目录做破坏性测试。
 
 架构、第三方复用和交付约束见 [AGENTS.md](AGENTS.md)。运行接口变化见 [API_SPEC.md](backend/API_SPEC.md)，原生联调方式见 [NATIVE.md](docs/NATIVE.md)。
