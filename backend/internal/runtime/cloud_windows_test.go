@@ -62,6 +62,28 @@ func TestWindowsCloudDrive(t *testing.T) {
 		t.Fatal("pinned", v)
 	}
 	mustRead(t, dir, file.Name, content)
+	// A separate Win32 handle changes only the pin attribute. The actual
+	// runtime must notice the intent and show zero occupied bytes via HTTP.
+	name, _ := windows.UTF16PtrFromString(filepath.Join(dir, file.Name))
+	h, err := windows.CreateFile(name, windows.GENERIC_READ|windows.GENERIC_WRITE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _, _ := windows.NewLazySystemDLL("cldapi.dll").NewProc("CfSetPinState").Call(uintptr(h), 2, 0, 0)
+	windows.CloseHandle(h)
+	if int32(code) < 0 {
+		t.Fatal("external unpin failed")
+	}
+	for i := 0; i < 100; i++ {
+		if v = status(file); v.State == "online" && v.OnDiskBytes == 0 {
+			break
+		}
+		time.Sleep(80 * time.Millisecond)
+	}
+	if v.State != "online" || v.OnDiskBytes != 0 {
+		t.Fatal("shell release not reconciled", v)
+	}
+	f.run("/cloud-files", body(file, "pin"))
 	f.run("/cloud-files", body(file, "release"))
 	f.restart()
 	if v = status(file); v.State != "online" || v.OnDiskBytes != 0 {
@@ -131,6 +153,21 @@ func TestWindowsCloudDrive(t *testing.T) {
 	}
 	if release.State != "failed" || release.Problem == nil || release.Problem.Code != "cloud_conflict" || status(sibling).State != "pinned" {
 		t.Fatal("changed remote version did not block release", release.State, release.Problem)
+	}
+	// A refresh must neither replace the existing file nor report the
+	// whole directory as current if the matching cloud version changed.
+	other.Rev = status(other).Rev
+	var refresh jobs.Job
+	f.call("POST", "/cloud-files", body(other, "register"), 202, &refresh)
+	for i := 0; i < 150; i++ {
+		f.call("GET", "/jobs/"+refresh.ID, "", 200, &refresh)
+		if refresh.State == "failed" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if refresh.State != "failed" || status(other).State != "incomplete" {
+		t.Fatal("refresh hid a conflict", refresh.State, status(other))
 	}
 	mustRead(t, filepath.Join(f.home, "CloudFiles", second.RootID), "test.txt", content)
 }

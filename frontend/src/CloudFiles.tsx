@@ -21,6 +21,7 @@ type Snapshot = {
 const labels: Record<string, string> = {
   unmanaged: "尚未连接资源管理器",
   connected: "已连接资源管理器",
+  incomplete: "已连接，目录尚未补齐。请查看传输任务。",
   paused: "已暂停按需读取",
   disconnected: "未连接，请检查 Windows 云文件支持并重试",
   nested: "已包含在上级同步目录中",
@@ -74,6 +75,7 @@ export function CloudDialog({ site, file, close }: {
     refetchOnWindowFocus: true,
   });
   const v = query.data;
+  const connected = v?.state === "connected" || v?.state === "incomplete";
   const managed = v && ["local", "pinned", "partial", "online", "dirty"].includes(v.state);
   const clean = managed && v.inSync && v.modifiedBytes === 0;
 
@@ -123,10 +125,10 @@ export function CloudDialog({ site, file, close }: {
             <div className="work-row">
               {folder && v.state !== "nested" && (
                 <button className="btn primary" disabled={busy} onClick={() => act("register")}>
-                  {v.state === "connected" ? "补齐占位文件" : "连接资源管理器"}
+                  {connected ? "补齐占位文件" : "连接资源管理器"}
                 </button>
               )}
-              {folder && v.state === "connected" && <button className="btn" disabled={busy} onClick={() => act("pause")}>暂停连接</button>}
+              {folder && connected && <button className="btn" disabled={busy} onClick={() => act("pause")}>暂停连接</button>}
               {managed && (
                 <>
                   <button className="btn" disabled={busy || !clean || v.state === "pinned"} onClick={() => act("pin")}>

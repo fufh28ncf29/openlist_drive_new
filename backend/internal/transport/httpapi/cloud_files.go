@@ -30,7 +30,7 @@ type cloudRegistry struct {
 
 type cloudMount struct {
 	ID, Site, Owner, Path, File string
-	Paused                      bool
+	Paused, Incomplete          bool
 }
 
 type cloudRequest struct {
@@ -222,6 +222,9 @@ func (s *server) cloudView(ctx context.Context, m cloudMount, f store.File) clou
 	}
 	if f.ID == "" || f.Path == m.Path {
 		v.State = "connected"
+		if m.Incomplete {
+			v.State = "incomplete"
+		}
 		return v
 	}
 	v.State = "unverified"
@@ -364,15 +367,26 @@ func (s *server) runCloud(ctx context.Context, client openlist.Client, t jobs.Ta
 		if v.Action != "register" {
 			return os.ErrInvalid
 		}
-		m = cloudMount{ID: cloudID(f.Site, owner, f.Path), Site: f.Site, Owner: owner, Path: f.Path, File: f.ID}
-		if err = s.Store.Batch(ctx, store.Change{Bucket: cloudBucket(f.Site), ID: m.ID, Value: m}); err != nil {
-			return err
-		}
+		wasConnected := m.ID != "" && s.work.cloud.get(m.ID) != nil
+		m = cloudMount{ID: cloudID(f.Site, owner, f.Path), Site: f.Site, Owner: owner, Path: f.Path, File: f.ID, Incomplete: true}
 		root, err := s.connectCloud(m, true)
 		if err != nil {
 			return err
 		}
-		return s.populateCloud(ctx, client, t.Job.ID, m, root, report)
+		save := func() error {
+			return s.Store.Batch(ctx, store.Change{Bucket: cloudBucket(f.Site), ID: m.ID, Value: m})
+		}
+		if err = save(); err != nil {
+			if !wasConnected {
+				s.work.cloud.close(m.ID)
+			}
+			return err
+		}
+		if err = s.populateCloud(ctx, client, t.Job.ID, m, root, report); err != nil {
+			return err
+		}
+		m.Incomplete = false
+		return save()
 	}
 	root := s.work.cloud.get(m.ID)
 	if root == nil || m.Paused {

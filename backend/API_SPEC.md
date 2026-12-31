@@ -267,7 +267,7 @@ Peer = {deviceId:ID,appliedThrough:U,lastSeenAt:Time}
 | GET /v1/cloud-files | siteId, fileId | 200 当前资源的 CloudView。根标识和版本字段用于管理所属文件夹，发起单文件操作使用文件列表的 id 和 rev |
 | POST /v1/cloud-files | Idempotency-Key 和 JSON `{fileId,rev,action,confirm:true}` | 202 持久 Job。文件夹接受 register、pause，文件接受 pin、release、copy。身份或版本不匹配时拒绝请求或作业失败 |
 
-`CloudView` 返回 state、可选 rootId/fileId/rev/path（云端目录），以及 onDiskBytes、modifiedBytes（非负整数字节数）、pinned、unpinned、inSync。根状态为 connected、disconnected、paused，另有未托管 unmanaged、子目录 nested、不可核实 unverified。仅 online、partial、local、pinned、dirty 的字节字段来自已核实的系统占位文件，其余状态的零值不能用于判断已释放。
+`CloudView` 返回 state、可选 rootId/fileId/rev/path（云端目录），以及 onDiskBytes、modifiedBytes（非负整数字节数）、pinned、unpinned、inSync。根状态为 connected、incomplete（已连接但枚举尚未完成或失败）、disconnected、paused，另有未托管 unmanaged、子目录 nested、不可核实 unverified。仅 online、partial、local、pinned、dirty 的字节字段来自已核实的系统占位文件，其余状态的零值不能用于判断已释放。
 
 任务类型为 `cloud.<action>`。离线可进入 waiting。job.problem.code 包括 cloud_dirty、cloud_conflict、cloud_permission、cloud_unconfirmed、cloud_failed，以及 cloud_edit_open/upload/verify/refresh（各带 cloud_edit_ 前缀）。仅回传预定义提示。copy 在同一目录上传带任务 ID 的新名称，保留本地修改和原件，不支持重复执行同一作业。超时先核对远端。暂停保留整个根和文件。系统属性变化经核验并执行成功后发布 `cloud.changed`，含 siteId 和 fileId，客户端失效查询并重新读取。客户端窗口激活、重连和任务结束后也需重新查询，禁止将受理或取消固定直接视为释放成功。详见[验收说明](../docs/WINDOWS_CLOUD_FILES.md)。
 
