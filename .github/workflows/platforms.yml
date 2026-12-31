@@ -1,7 +1,7 @@
 name: Platform adapters
 on:
   push:
-    paths: ['backend/internal/tools/**','backend/internal/media/**','backend/internal/secrets/**','backend/internal/kernel/ios/**','backend/mobile/**','.github/workflows/platforms.yml']
+    paths: ['backend/internal/cloudfiles/**','backend/internal/tools/**','backend/internal/media/**','backend/internal/secrets/**','backend/internal/kernel/ios/**','backend/mobile/**','.github/workflows/platforms.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,6 +25,7 @@ jobs:
         working-directory: backend
         shell: bash
         run: |
+          go test -v -count=1 -timeout 3m ./internal/cloudfiles
           go test -tags nodynamic ./internal/secrets ./internal/kernel/ios ./internal/media/photos ./internal/tools
           if [[ "$RUNNER_OS" == Linux ]]; then
             GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build -tags nodynamic,openlist_embedded ./mobile ./mobile/keyvault
