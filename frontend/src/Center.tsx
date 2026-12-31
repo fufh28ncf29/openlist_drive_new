@@ -1,3 +1,4 @@
+import { IndexedShelf, PhotoFolders, PickDirectory } from "./centers/SourceTools";
 import { Reader, Sources } from "./Books";
 import { Playlists, type Player } from "./Music";
 import {
@@ -6,6 +7,9 @@ import {
   CheckSquare,
   Clapperboard,
   HardDrive,
+  FolderOpen,
+  Folders,
+  ListFilter,
   Images,
   ListMusic,
   Music2,
@@ -57,6 +61,7 @@ import {
 import type { Open } from "./main";
 
 type Library = {
+  rev: string;
   id: string;
   kind: string;
   root: { path: string };
@@ -182,6 +187,8 @@ export function Center({
   open: Open;
   notify: (s: string) => void;
 }) {
+  const [rootPath, setRootPath] = useState("");
+  const [browsing, browse] = useState(false);
   const [track, setTrack] = useState<string>();
   const [chosen, select] = useState(""),
     [adding, add] = useState(false),
@@ -230,7 +237,7 @@ export function Center({
     const now = Date.now();
     if (now - lastLiveRefresh.current < 1400) return;
     lastLiveRefresh.current = now;
-    void cache.invalidateQueries({ queryKey: ["center", kind, site, id] });
+    void cache.invalidateQueries({ queryKey: ["center", kind, site, id] }, { cancelRefetch: false });
     void cache.invalidateQueries({ queryKey: ["libraries", site] });
   }, [
     id,
@@ -305,7 +312,7 @@ export function Center({
     );
   };
 
-  const feed = useInfiniteQuery({
+  const feed = useInfiniteQuery<Page<Item>, Error, { pages: Page<Item>[] }, readonly unknown[], string>({
     queryKey: ["center", kind, site, id, filters, period?.start],
     enabled: !!id,
     initialPageParam: "",
@@ -352,6 +359,7 @@ export function Center({
         search("");
         choose(undefined);
         add(false);
+        setRootPath("");
         select(target);
         setFolder("");
         await libs.refetch();
@@ -367,7 +375,7 @@ export function Center({
     } finally {
       setBusy(false);
       void cache.invalidateQueries({ queryKey: ["libraries"] });
-      void cache.invalidateQueries({ queryKey: ["center"] });
+      void cache.invalidateQueries({ queryKey: ["center", kind, site] });
     }
   }
 
@@ -464,10 +472,13 @@ export function Center({
                 <span className={`center-count-pill ${kind}`}>{totalLabel}</span>
               )}
             </div>
-            {!narrow && <p className="center-subtitle">{meta.subtitle}</p>}
+
           </div>
         </div>
         {!synoService && (
+          <div className="source-buttons">
+          <IconButton icon={ListFilter} label="显示全盘索引" onClick={() => show("index")} />
+          {!!id && <IconButton icon={Folders} label="管理目录" onClick={() => show("manage")} />}
           <button
             className="btn primary"
             disabled={busy}
@@ -476,9 +487,35 @@ export function Center({
             <Plus size={17} aria-hidden="true" />
             添加目录
           </button>
+          </div>
         )}
       </section>
 
+      {panel === "index" && <IndexedShelf site={site} kind={kind} open={open} close={() => show("")}/>}
+      {panel === "manage" && <Modal label="管理目录" className="wide" close={() => show("")}>
+        <div className="work-stack">
+          {options.map(lib => <div key={lib.id} className="work-row">
+            <button className="plain truncate flex-1" onClick={() => {
+              select(lib.id); clear(); setFolder(""); search(""); filterBy(""); choose(undefined); show("");
+            }}>{lib.root.path} · {lib.count}</button>
+            <button className="btn" onClick={async () => {
+              if (!window.confirm("移除此目录的中心索引及关联记录？网盘原文件保留。")) return;
+              try {
+                await write("/libraries/" + lib.id, undefined, "DELETE", lib.rev);
+                if (lib.id === id) { select(""); setFolder(""); clear(); choose(undefined); filterBy(""); search(""); }
+                await libs.refetch();
+                show("");
+              } catch (err) { notify(message(err)); }
+            }}>移除目录</button>
+          </div>)}
+          {kind === "photos" && <button className="btn" disabled={busy || !!active} onClick={() => {
+            if (!window.confirm("从当前目录逐件读取 EXIF 和视频信息？可能产生较大流量。")) return;
+            show(""); void scan(undefined, true);
+          }}>完整读取当前目录元数据</button>}
+        </div>
+      </Modal>}
+      {id && panel === "folders" && <PhotoFolders id={id} close={() => show("")}
+        choose={p => { setFolder(p); clear(); choose(undefined); filterBy(""); search(""); show(""); }}/>}
       {kind === "photos" && onlineDsmServices.length > 0 && (
         <div className="tools center-source-bar">
           <SegmentedControl
@@ -539,6 +576,7 @@ export function Center({
                 disabled={busy || !!active}
                 onClick={() => scan()}
               />
+              {kind === "photos" && <IconButton icon={FolderOpen} label="相册文件夹" onClick={() => show("folders")} />}
               {(busy || active) && <Spinner />}
               <div className="spacer" />
               {kind === "photos" && (
@@ -596,6 +634,7 @@ export function Center({
                         icon={CheckSquare}
                         onClick={() => pick(!picking)}
                       />
+                      {folder && <button className="btn truncate" onClick={() => setFolder("")}>{folder} ×</button>}
                       {period && (
                         <button
                           className="btn"
@@ -909,6 +948,8 @@ export function Center({
                 required
                 pattern="/.*"
                 placeholder="/我的照片"
+                value={rootPath}
+                onChange={e => setRootPath(e.target.value)}
                 autoFocus
               />
             </label>
@@ -924,7 +965,8 @@ export function Center({
                 </select>
               </label>
             )}
-            <p>包含子目录，不会改动源文件。</p>
+            <button type="button" className="btn" onClick={() => browse(true)}><FolderOpen size={16}/>浏览云端目录</button>
+            <p>包含子目录，不会改动源文件。{kind === "photos" ? "默认只建立文件索引，按需加载预览。" : ""}</p>
             <footer>
               <button className="btn primary" disabled={busy}>
                 添加并扫描
@@ -933,6 +975,7 @@ export function Center({
           </form>
         </Modal>
       )}
+      {browsing && <PickDirectory site={site} close={() => browse(false)} choose={p => { setRootPath(p); browse(false); }}/>}
       {book && <Reader book={book} close={() => read(undefined)} />}
     </div>
   );

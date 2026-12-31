@@ -199,6 +199,16 @@ for (const [title, path] of [
   ["音乐中心", "/音乐收藏"],
 ]) {
   test("scan and open " + title, async ({ page: p }) => {
+    const reads: string[] = [];
+    p.on("request", r => { if (r.method() === "GET") reads.push(r.url()); });
+    if (title === "图书中心") {
+      await p.route(/\/books\/[^/]+\/chapters\/[^/?]+$/, async route => {
+        const response = await route.fetch();
+        const json = await response.json();
+        json.data.text += "\n" + Array.from({length:120}, (_,i) => (i+1) + " 沿着山谷行走，经过桥梁和湖泊。").join("\n");
+        await route.fulfill({response,json});
+      });
+    }
     await button(p, title).click();
     await button(p, "添加目录").click();
     await p.getByPlaceholder("/我的照片").fill(path);
@@ -209,6 +219,8 @@ for (const [title, path] of [
     await expect(first).toBeVisible({ timeout: 16000 });
     if (title === "时光相册") {
       await expect(first.locator("img")).toBeVisible();
+      expect(reads.some(u => u.includes("/thumbnail?") && u.includes("load=visible"))).toBeTruthy();
+      expect(reads.filter(u => /\/files\/[^/?]+$/.test(u))).toHaveLength(0);
       const grid = p.locator(".collection.photos");
       await expect(grid).toHaveAttribute("data-count", "100");
       const initial = await first.getAttribute("data-photo");
@@ -246,6 +258,18 @@ for (const [title, path] of [
     if (title === "图书中心") {
       await p.getByText("旅行笔记", { exact: true }).click();
       await expect(p.locator(".reader")).toContainText("山谷");
+      const reader = p.locator(".reader");
+      await button(p, "沉浸阅读").click();
+      await expect(reader).toHaveClass(/is-focus/);
+      await button(p, "下一页").click();
+      await expect.poll(() => reader.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+      await p.keyboard.press("ArrowLeft");
+      await expect.poll(() => reader.evaluate(el => el.scrollLeft)).toBe(0);
+      await p.keyboard.press("ArrowRight");
+      await button(p, "退出沉浸").click();
+      await button(p, "切换滚动").click();
+      await expect.poll(() => reader.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+      await button(p, "切换分页").click();
       await button(p, "保存进度").click();
       await expect(p.getByText("已保存进度")).toBeVisible();
       await button(p, "书签").click();
@@ -285,6 +309,20 @@ for (const [title, path] of [
       await p.keyboard.press("Escape");
       await button(p, "歌词").click();
       await expect(p.getByText("暂无歌词")).toBeVisible();
+      expect(reads.some(u => u.includes("lyrics?source=online"))).toBeFalsy();
+      await p.route("**/lyrics?source=online", route => route.fulfill({json:{data:{
+        source:"lrclib", lines:[{startMs:0,text:"湖面"},{startMs:5000,text:"远山"}]
+      }}}));
+      p.once("dialog", d => d.accept());
+      await p.getByLabel("自动联网补词").check();
+      await expect(button(p,"湖面")).toBeVisible();
+      await p.locator(".audio-bar audio").evaluate((audio:HTMLAudioElement) => {
+        audio.pause();
+        Object.defineProperty(audio,"currentTime",{value:6,configurable:true});
+        audio.dispatchEvent(new Event("timeupdate"));
+      });
+      await expect(button(p,"远山")).toHaveAttribute("aria-current","true");
+      await p.getByLabel("自动联网补词").uncheck();
       await p.keyboard.press("Escape");
       await p.locator(".library-card>.icon").first().click();
       await p.getByPlaceholder("歌单名称").fill("旅行");

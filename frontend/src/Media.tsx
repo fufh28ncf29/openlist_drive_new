@@ -223,7 +223,7 @@ export function Thumb({ file, edge = 512 }: { file: Picture; edge?: number }) {
       }),
   });
   const src = useBlobURL(image.data ?? undefined);
-  if (kind === "folder") return <FolderArt name={name} />;
+  if (kind === "folder") return <FolderArt name={file.name} />;
   const loading = (kind === "photo" || kind === "video" || file.artwork) && image.isLoading && !src;
   return (
     <div

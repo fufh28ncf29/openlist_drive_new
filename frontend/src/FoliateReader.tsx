@@ -1,3 +1,4 @@
+import { ExportNotes } from "./ReaderTools";
 import { useEffect, useRef, useState } from "react";
 import {
   Bookmark,
@@ -149,6 +150,7 @@ export function FoliateReader({
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState("");
   const [toc, setToc] = useState<{ label: string; href: string; depth: number }[]>([]);
+  const [immersive, focus] = useState(false);
   const [panel, setPanel] = useState<"" | "toc" | "marks" | "search">("");
   const [loc, setLoc] = useState<{ cfi: string; index: number; fraction: number; label: string }>({
     cfi: "",
@@ -301,6 +303,7 @@ export function FoliateReader({
   // Keyboard page navigation when not typing inside an input.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (immersive && e.key === "Escape") { e.preventDefault(); focus(false); return; }
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       if (e.key === "ArrowLeft") void viewRef.current?.prev();
@@ -308,7 +311,7 @@ export function FoliateReader({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [immersive]);
 
   const saveProgress = () =>
     work.run(async () => {
@@ -370,8 +373,9 @@ export function FoliateReader({
     theme !== "auto" ? { background: THEMES[theme].bg, color: THEMES[theme].fg } : undefined;
 
   return (
-    <div className="foliate-shell" data-ready={ready ? "true" : "false"}>
+    <div className={immersive ? "foliate-shell is-focus" : "foliate-shell"} data-ready={ready ? "true" : "false"}>
       <div className="work-actions flex-wrap">
+        <button className="btn primary" onClick={() => { setPanel(""); focus(!immersive); }}>{immersive ? "退出沉浸" : "沉浸阅读"}</button>
         <IconButton
           label="上一页"
           icon={ChevronLeft}
@@ -531,6 +535,7 @@ export function FoliateReader({
               <option value="pink">樱花粉</option>
             </select>
           </WorkForm>
+          <ExportNotes records={marks.items} />
           {marks.items.map((m) => (
             <div className="work-row" key={m.id}>
               <button className="truncate flex-1 text-left" onClick={() => jumpToMark(m)}>
