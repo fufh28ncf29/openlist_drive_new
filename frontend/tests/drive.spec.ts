@@ -271,7 +271,10 @@ for (const [title, path] of [
       await button(p, "切换滚动").click();
       await expect.poll(() => reader.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
       await button(p, "切换分页").click();
+      await expect.poll(() => reader.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+      const saving = p.waitForRequest(r => r.method() === "PUT" && r.url().endsWith("/progress"));
       await button(p, "保存进度").click();
+      expect((await saving).postDataJSON().offset).toBeGreaterThan(0);
       await expect(p.getByText("已保存进度")).toBeVisible();
       await button(p, "书签").click();
       await p.getByPlaceholder("备注（可选）").fill("沿途记录");
@@ -1369,6 +1372,11 @@ test("unified 4-platform media centers UI, command palette & responsive layouts"
   await p.getByRole("tab", { name: /全部歌曲/ }).click();
   await expect(p.locator(".collection.music .music-row").first()).toBeVisible();
 
+  await p.getByRole("tab", { name: /按文件夹/ }).click();
+  await p.locator(".music-center-wrap .indexed-row").first().click();
+  await expect(button(p,"播放全部")).toBeVisible();
+  await p.keyboard.press("Escape");
+
   // 3. Cinema Center: Spotlight hero, virtualized poster wall & poster-hero details sheet
   await button(p, "视界影院").click();
   await expect(p.locator(".cinema-hero")).toBeVisible();
@@ -1376,6 +1384,8 @@ test("unified 4-platform media centers UI, command palette & responsive layouts"
   await button(p, "影片详情").click();
   await expect(p.locator(".film-detail-hero")).toBeVisible();
   await p.keyboard.press("Escape");
+  await p.getByLabel("媒体目录").selectOption("category:all");
+  await expect(p.locator(".collection.movies .library-card").first()).toBeVisible();
 
   // 4. Photos Center: granularity segmented control (Day / Month / Year) + Radix density slider
   await button(p, "时光相册").click();
@@ -1388,6 +1398,13 @@ test("unified 4-platform media centers UI, command palette & responsive layouts"
   await button(p, "按日").click();
   await expect(button(p, "按日")).toHaveAttribute("aria-pressed", "true");
 
+  await button(p, "相册文件夹").click();
+  await expect(p.getByRole("dialog").locator(".indexed-row").first()).toBeVisible();
+  await p.keyboard.press("Escape");
+  await button(p,"管理目录").click();
+  await expect(p.getByLabel(/相册省流浏览/)).toBeVisible();
+  await p.keyboard.press("Escape");
+
   // 5. Books Center: virtualized cloth hardcover spines & 3-theme PlainReader
   await button(p, "图书中心").click();
   const docsLib = p
@@ -1398,6 +1415,8 @@ test("unified 4-platform media centers UI, command palette & responsive layouts"
   await expect(docsLib).toBeAttached();
   const docsVal = await docsLib.getAttribute("value");
   if (docsVal) await p.getByLabel("媒体目录").selectOption(docsVal);
+  await button(p,"文本").click();
+  await expect(button(p,"文本")).toHaveAttribute("aria-pressed","true");
   await expect(p.locator(".collection.books .book-cover").first()).toBeVisible();
   await p.getByText("旅行笔记", { exact: true }).click();
   await expect(p.locator(".reader")).toBeVisible();

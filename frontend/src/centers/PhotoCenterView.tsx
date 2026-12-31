@@ -87,6 +87,29 @@ export function PhotoCenterView({
       ),
   });
   const months = timeline.data?.items ?? [];
+  const today = new Date();
+  const anniversary = [today.getFullYear(),String(today.getMonth()+1).padStart(2,"0"),String(today.getDate()).padStart(2,"0")].join("-");
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  const memories = useQuery({
+    queryKey: ["photos-timeline-rail",libraryId,"memories",anniversary,zone],
+    enabled: !!libraryId && !period && !Object.values(filters).some(Boolean),
+    staleTime: 60000,
+    queryFn: ({signal}) => get<Page<Period>>(url("/photos/timeline",{
+      libraryId, anniversary, zone, timezone:zone, group:"day", limit:6,
+    }), signal),
+  });
+  const daysPast = Object.values(filters).some(Boolean) ? [] : memories.data?.items || [];
+
+  function memoryCover(m: Period) {
+    const prefix = libraryId + ".";
+    if (!m.firstId?.startsWith(prefix)) return null;
+    const id = m.firstId.slice(prefix.length);
+    const picture = pictures.find(v => v.id === id);
+    if (picture?.kind === "video") return null;
+    return <span className="memory-cover">
+      <LibraryThumb file={picture || {id, kind:"photo", name:"回忆", lite:true}} edge={target <= 90 ? 160 : target <= 170 ? 256 : 512}/>
+    </span>;
+  }
 
   // Group months by year for compact scrubber markers
   const yearMarkers = useMemo(() => {
@@ -210,21 +233,27 @@ export function PhotoCenterView({
             { value: "year", label: "按年" },
           ]}
         />
-        {months.length > 1 && !period && (
+        {(daysPast.length > 0 || months.length > 1) && !period && (
           <div className="memories-strip" aria-label="时间足迹快捷跳转">
             <span className="memories-label">
               <Sparkles size={13} aria-hidden="true" />
               足迹
             </span>
-            {months.slice(0, 8).map((m) => (
+            {daysPast.map(m => (
+              <button key={"day"+m.start} className="memory-chip anniversary" onClick={() => choosePeriod(m)}>
+                {memoryCover(m)}<span>{new Date(m.start).getFullYear()} 年今日</span>
+                <small>{m.count} 项</small>
+              </button>
+            ))}
+            {months.slice(0, daysPast.length >= 3 ? 0 : 6).map((m) => (
               <button
                 key={m.start}
                 type="button"
                 className="memory-chip"
                 onClick={() => choosePeriod(m)}
               >
-                <CalendarDays size={12} aria-hidden="true" />
-                <span>{periodName(m)}</span>
+                {memoryCover(m)}
+                <span>{periodName(m)}精选</span>
                 <small>{m.count}</small>
               </button>
             ))}

@@ -14,7 +14,17 @@ export function readingPosition(el: HTMLElement, paged: boolean) {
   function before(rect: DOMRect) {
     return paged ? rect.right <= frame.left + 1 : rect.bottom <= frame.top + 1;
   }
-  const p = Array.from(el.querySelectorAll("p[data-start]")).find(n => !before(n.getBoundingClientRect()));
+  // A paragraph's padding may spill into a second column even when its last
+  // character is on the previous page. Search by text, not the box edge.
+  const lines = el.querySelectorAll("p[data-start]");
+  let lo = 0, hi = lines.length;
+  while (lo < hi) {
+    const m = (lo + hi) >>> 1;
+    const last = Math.max(0,(lines[m].textContent?.length || 0) - 1);
+    if (before(point(lines[m], last))) lo = m + 1;
+    else hi = m;
+  }
+  const p = lines[lo];
   if (!p) return { start: 0, quote: "" };
   const line = p.textContent || "";
   let a = 0, b = line.length;

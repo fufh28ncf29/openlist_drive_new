@@ -49,6 +49,7 @@ type FoliateViewEl = HTMLElement & {
   close: () => void;
   prev: (distance?: number) => Promise<void>;
   next: (distance?: number) => Promise<void>;
+  getCFI: (index:number, range:Range) => string;
   goTo: (target: string | number) => Promise<unknown>;
   addAnnotation: (a: { value: string; color?: string }, remove?: boolean) => Promise<unknown>;
   search: (opts: { query: string }) => AsyncGenerator<{
@@ -144,6 +145,7 @@ export function FoliateReader({
   const [font, resize] = usePreference("reading.font", 18);
   const [fontName, setFontName] = usePreference("reading.richFont","sans");
   const [leading, setLeading] = usePreference("reading.leading",1.85);
+  const [excerpt, setExcerpt] = useState<{cfi:string;quote:string}>();
   const [chapterText, setChapterText] = useState("");
   const [theme, setTheme] = usePreference<ThemeKey>("reading.theme", "auto");
   const [layout, setLayout] = usePreference<LayoutKey>("reading.layout", "paginated");
@@ -197,6 +199,20 @@ export function FoliateReader({
         container.appendChild(el);
         viewRef.current = el;
 
+        el.addEventListener("load", (event:Event) => {
+          const {doc, index} = (event as CustomEvent<{doc:Document;index:number}>).detail;
+          doc.addEventListener("selectionchange", () => {
+            const selected = doc.getSelection();
+            if (!selected || !selected.rangeCount || selected.isCollapsed) return;
+            const quote = selected.toString().trim();
+            if (!quote || quote.length > 10000 || !el) return;
+            const cfi = el.getCFI(index, selected.getRangeAt(0));
+            if (cfi?.startsWith("epubcfi(")) setExcerpt({cfi,quote});
+          }, {signal:ac.signal});
+          doc.addEventListener("keydown", e => {
+            if (e.key === "Escape") { e.preventDefault(); focus(false); }
+          }, {signal:ac.signal});
+        });
         el.addEventListener("relocate", (ev: Event) => {
           const detail = (ev as CustomEvent).detail as {
             cfi?: string;
@@ -207,6 +223,7 @@ export function FoliateReader({
           if (!detail) return;
           const section = el?.renderer?.getContents?.().find(c => c.index === detail.index);
           setChapterText(section?.doc?.body?.textContent || "");
+          setExcerpt(undefined);
           setLoc({
             cfi: detail.cfi || "",
             index: typeof detail.index === "number" ? detail.index : 0,
@@ -409,6 +426,7 @@ export function FoliateReader({
           <Bookmark size={15} />
           书签
         </button>
+        {excerpt && <button className="btn primary" onClick={() => setPanel("marks")}>批注选区</button>}
         <button className="btn" onClick={() => resize(Math.max(14, font - 2))}>
           A−
         </button>
@@ -517,24 +535,30 @@ export function FoliateReader({
 
       {panel === "marks" && (
         <div className="work-stack foliate-drawer">
+          {excerpt && <div className="work-row">
+            <span className="truncate flex-1">{excerpt.quote}</span>
+            <button className="btn" onClick={()=>setExcerpt(undefined)}>取消选区</button>
+          </div>}
           <WorkForm
             busy={!ready || work.busy}
-            label="添加当前位置书签"
+            label={excerpt ? "高亮并保存批注" : "添加当前位置书签"}
             save={(d) =>
               work.run(async () => {
                 const payload: Record<string, unknown> = {
                   start: 0,
                   end: 0,
-                  quote: loc.label || book.title,
+                  quote: excerpt?.quote || loc.label || book.title,
                   note: field(d, "note"),
                   color: noteColor,
                 };
-                if (loc.cfi && loc.cfi.startsWith("epubcfi(")) {
+                if (excerpt) payload.cfi = excerpt.cfi;
+                else if (loc.cfi && loc.cfi.startsWith("epubcfi(")) {
                   payload.cfi = loc.cfi;
                 } else {
                   payload.chapterId = String(loc.index + 1);
                 }
                 await write(base + "/highlights", payload);
+                setExcerpt(undefined);
                 await marks.refresh();
               }, "已添加书签")
             }
@@ -559,6 +583,7 @@ export function FoliateReader({
                 onClick={() =>
                   work.run(async () => {
                     await write(base + "/highlights/" + m.id, undefined, "DELETE", m.rev);
+                    if (m.cfi) await viewRef.current?.addAnnotation({value:m.cfi},true).catch(()=>{});
                     await marks.refresh();
                   })
                 }

@@ -23,6 +23,21 @@ func TestMusicQueueAndPlaylists(t *testing.T) {
 	if len(songs.Items) != 1 {
 		t.Fatal(songs)
 	}
+	var groups struct {
+		Items []struct {
+			ID    string
+			Count int
+		}
+	}
+	group := "/music/tracks?libraryId=" + l.ID + "&group=artists"
+	f.call("GET", group, "", 200, &groups)
+	if len(groups.Items) != 1 || groups.Items[0].Count != 1 {
+		t.Fatal("missing artist group")
+	}
+	f.call("GET", group+"&groupKey="+groups.Items[0].ID, "", 200, &songs)
+	if len(songs.Items) != 1 || songs.Items[0].Artist != "Alice" {
+		t.Fatal("wrong group members", songs)
+	}
 	id := songs.Items[0].ID
 	var lyrics m.Lyrics
 	route := "/music/tracks/" + id + "/lyrics"
@@ -64,6 +79,10 @@ func TestBooksAndSources(t *testing.T) {
 		t.Fatal(list)
 	}
 	id := list.Items[0].ID
+	f.call("GET", "/books?libraryId="+l.ID+"&category=pdf", "", 200, &list)
+	if len(list.Items) != 0 {
+		t.Fatal("text included in PDF category")
+	}
 	p := "/books/" + id
 	var parts struct{ Items []b.Chapter }
 	f.call("GET", p+"/chapters", "", 200, &parts)

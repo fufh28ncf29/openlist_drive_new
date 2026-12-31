@@ -3,8 +3,10 @@ package httpapi
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"net/http"
 	"os"
+	"path"
 	"sort"
 	"strings"
 
@@ -28,6 +30,12 @@ func (s *server) getBook(ctx context.Context, id string) (b.Record, store.File, 
 		return rec, store.File{ID: id, Site: l.Root.Site}, e
 	}
 	item, f, e := s.item(ctx, id, "books")
+	// Temporary full-index reading uses an already authorized catalog row.
+	// Missing subscriptions, access failures and stale revisions still fail.
+	if errors.Is(e, sql.ErrNoRows) && f.ID == id && f.Kind != "folder" && b.Supported(f.Name) {
+		ext := path.Ext(f.Name)
+		return b.Record{Book: b.Book{ID: f.ID, File: f.ID, Rev: f.Rev, Title: strings.TrimSuffix(f.Name, ext), Format: strings.ToLower(strings.TrimPrefix(ext, "."))}}, f, nil
+	}
 	if e != nil {
 		return b.Record{}, f, e
 	}
@@ -41,7 +49,7 @@ func (s *server) bookPartsAndIndex(ctx context.Context, v b.Record, f store.File
 		return v.Parts, nil, nil
 	}
 	switch v.Format {
-	case "txt", "md", "epub":
+	case "txt", "md", "markdown", "epub":
 		raw, e := s.fileBytes(ctx, f, 32<<20, false)
 		if e != nil {
 			return nil, nil, e
@@ -95,7 +103,7 @@ func (s *server) bookRequest(w response, r *http.Request, p []string, key string
 			switch strings.ToLower(v.Format) {
 			case "pdf":
 				category = "pdf"
-			case "txt", "md":
+			case "txt", "md", "markdown":
 				category = "text"
 			case "cbz", "cbr":
 				category = "comic"

@@ -336,7 +336,7 @@ MetadataRequest = {photoIds:ID[],mode:"exif"} or {mode:"tags",entries:Map<str[]>
 |POST /cinema/writeback|Writeback|202 Job|明确写回同目录 NFO、海报|
 
 ```text
-TitleQ = PageQ & {libraryId:ID,q?:str,year?:int,genre?:str,watched?:bool,favorite?:bool,resume?:bool}
+TitleQ = PageQ & {libraryId:ID,category?:"all/movies/series/anime/personal",q?:str,year?:int,genre?:str,watched?:bool,favorite?:bool,resume?:bool}
 Title = Ref & {libraryId:ID,name:str,originalName?:str,year?:int,summary?:str,genres:str[],posterId:ID?,fileIds:ID[],externalIds:Map<str>,locked:str[],watched:bool,resume?:{fileId:ID,positionMs:int,durationMs:int,updatedAt:Time}}
 EpisodeQ = PageQ & {season?:int}
 Episode = {id:ID,season:int,number:int,title:str,fileId:ID,watched:bool}
@@ -347,7 +347,7 @@ CinemaSettings = CinemaInput & {rev:Rev,siteId:ID}
 Organize = {libraryId:ID,fileIds?:ID[]}
 Rename = {source:Ref,from:Path,to:Path,sidecar:bool,conflict?:str}
 ApplyPlan = {rev:Rev,scrape:bool,writeback:bool}
-CandidateQ = PageQ & {q:str,year?:int,provider?:str,externalId?:str}
+CandidateQ = PageQ & {siteId?:ID,q:str,year?:int,provider?:str,externalId?:str}
 Candidate = {provider:str,externalId:str,title:str,year?:int,score:num}
 Scrape = {fileIds:ID[],providers:str[],match?:Candidate,overwrite:bool}
 Writeback = {fileIds:ID[],kinds:str[],overwrite:bool}
@@ -611,7 +611,7 @@ HTTP 409 计划过期，不自动覆盖目标。
 
 ### 四中心分批可见与预览
 
-- 文件管理与中心共享 drive.db。GET /search 的 kind=reading 包含 book 以及 PDF、TXT、MD 文档，仅查已索引目录。
+- 文件管理与中心共享 drive.db。GET /search 的 kind=reading 包含 book 以及 PDF、TXT、MD 文档，仅查已索引目录。已授权的已索引图书文件可用原 ID 临时阅读，不需要创建额外书库。
 - 相册 incremental 扫描使用目录时间作为缺少 EXIF 时的时间，分批提交已发现文件。需要精确拍摄时间时使用选中项元数据任务或显式 full。GET /photos 返回 total 整数，变更后游标失效返回 410。folders=true 返回 Page<{path,count,coverId}>，folder 为精确父目录。anniversary 传本地日期，zone 传 IANA 时区，返回以往年份同月同日，排除缺失时间。
 - GET /files/{fileId}/thumbnail 的 load=visible 对照片和音频返回 JPEG，找不到可用图时返回 404。优先缓存、站点提供的同源缩略图或内嵌预览，照片缺图时可能按需读取原件，超过 40 MiB 的原件不作完整解码。生成上限为同时两项。照片 load=lite 只读取最多 128 KiB，站点忽略 Range 时放弃原件回退，已有磁盘缓存仍可使用。磁盘缓存按站点身份、文件版本及尺寸隔离。
-- GET /music/tracks 带 group 时先按全库搜索结果分组再分页，返回 Page<{id,name,count,cover:Song}>。带同一 group 和 groupKey=id 时返回组内 Page<Song>。GET /books 的 category 在分页前应用。GET /cinema/titles 的 resume=true 只保留有未结束进度的条目。
+- GET /music/tracks 带 group 时先按全库搜索结果分组再分页，返回 Page<{id,name,count,cover:Song}>。带同一 group 和 groupKey=id 时返回组内 Page<Song>。GET /books 的 category 在分页前应用。GET /cinema/titles 的 category 可聚合同站点已添加的片库，省略时只查 libraryId，q 同时查原文件名。resume=true 只保留有未结束进度的条目。

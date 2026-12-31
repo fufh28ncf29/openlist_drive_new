@@ -322,3 +322,26 @@ func (s *Store) ForgetMount(ctx context.Context, site, mount string) error {
 		return err
 	})
 }
+
+// VideoLabels resolves original names and favorite status once for a filtered
+// cinema query, even if a series has hundreds of individual files.
+func (s *Store) VideoLabels(ctx context.Context, site string) (map[string]File, error) {
+	if err := s.acquire(ctx); err != nil {
+		return nil, err
+	}
+	defer func() { <-s.gate }()
+	rows, err := s.query(columns+"WHERE site=? AND kind='video'", site)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]File{}
+	for rows.Next() {
+		f, err := readFile(rows)
+		if err != nil {
+			return nil, err
+		}
+		out[f.ID] = f
+	}
+	return out, rows.Err()
+}

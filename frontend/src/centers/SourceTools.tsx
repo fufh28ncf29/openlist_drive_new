@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ArrowUp, Folder, Search } from "lucide-react";
 import type { Open } from "../main";
-import type { Kind } from "../Center";
+import type { Kind, Item } from "../Center";
 import { url, type Entry } from "../api";
 import { usePages } from "../workspace";
 import { Modal } from "../ui";
@@ -35,8 +35,8 @@ export function PhotoFolders({ id, choose, close, lite }: { id: string; lite: bo
   </Modal>;
 }
 
-export function IndexedShelf({ site, kind, open, close }: {
-  site: string; kind: Kind; open: Open; close: () => void;
+export function IndexedShelf({ site, kind, open, readFile, close }: {
+  site: string; kind: Kind; open: Open; readFile: (v:Item) => void; close: () => void;
 }) {
   const [q, set] = useState("");
   const fileKind = {music:"audio", movies:"video", photos:"photo", books:"reading"}[kind];
@@ -47,7 +47,11 @@ export function IndexedShelf({ site, kind, open, close }: {
       <input type="search" name="q" aria-label="搜索全盘索引" placeholder="文件名" />
       <button className="btn"><Search size={16}/>搜索</button>
     </form>
-    {index.items.map((v,i) => <button className="action indexed-row" key={v.id} onClick={() => { close(); open(index.items,i); }}>
+    {index.items.map((v,i) => <button className="action indexed-row" key={v.id} onClick={() => {
+      close();
+      if (kind === "books") readFile({id:v.id,rev:v.rev,fileId:v.id,title:v.name.replace(/\.[^.]+$/,""),format:v.name.split(".").pop()?.toLowerCase()});
+      else open(index.items,i);
+    }}>
       <LibraryThumb file={{...v, artwork:v.kind === "audio"}} edge={160}/>
       <span className="truncate flex-1">{v.name}<small className="block truncate">{v.path}</small></span>
     </button>)}

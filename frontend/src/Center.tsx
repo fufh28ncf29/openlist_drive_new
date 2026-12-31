@@ -75,6 +75,7 @@ const feeds = {
 };
 export type Kind = keyof typeof feeds;
 export type Item = {
+  libraryId?: string;
   favorite?: boolean;
   hidden?: boolean;
   summary?: string;
@@ -284,6 +285,7 @@ export function Center({
     [selection, mark] = useState<string[]>([]),
     [picking, pick] = useState(false);
 
+  const [category, setCategory] = useState("");
   const [folder, setFolder] = useState("");
   const day = new Date();
   const anniversary = filter === "anniversary" ? [day.getFullYear(), String(day.getMonth()+1).padStart(2,"0"), String(day.getDate()).padStart(2,"0")].join("-") : undefined;
@@ -292,7 +294,7 @@ export function Center({
       q: query || undefined,
       anniversary,
       zone: anniversary ? Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" : undefined,
-      category: kind === "books" && filter ? filter : undefined,
+      category: kind === "movies" ? category || undefined : kind === "books" && filter ? filter : undefined,
       folder: kind === "photos" && folder ? folder : undefined,
       located: filter === "located" ? "true" : undefined,
       kind: ["still", "live", "video"].includes(filter) ? filter : undefined,
@@ -302,7 +304,7 @@ export function Center({
       watched:
         filter === "seen" ? "true" : filter === "new" ? "false" : undefined,
     }),
-    [query, filter, folder, kind, anniversary],
+    [query, filter, folder, kind, anniversary, category],
   );
   const personal = currentLib?.kind === "personal";
   const clear = () => {
@@ -366,6 +368,7 @@ export function Center({
         choose(undefined);
         add(false);
         setRootPath("");
+        setCategory("");
         select(target);
         setFolder("");
         await libs.refetch();
@@ -396,6 +399,8 @@ export function Center({
       [
         "epub",
         "mobi",
+        "azw",
+        "markdown",
         "azw3",
         "kf8",
         "fb2",
@@ -461,7 +466,7 @@ export function Center({
 
   const meta = CENTER_META[kind];
   const CenterIcon = meta.icon;
-  const count = Math.max(Number(currentLib?.count || 0), items.length);
+  const count = category ? options.filter(v => category === "all" || v.kind === category).reduce((n,v)=>n+Number(v.count),0) : Math.max(Number(currentLib?.count || 0), items.length);
   const totalLabel = currentLib ? (!count && (busy || active) ? "正在查找" : (active ? "已发现 " : "") + count.toLocaleString() + " " + meta.unit) : undefined;
 
   return (
@@ -497,12 +502,12 @@ export function Center({
         )}
       </section>
 
-      {panel === "index" && <IndexedShelf site={site} kind={kind} open={open} close={() => show("")}/>}
+      {panel === "index" && <IndexedShelf site={site} kind={kind} open={open} readFile={v => void play(v)} close={() => show("")}/>}
       {panel === "manage" && <Modal label="管理目录" className="wide" close={() => show("")}>
         <div className="work-stack">
           {options.map(lib => <div key={lib.id} className="work-row">
             <button className="plain truncate flex-1" onClick={() => {
-              select(lib.id); clear(); setFolder(""); search(""); filterBy(""); choose(undefined); show("");
+              setCategory(""); select(lib.id); clear(); setFolder(""); search(""); filterBy(""); choose(undefined); show("");
             }}>{lib.root.path} · {lib.count}</button>
             <button className="btn" onClick={async () => {
               if (!window.confirm("移除此目录的中心索引及关联记录？网盘原文件保留。")) return;
@@ -563,10 +568,11 @@ export function Center({
           {id && (
             <div className="tools center-tools">
               <select
-                value={id}
+                value={category ? "category:" + category : id}
                 aria-label="媒体目录"
                 onChange={(e) => {
-                  select(e.target.value);
+                  if (e.target.value.startsWith("category:")) setCategory(e.target.value.slice(9));
+                  else { setCategory(""); select(e.target.value); }
                   setFolder("");
                   clear();
                   choose(undefined);
@@ -574,16 +580,20 @@ export function Center({
                   search("");
                 }}
               >
+                {kind === "movies" && <optgroup label="跨目录浏览">
+                  <option value="category:all">全部媒体</option>
+                  {Object.entries(cinema).map(([k,v]) => <option key={k} value={"category:"+k}>{v}</option>)}
+                </optgroup>}
                 {options.map((v) => (
                   <option value={v.id} key={v.id}>
-                    {v.root.path} · {v.id === id && active && !count ? "扫描中" : v.id === id ? count : v.count}
+                    {v.root.path} · {v.id === id && active && !count ? "扫描中" : v.id === id && !category ? count : v.count}
                   </option>
                 ))}
               </select>
               <IconButton
                 icon={RefreshCw}
                 label="重新扫描"
-                disabled={busy || !!active}
+                disabled={busy || !!active || !!category}
                 onClick={() => scan()}
               />
               {kind === "photos" && <IconButton icon={FolderOpen} label="相册文件夹" onClick={() => show("folders")} />}
@@ -681,7 +691,7 @@ export function Center({
                       </button>
                     </>
                   )}
-                  {kind === "movies" && items.length > 0 && (
+                  {kind === "movies" && !category && items.length > 0 && (
                     <button
                       className="btn"
                       disabled={busy}
@@ -722,7 +732,7 @@ export function Center({
                       补齐 NFO 与海报
                     </button>
                   )}
-                  {kind === "movies" && !personal && (
+                  {kind === "movies" && !category && !personal && (
                     <button className="btn" onClick={() => show("organize")}>
                       <Settings2 size={16} aria-hidden="true" />
                       命名与刮削
@@ -748,7 +758,7 @@ export function Center({
             <FilmDetails
               item={film}
               site={site}
-              personal={personal}
+              personal={category ? (options.find(lib => lib.id === film.libraryId)?.kind ?? "personal") === "personal" : personal}
               open={open}
               close={() => detail(undefined)}
             />
@@ -819,7 +829,7 @@ export function Center({
 
           <div
             className="scroll"
-            key={id + filter + query + folder + (period?.start || "")}
+            key={id + category + filter + query + folder + (period?.start || "")}
           >
             {libs.error || (feed.error && !items.length) ? (
               <Empty
@@ -890,7 +900,7 @@ export function Center({
                 ) : kind === "movies" ? (
                   <CinemaCenterView
                     items={items}
-                    libraryKind={currentLib?.kind}
+                    libraryKind={category || currentLib?.kind}
                     searching={Boolean(query || filter)}
                     play={(v) => void play(v)}
                     detail={(v) => detail(v)}

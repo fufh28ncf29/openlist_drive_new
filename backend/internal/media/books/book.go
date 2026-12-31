@@ -86,7 +86,7 @@ func (v HighlightInput) Valid(parts []Part) bool {
 }
 func Supported(name string) bool {
 	switch strings.ToLower(path.Ext(name)) {
-	case ".txt", ".md", ".epub", ".pdf", ".mobi", ".azw3", ".kf8", ".fb2", ".cbz":
+	case ".txt", ".md", ".epub", ".pdf", ".mobi", ".azw3", ".kf8", ".fb2", ".cbz", ".cbr", ".azw", ".markdown":
 		return true
 	}
 	return false

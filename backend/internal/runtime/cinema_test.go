@@ -56,6 +56,15 @@ func TestCinemaFlow(t *testing.T) {
 	if len(titles) != 1 || titles[0].Name != "Local" || titles[0].Poster == nil || titles[0].Summary != "story" {
 		t.Fatal(titles)
 	}
+	var hits struct{ Items []c.Title }
+	f.call("GET", "/cinema/titles?libraryId="+l.ID+"&category=all&q=1080p", "", 200, &hits)
+	if len(hits.Items) != 1 || hits.Items[0].Name != "Local" {
+		t.Fatal("original filename did not find locally named movie", hits)
+	}
+	f.call("GET", "/cinema/titles?libraryId="+l.ID+"&category=series", "", 200, &hits)
+	if len(hits.Items) != 0 {
+		t.Fatal("wrong category", hits)
+	}
 	v := titles[0]
 	fid := v.Files[0]
 	route := "/cinema/titles/" + v.ID

@@ -2106,3 +2106,11 @@
 .mini-art .thumb { pointer-events: none; }
 .indexed-row > .thumb { position: relative; inset: auto; flex: 0 0 40px; }
 .indexed-row .thumb .thumb { position: absolute; width: 100%; height: 100%; }
+
+.manual-match > summary { padding: 12px 0; font-weight: 600; cursor: pointer; }
+.manual-match form { padding-block: 6px; }
+.manual-match small { color: var(--sub); }
+
+.memory-chip.anniversary { background: var(--active); color: var(--accent-text); }
+.memory-cover { display: inline-block; position: relative; width: 27px; height: 27px; border-radius: 7px; overflow: hidden; flex: none; }
+.memory-cover img { width: 100%; height: 100%; object-fit: cover; }

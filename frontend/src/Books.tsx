@@ -207,7 +207,7 @@ export function Sources({
     </Modal>
   );
 }
-const FOLIATE_FORMATS = new Set(["epub", "mobi", "azw3", "kf8", "fb2", "cbz"]);
+const FOLIATE_FORMATS = new Set(["epub", "mobi", "azw", "azw3", "kf8", "fb2", "cbz"]);
 
 export function Reader({ book, close }: { book: Item; close: () => void }) {
   const fmt = (book.format || "").toLowerCase();
@@ -279,25 +279,28 @@ function PlainReader({
   const [leading, setLeading] = usePreference("reading.leading", 1.85);
   const [page, setPage] = useState(1), [pages, setPages] = useState(1);
   const anchor = useRef(0);
+  const restoredScroll = useRef(-1);
   const touch = useRef<{ x:number; y:number } | null>(null);
   const suppress = useRef(0);
   function current() {
     return readingPosition(ref.current!, paged);
   }
-  function update() {
+  function update(userMoved = true) {
     const el = ref.current;
     if (!el?.clientWidth) return;
     setPage(1 + Math.round(el.scrollLeft / el.clientWidth));
     setPages(Math.max(1,Math.round(el.scrollWidth / el.clientWidth)));
-    anchor.current = current().start;
+    if (userMoved) anchor.current = current().start;
   }
   useLayoutEffect(() => { anchor.current = start; }, [body, chapter?.id, offset]);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || !body) return;
     function layout() {
+      if (!el!.clientWidth) return;
       restorePosition(el!, paged, anchor.current);
-      update();
+      restoredScroll.current = el!.scrollTop;
+      update(false);
     }
     layout();
     const resize = new ResizeObserver(layout);
@@ -355,7 +358,7 @@ function PlainReader({
     work.run(async () => {
       await write(
         base + "/progress",
-        { chapterId: chapter.id, offset: current().start, completed: false },
+        { chapterId: chapter.id, offset: anchor.current === Number.MAX_SAFE_INTEGER ? current().start : anchor.current, completed: false },
         "PUT",
         progress.data!.rev,
       );
@@ -522,7 +525,12 @@ function PlainReader({
             className={`reader reader-paper-${paperTheme} ${paged ? "reader-paged" : ""} ${immersive ? "is-focus" : ""}`}
             ref={ref}
             style={{ fontSize: font, lineHeight: leading, fontFamily: family }}
-            onScroll={update}
+            onScroll={e => {
+              if (!paged && e.currentTarget.scrollTop !== restoredScroll.current) {
+                restoredScroll.current = -1;
+                update();
+              }
+            }}
             onTouchStart={e => { touch.current = e.touches.length === 1 ? { x:e.touches[0].clientX,y:e.touches[0].clientY } : null; }}
             onTouchEnd={e => {
               if (!touch.current || !paged) return;

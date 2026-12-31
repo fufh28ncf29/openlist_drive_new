@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Check, Film, Play } from "lucide-react";
-import { type Entry, get, write } from "./api";
+import { type Entry, get, url, write } from "./api";
 import { LibraryThumb } from "./Media";
 import { Modal } from "./ui";
 import {
@@ -219,6 +219,47 @@ export function Organize({
     </Modal>
   );
 }
+type Candidate = {provider:string; externalId:string; title:string; year?:number; score:number};
+
+function ManualMatch({site,item,file,close}:{site:string;item:Item;file:string;close:()=>void}) {
+  const [request, setRequest] = useState("");
+  const choices = usePages<Candidate>(request);
+  const work = useWork();
+  return <details className="manual-match">
+    <summary>手动匹配影片</summary>
+    <form onSubmit={event => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget);
+      const q = field(data,"q").trim(), externalId = field(data,"externalId").trim();
+      if (!q && !externalId) return;
+      setRequest(url("/cinema/candidates", {siteId:site,q,year:field(data,"year") || undefined,
+        externalId:externalId || undefined, provider:field(data,"provider")}));
+    }}>
+      <label>在线来源<select name="provider">
+        <option value="tmdb">TMDB</option><option value="bangumi">Bangumi</option>
+        <option value="douban">豆瓣</option><option value="imdb">IMDb</option>
+      </select></label>
+      <label>匹配片名<input name="q" defaultValue={item.name} maxLength={512}/></label>
+      <label>上映年份<input type="number" name="year" min={1800} max={2200} defaultValue={item.year}/></label>
+      <label>外部 ID<input name="externalId"/></label>
+      <small>只向选定来源提交上面的查询条件。TMDB 需要先配置密钥。</small>
+      <button className="btn" type="submit">联网查找候选</button>
+    </form>
+    {choices.items.map(match => <button key={match.provider + match.externalId} type="button"
+      className="action" disabled={!file || work.busy} onClick={() => {
+        if (!confirm("应用所选候选资料并更新未锁定的影片信息？")) return;
+        void work.run(async () => {
+          await submit("/cinema/scrape",{fileIds:[file],providers:[match.provider],match,overwrite:true});
+          refresh("center");
+          close();
+        });
+      }}>{match.title} {match.year || ""} · {match.provider} {match.externalId}</button>)}
+    {choices.ready && !choices.items.length && <p>无匹配结果</p>}
+    {choices.footer}
+    {work.status}
+  </details>;
+}
+
 export function FilmDetails({
   item,
   open,
@@ -400,6 +441,7 @@ export function FilmDetails({
           </div>
         )}
         {episodes.footer}
+        {!personal && <ManualMatch site={site} item={item} file={id} close={close}/>}
 
         {edit && (
           <WorkForm

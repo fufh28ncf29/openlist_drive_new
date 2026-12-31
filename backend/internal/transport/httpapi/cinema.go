@@ -253,12 +253,34 @@ func (s *server) cinemaTitles(w response, r *http.Request, p []string, raw []byt
 		return
 	}
 	var list []c.Record
+	scopes := map[string]bool{l.ID: true}
 	if len(p) == 2 {
-		if !queryOK(q, "cursor, limit, libraryId, q, year, genre, watched, favorite, resume") {
+		if !queryOK(q, "cursor, limit, libraryId, q, year, genre, watched, favorite, resume, category") || q.Has("category") && !allowed("all, movies, series, anime, personal", q.Get("category")) {
 			w.fail(400, "invalid_request")
 			return
 		}
-		list, err = store.All[c.Record](ctx, s.Store, titles(l))
+		if category := q.Get("category"); category != "" {
+			libs, e := store.All[photos.Library](ctx, s.Store, libBucket(l.Root.Site))
+			if e != nil {
+				workError(w, e)
+				return
+			}
+			scopes = map[string]bool{}
+			for _, lib := range libs {
+				if lib.Root.Site != l.Root.Site || !cinemaLibrary(lib) || category != "all" && category != lib.Kind {
+					continue
+				}
+				scopes[lib.ID] = true
+				rows, e := store.All[c.Record](ctx, s.Store, titles(lib))
+				if e != nil {
+					workError(w, e)
+					return
+				}
+				list = append(list, rows...)
+			}
+		} else {
+			list, err = store.All[c.Record](ctx, s.Store, titles(l))
+		}
 	} else {
 		list = make([]c.Record, 1)
 		err = s.Store.Load(ctx, titles(l), p[2], &list[0])
@@ -267,7 +289,7 @@ func (s *server) cinemaTitles(w response, r *http.Request, p []string, raw []byt
 		workError(w, err)
 		return
 	}
-	for _, k := range []string{"favorite", "watched"} {
+	for _, k := range []string{"favorite", "watched", "resume"} {
 		if q.Has(k) && q.Get(k) != "true" && q.Get(k) != "false" {
 			w.fail(400, "invalid_request")
 			return
@@ -292,9 +314,18 @@ func (s *server) cinemaTitles(w response, r *http.Request, p []string, raw []byt
 		workError(w, err)
 		return
 	}
+	term := strings.ToLower(q.Get("q"))
+	var labels map[string]store.File
+	if term != "" || q.Has("favorite") {
+		labels, err = s.Store.VideoLabels(ctx, l.Root.Site)
+		if err != nil {
+			workError(w, err)
+			return
+		}
+	}
 	out := []c.Title{}
 	for _, v := range list {
-		if v.Library != l.ID {
+		if !scopes[v.Library] {
 			workError(w, os.ErrPermission)
 			return
 		}
@@ -324,6 +355,7 @@ func (s *server) cinemaTitles(w response, r *http.Request, p []string, raw []byt
 		watched := map[string]bool{}
 		all := len(v.Files) > 0
 		favorite := false
+		matched := strings.Contains(strings.ToLower(v.Name+" "+v.Original), term)
 		for _, fid := range v.Files {
 			flag := flags[fid]
 			if pt, ok := points[fid]; ok && !pt.Finished && !flag.Watched && pt.Position > 0 &&
@@ -333,10 +365,9 @@ func (s *server) cinemaTitles(w response, r *http.Request, p []string, raw []byt
 			}
 			watched[fid] = flag.Watched
 			all = all && flag.Watched
-			if q.Has("favorite") {
-				if f, e := s.Store.File(ctx, fid); e == nil && f.Favorite {
-					favorite = true
-				}
+			if f, ok := labels[fid]; ok {
+				matched = matched || strings.Contains(strings.ToLower(f.Name), term)
+				favorite = favorite || f.Favorite
 			}
 		}
 		v.Watched = all
@@ -360,13 +391,13 @@ func (s *server) cinemaTitles(w response, r *http.Request, p []string, raw []byt
 			w.send(200, "data", v.Title)
 			return
 		}
-		if q.Get("resume") == "true" && v.Resume == nil {
+		if q.Has("resume") && (q.Get("resume") == "true") != (v.Resume != nil) {
 			continue
 		}
 		if q.Has("year") && strconv.Itoa(v.Year) != q.Get("year") || q.Has("genre") && !slices.Contains(v.Genres, q.Get("genre")) || q.Has("watched") && strconv.FormatBool(all) != q.Get("watched") || q.Has("favorite") && strconv.FormatBool(favorite) != q.Get("favorite") {
 			continue
 		}
-		if strings.Contains(strings.ToLower(v.Name+" "+v.Original), strings.ToLower(q.Get("q"))) {
+		if matched {
 			out = append(out, v.Title)
 		}
 	}

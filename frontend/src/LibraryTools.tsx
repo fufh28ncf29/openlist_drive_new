@@ -14,6 +14,7 @@ export const periodName = (p: Period) =>
   new Date(p.start).toLocaleDateString("zh-CN", {
     year: "numeric",
     month: "long",
+    day: Date.parse(p.end) - Date.parse(p.start) < 2*86400000 ? "numeric" : undefined,
   });
 export function Timeline({
   library,
