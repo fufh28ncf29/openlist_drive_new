@@ -4,7 +4,7 @@
 
 **已完成专项架构审计（[PR #6](https://github.com/fufh28ncf29/openlist_drive_new/pull/6)）、P0-R1 / P0-R2 底层重构与 iOS LiveContainer 深度优化（[PR #7](https://github.com/fufh28ncf29/openlist_drive_new/pull/7)）、成熟组件吸纳 Wave 1（[PR #8](https://github.com/fufh28ncf29/openlist_drive_new/pull/8)）、Wave 2（[PR #9](https://github.com/fufh28ncf29/openlist_drive_new/pull/9)）、四中心拆队与基础侧车（[PR #10](https://github.com/fufh28ncf29/openlist_drive_new/pull/10)）、流式扫描/群晖密码钥匙串/Glass 侧车与大目录性能升级（[PR #11](https://github.com/fufh28ncf29/openlist_drive_new/pull/11) + [PR #12](https://github.com/fufh28ncf29/openlist_drive_new/pull/12)，四端测试版 [v0.3.0-device.13](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.13) `76b49b0`），以及本轮对照 `OpenListDrive-Glass` 与 `apple-design` / `ui-ux-pro-max` 双设计技能完成的四大媒体中心四端共用 UI 重构与成熟开源 UI 组件深度融入（详见 [CENTERS_UI_AUDIT.md](docs/CENTERS_UI_AUDIT.md)）。** 本轮未触发打包或新 Release；四端物理真机、真实云盘账号授权与生产群晖/远端站点仍待实机验收。
 
-## 四大媒体中心四端共用 UI 重构与成熟开源 UI 组件融入（`feat/unified-media-centers-ui`）
+## [PR #13](https://github.com/fufh28ncf29/openlist_drive_new/pull/13) · 四大媒体中心四端共用 UI 重构与成熟开源 UI 组件融入（合并提交 `36a06ad`）
 
 基于 `apple-design-skill` 与 `ui-ux-pro-max` 对照 ChatGPT 最新 `main` 与旧版 `OpenListDrive-Glass` 四大中心在性能、美观度与交互上的全面审计（完整对比与取舍矩阵见 [CENTERS_UI_AUDIT.md](docs/CENTERS_UI_AUDIT.md)），取其精华去其糟粕，重构为统一、高性能的四端共用 React UI（零后端破坏、零数据库迁移）：
 
@@ -13,7 +13,7 @@
 - **视界影院（[`CinemaCenterView.tsx`](frontend/src/centers/CinemaCenterView.tsx) + [`Cinema.tsx`](frontend/src/Cinema.tsx)）**：吸纳 Glass / Apple TV / Infuse 的巨幅 Hero Spotlight 精选横幅与待看精选横滑货架，将原全量 DOM 海报网格重构为 **`@tanstack/react-virtual` 60fps 虚拟化 2:3 海报墙**，并将影片详情升级为双栏海报详情页与可视化选集网格（同时保留 `<select aria-label="选集">`）。
 - **音乐中心（[`MusicCenterView.tsx`](frontend/src/centers/MusicCenterView.tsx) + [`Music.tsx`](frontend/src/Music.tsx)）**：采用 `@radix-ui/react-tabs` 提供「全部歌曲 / 沉浸歌词 / 专辑 / 歌手」四视图，曲目列表全量虚拟化并配动态 EQ 播放指示，沉浸歌词舞台支持封面光晕与双语滚屏点击跳转；彻底替换裸露的原生 `<audio controls>`，改为单一 `<audio>` 共享驱动的 Apple Music 悬浮迷你条 + Radix 进度滑块，杜绝多音频重叠。
 - **图书中心（[`BooksCenterView.tsx`](frontend/src/centers/BooksCenterView.tsx) + [`Books.tsx`](frontend/src/Books.tsx)）**：新增格式分类快速筛选分段器与 **`@tanstack/react-virtual` 虚拟化精装书架**，为无封面图书生成 6 套 WCAG AAA 精装布面书脊（实测对比度 9.81:1–12.34:1），并为轻量文本阅读器新增持久化「纸白 / 羊皮纸（11.37:1）/ 深墨（14.11:1）」三色纸张主题。
-- **Apple HIG 视觉合规与无障碍**：所有新增语义色与书脊/纸张配色经 `apple-design-skill/scripts/contrast.mjs` 实测 16/16 达标（5.02:1–14.11:1），仅导航/悬浮层使用 Liquid Glass 而内容层保持纯色高对比，完整支持 `prefers-reduced-transparency` / `prefers-contrast: more` / `prefers-reduced-motion`，全仓 `frontend/src/` 扫描验证 **0 个 Emoji 图标**。
+- **Apple HIG 视觉合规与自动化 CI 证据**：16/16 新增语义色与书脊/纸张配色经 `apple-design-skill/scripts/contrast.mjs` 实测达标（5.02:1–14.11:1），仅导航/悬浮层使用 Liquid Glass 而内容层保持纯色高对比，完整支持 `prefers-reduced-transparency` / `prefers-contrast: more` / `prefers-reduced-motion`，全仓 `frontend/src/` Emoji 图标为 **0**；[Linked OpenList](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52891153967)（`e06e909`，3m55s）全部通过（真实官方 OpenList 94/94 驱动 + `tsc --noEmit` + 3/3 真实内核 Playwright + **31/31** 模拟 Playwright 含 `390×844` 移动端零溢出），本地 `go test ./...` 与打包测试 11/11 全通过。
 
 ## [PR #11](https://github.com/fufh28ncf29/openlist_drive_new/pull/11) & [PR #12](https://github.com/fufh28ncf29/openlist_drive_new/pull/12) · 体验重构、大目录性能、群晖密码直连与 Glass 侧车完整移植
 
