@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/cloudfiles"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/tools"
 	"io"
 	"mime"
@@ -79,6 +80,7 @@ func New(c Config) (*server, error) {
 		return nil, err
 	}
 	s.restoreCredentials()
+	s.restoreCloud()
 	return s, nil
 }
 
@@ -204,6 +206,7 @@ func (s *server) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		s.idempotent(w, r)
 	case "/v1/status":
 		caps := map[string]bool{"persistentCredentials": s.vault.provider != nil, "localKernel": s.LocalKernel, "nativePlayer": NativeLaunch != nil || mpvPath() != "", "systemSQLite": runtime.GOOS == "ios", "desktopMounts": runtime.GOOS != "ios" && runtime.GOOS != "android", "range": true, "rclone": false, "ffmpeg": false, "ffprobe": false, "trash": false, "versions": false, "webdav": true, "siteReadOnly": true, "openlistShares": true, "remoteLyrics": true, "bookSources": true, "nas": true}
+		caps["cloudFiles"] = cloudfiles.Available()
 		for _, t := range tools.List() {
 			caps[t.Name] = t.Available
 		}

@@ -25,6 +25,9 @@ var (
 	getInfo     = cld.NewProc("CfGetPlaceholderInfo")
 	openLocked  = cld.NewProc("CfOpenFileWithOplock")
 	closeLocked = cld.NewProc("CfCloseHandle")
+	reference   = cld.NewProc("CfReferenceProtectedHandle")
+	releaseRef  = cld.NewProc("CfReleaseProtectedHandle")
+	rawHandle   = cld.NewProc("CfGetWin32HandleFromProtectedHandle")
 	setPin      = cld.NewProc("CfSetPinState")
 	hydrate     = cld.NewProc("CfHydratePlaceholder")
 	dehydrate   = cld.NewProc("CfDehydratePlaceholder")
@@ -32,7 +35,7 @@ var (
 )
 
 func Available() bool {
-	for _, p := range []*windows.LazyProc{register, rootInfo, connect, disconnect, createFiles, getInfo, openLocked, closeLocked, setPin, hydrate, dehydrate, execute} {
+	for _, p := range []*windows.LazyProc{register, rootInfo, connect, disconnect, createFiles, getInfo, openLocked, closeLocked, reference, releaseRef, rawHandle, setPin, hydrate, dehydrate, execute} {
 		if p.Find() != nil {
 			return false
 		}
@@ -44,7 +47,7 @@ func Available() bool {
 func hr(p *windows.LazyProc, args ...uintptr) error {
 	h, _, _ := p.Call(args...)
 	if int32(h) < 0 {
-		return fmt.Errorf("cfapi: 0x%08x", uint32(h))
+		return fmt.Errorf("%s: 0x%08x", p.Name, uint32(h))
 	}
 	return nil
 }
@@ -278,6 +281,18 @@ func (r *connection) Change(rel, identity, action string, size int64) error {
 		return err
 	}
 	defer closeLocked.Call(uintptr(h))
+	// The protected handle is opaque. Borrow the underlying Win32 handle
+	// while holding a reference so an oplock break cannot close it mid-call.
+	ok, _, _ := reference.Call(uintptr(h))
+	if byte(ok) == 0 {
+		return ErrConflict
+	}
+	defer releaseRef.Call(uintptr(h))
+	raw, _, _ := rawHandle.Call(uintptr(h))
+	if raw == 0 || raw == ^uintptr(0) {
+		return ErrConflict
+	}
+	h = windows.Handle(raw)
 	return change(action, size, func() (Info, error) {
 		return r.info(h, identity)
 	}, func(pin bool) error {

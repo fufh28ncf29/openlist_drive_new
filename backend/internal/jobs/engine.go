@@ -170,7 +170,7 @@ func (e *Engine) save(t *Task, state string, extra ...store.Change) error {
 		}
 	}
 	// Replaying a non-idempotent remote write could issue it twice.
-	if j.Kind == "download.add" || j.Kind == "download.action" || j.Kind == "nas.container" {
+	if j.Kind == "cloud.copy" || j.Kind == "download.add" || j.Kind == "download.action" || j.Kind == "nas.container" {
 		j.Actions = []string{}
 		if j.Problem != nil {
 			j.Problem.Retryable = false

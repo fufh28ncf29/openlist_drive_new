@@ -29,6 +29,7 @@ import (
 )
 
 type workState struct {
+	cloud           cloudRegistry
 	watchCancel     context.CancelFunc
 	watchDone       chan struct{}
 	nas             nas.Manager
@@ -95,6 +96,7 @@ func (s *server) Close() {
 	close(s.clock.stop)
 	<-s.clock.done
 	s.work.engine.Close()
+	s.work.cloud.close("")
 }
 
 func workMethods(p string) string {
@@ -124,6 +126,8 @@ func workMethods(p string) string {
 		return methods
 	}
 	switch p {
+	case "/v1/cloud-files":
+		return "GET, POST"
 	case "/v1/jobs":
 		return "GET"
 	case "/v1/uploads", "/v1/folder-downloads", "/v1/index/scans", "/v1/files/operations", "/v1/directories", "/v1/transfers":
@@ -215,6 +219,10 @@ func (s *server) workRequest(w response, r *http.Request) {
 		return
 	}
 	key = r.URL.Path + "\x00" + key
+	if parts[0] == "cloud-files" && r.Method == "GET" {
+		s.cloudStatus(w, r)
+		return
+	}
 	if desktopMountMethods(parts) != "" {
 		s.desktopMountRequest(w, r, parts)
 		return
