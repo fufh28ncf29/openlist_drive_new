@@ -1241,6 +1241,93 @@ test("NAS Add dialog supports direct password login, remember-me, and immediate 
   }
 });
 
+test("unified 4-platform media centers UI, command palette & responsive layouts", async ({
+  page: p,
+}) => {
+  // 1. cmdk Command Palette (Ctrl+J) navigates to Music Center without disturbing Ctrl+K search
+  await p.keyboard.press("Control+j");
+  const palette = p.getByRole("dialog", { name: "快捷命令" });
+  await expect(palette).toBeVisible();
+  await palette.getByText("音乐中心", { exact: true }).click();
+  await expect(p.locator(".music-center-wrap")).toBeVisible();
+
+  // 2. Music Center: virtualized track list -> mini-player -> Radix tabs (Immersive / Albums / Artists / Songs)
+  await expect(p.locator(".collection.music .music-row").first()).toBeVisible();
+  await p.locator(".collection.music .music-row-main").first().click();
+  await expect(p.locator(".audio-bar.mini-player")).toBeVisible();
+  await expect(p.getByRole("slider", { name: "曲目进度" })).toBeVisible();
+
+  await p.getByRole("tab", { name: /沉浸歌词/ }).click();
+  await expect(p.locator(".music-stage")).toBeVisible();
+  await expect(p.locator(".lyrics-shell.immersive")).toBeVisible();
+
+  await p.getByRole("tab", { name: /专辑/ }).click();
+  await expect(p.locator(".music-album-card").first()).toBeVisible();
+
+  await p.getByRole("tab", { name: /歌手/ }).click();
+  await expect(p.locator(".music-artist-card").first()).toBeVisible();
+
+  await p.getByRole("tab", { name: /全部歌曲/ }).click();
+  await expect(p.locator(".collection.music .music-row").first()).toBeVisible();
+
+  // 3. Cinema Center: Spotlight hero, virtualized poster wall & poster-hero details sheet
+  await button(p, "视界影院").click();
+  await expect(p.locator(".cinema-hero")).toBeVisible();
+  await expect(p.locator(".collection.movies .library-card").first()).toBeVisible();
+  await button(p, "影片详情").click();
+  await expect(p.locator(".film-detail-hero")).toBeVisible();
+  await p.keyboard.press("Escape");
+
+  // 4. Photos Center: granularity segmented control (Day / Month / Year) + Radix density slider
+  await button(p, "时光相册").click();
+  await expect(p.locator(".collection.photos")).toBeVisible();
+  await expect(p.getByRole("slider", { name: "相册缩略图大小" })).toBeVisible();
+  await button(p, "按月").click();
+  await expect(button(p, "按月")).toHaveAttribute("aria-pressed", "true");
+  await button(p, "按年").click();
+  await expect(button(p, "按年")).toHaveAttribute("aria-pressed", "true");
+  await button(p, "按日").click();
+  await expect(button(p, "按日")).toHaveAttribute("aria-pressed", "true");
+
+  // 5. Books Center: virtualized cloth hardcover spines & 3-theme PlainReader
+  await button(p, "图书中心").click();
+  const docsLib = p
+    .getByLabel("媒体目录")
+    .locator("option")
+    .filter({ hasText: "/文档资料" })
+    .first();
+  await expect(docsLib).toBeAttached();
+  const docsVal = await docsLib.getAttribute("value");
+  if (docsVal) await p.getByLabel("媒体目录").selectOption(docsVal);
+  await expect(p.locator(".collection.books .book-cover").first()).toBeVisible();
+  await p.getByText("旅行笔记", { exact: true }).click();
+  await expect(p.locator(".reader")).toBeVisible();
+  await button(p, "羊皮纸").click();
+  await expect(p.locator(".reader.reader-paper-sepia")).toBeVisible();
+  await button(p, "深墨").click();
+  await expect(p.locator(".reader.reader-paper-night")).toBeVisible();
+  await button(p, "纸白").click();
+  await expect(p.locator(".reader.reader-paper-paper")).toBeVisible();
+  await p.keyboard.press("Escape");
+
+  // 6. Mobile responsive overflow check (390x844) across all 4 redesigned centers
+  await p.setViewportSize({ width: 390, height: 844 });
+  await fits(p);
+  await button(p, "媒体").click();
+  await p.getByRole("dialog").getByRole("button", { name: "视界影院" }).click();
+  await expect(p.locator(".cinema-hero")).toBeVisible();
+  await fits(p);
+  await button(p, "媒体").click();
+  await p.getByRole("dialog").getByRole("button", { name: "音乐中心" }).click();
+  await p.getByRole("tab", { name: /沉浸歌词/ }).click();
+  await expect(p.locator(".music-stage")).toBeVisible();
+  await fits(p);
+  await button(p, "媒体").click();
+  await p.getByRole("dialog").getByRole("button", { name: "时光相册" }).click();
+  await expect(p.locator(".collection.photos")).toBeVisible();
+  await fits(p);
+});
+
 test("direct WebDAV login and browsing do not require OpenList management", async ({ page: p }) => {
   const dav = createServer((req, res) => {
     if (req.method !== "PROPFIND" || req.url !== "/dav/" ||
