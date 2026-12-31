@@ -1,7 +1,7 @@
 name: Platform adapters
 on:
   push:
-    paths: ['backend/internal/cloudfiles/**','backend/internal/tools/**','backend/internal/media/**','backend/internal/secrets/**','backend/internal/kernel/ios/**','backend/mobile/**','.github/workflows/platforms.yml']
+    paths: ['backend/internal/runtime/cloud_windows_test.go','backend/internal/transport/httpapi/cloud_files.go','backend/internal/cloudfiles/**','backend/internal/tools/**','backend/internal/media/**','backend/internal/secrets/**','backend/internal/kernel/ios/**','backend/mobile/**','.github/workflows/platforms.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -39,5 +39,5 @@ jobs:
             export CGO_LDFLAGS="$CGO_CFLAGS -lsqlite3"
             go build -tags nodynamic,openlist_embedded,drive_cgo -buildmode=c-archive -o "$RUNNER_TEMP/bridge.a" ./mobile/cbridge
           else
-            go test -run 'TestSealedRestartLogout|TestLockKernelFailureAndShutdown' ./internal/runtime
+            go test -v -timeout 4m -run 'TestWindowsCloudDrive|TestSealedRestartLogout|TestLockKernelFailureAndShutdown' ./internal/runtime
           fi

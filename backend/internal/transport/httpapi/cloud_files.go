@@ -122,6 +122,12 @@ func (s *server) connectCloud(m cloudMount, create bool) (cloudfiles.Root, error
 	if err != nil {
 		return nil, err
 	}
+	if err = r.Watch(func(ctx context.Context, rel, action string) {
+		s.shellCloudChange(ctx, m, r, rel, action)
+	}); err != nil {
+		r.Close()
+		return nil, err
+	}
 	if reg.roots == nil {
 		reg.roots = make(map[string]cloudfiles.Root)
 	}
@@ -442,4 +448,31 @@ func (s *server) copyCloudEdit(ctx context.Context, c openlist.Client, req strin
 		return jobs.Conflict
 	}
 	return s.refresh(ctx, c, m.Site, path.Dir(dst), req)
+}
+
+func (s *server) shellCloudChange(parent context.Context, m cloudMount, root cloudfiles.Root, rel, action string) {
+	f, err := s.Store.ByPath(parent, m.Site, path.Join(m.Path, rel))
+	if err != nil || f.Kind == "folder" || !m.contains(f) || m.relative(f) != rel {
+		return
+	}
+	size, err := cloudSize(f)
+	if err != nil {
+		return
+	}
+	token := m.token(f)
+	info, err := root.Inspect(rel, token)
+	if err != nil || info.Dirty() || action == "release" && (!info.Unpinned || info.OnDisk == 0) || action == "pin" && (!info.Pinned || info.OnDisk >= size) {
+		return
+	}
+	env, ctx, done, err := s.environment(parent, map[string]string{m.Site: m.Owner})
+	if err != nil {
+		return
+	}
+	defer done()
+	if verifyCloud(ctx, env.Clients[m.Site], f, size) != nil || ctx.Err() != nil {
+		return
+	}
+	if root.Change(rel, token, "shell."+action, size) == nil {
+		_ = s.Bus.Publish("cloud.changed", "", map[string]string{"siteId": m.Site, "fileId": f.ID})
+	}
 }

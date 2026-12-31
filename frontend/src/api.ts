@@ -433,6 +433,7 @@ export function subscribe(onStatus: (online: boolean) => void) {
         }
         const keys: Record<string, string[]> = {
           job: ["jobs"],
+          cloud: ["cloud-files"],
           files: ["files", "favorites"],
           index: ["files", "dir-status"],
           library: ["libraries", "center"],

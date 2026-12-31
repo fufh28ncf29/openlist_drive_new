@@ -1,0 +1,95 @@
+//go:build windows && amd64 && !openlist_embedded
+
+package runtime_test
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+	"unsafe"
+
+	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/jobs"
+	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/store"
+	"golang.org/x/sys/windows"
+)
+
+func TestWindowsCloudDrive(t *testing.T) {
+	remote := t.TempDir()
+	if err := os.Mkdir(filepath.Join(remote, "docs"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	content := strings.Repeat("cloud", 4096)
+	mustWrite(t, remote, "docs/test.txt", content)
+	f := fixtureAt(t, remote)
+	first := func(dir string) store.File {
+		var page struct{ Items []store.File }
+		f.call("GET", "/files?siteId="+f.site+"&path="+dir, "", 200, &page)
+		if len(page.Items) != 1 {
+			t.Fatal("unexpected listing", len(page.Items))
+		}
+		return page.Items[0]
+	}
+	type view struct {
+		State, RootID string
+		OnDiskBytes   int64
+	}
+	status := func(file store.File) view {
+		var v view
+		f.call("GET", "/cloud-files?siteId="+f.site+"&fileId="+file.ID, "", 200, &v)
+		return v
+	}
+	body := func(file store.File, action string) string {
+		return fmt.Sprintf(`{"fileId":%q,"rev":%q,"action":%q,"confirm":true}`, file.ID, file.Rev, action)
+	}
+	folder := first("/")
+	f.run("/cloud-files", body(folder, "register"))
+	file := first("/docs")
+	v := status(file)
+	if v.State != "online" || len(v.RootID) != 64 || v.OnDiskBytes != 0 {
+		t.Fatal("initial state", v)
+	}
+	dir := filepath.Join(f.home, "CloudFiles", v.RootID)
+	t.Cleanup(func() {
+		_ = f.app.Stop()
+		name, _ := windows.UTF16PtrFromString(dir)
+		windows.NewLazySystemDLL("cldapi.dll").NewProc("CfUnregisterSyncRoot").Call(uintptr(unsafe.Pointer(name)))
+	})
+	f.run("/cloud-files", body(file, "pin"))
+	if v = status(file); v.State != "pinned" || v.OnDiskBytes == 0 {
+		t.Fatal("pinned", v)
+	}
+	mustRead(t, dir, file.Name, content)
+	f.run("/cloud-files", body(file, "release"))
+	f.restart()
+	if v = status(file); v.State != "online" || v.OnDiskBytes != 0 {
+		t.Fatal("after restart", v)
+	}
+	mustRead(t, dir, file.Name, content)
+	mustWrite(t, dir, file.Name, "external edit")
+	if v = status(file); v.State != "dirty" {
+		t.Fatal("edits were not detected", v)
+	}
+	var attempt jobs.Job
+	f.call("POST", "/cloud-files", body(file, "release"), 202, &attempt)
+	for i := 0; i < 100; i++ {
+		f.call("GET", "/jobs/"+attempt.ID, "", 200, &attempt)
+		if attempt.State == "failed" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if attempt.State != "failed" {
+		t.Fatal("dirty release must fail", attempt.State)
+	}
+	mustRead(t, dir, file.Name, "external edit")
+	copyJob := f.run("/cloud-files", body(file, "copy"))
+	mustRead(t, remote, "docs/test (本地编辑-"+copyJob.ID+").txt", "external edit")
+	mustRead(t, remote, "docs/test.txt", content)
+	f.run("/cloud-files", body(folder, "pause"))
+	if status(folder).State != "paused" {
+		t.Fatal("pause did not persist")
+	}
+}
