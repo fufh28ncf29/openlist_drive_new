@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { CalendarDays, Search, Heart, EyeOff, Check, X } from "lucide-react";
 import { IconButton, Modal } from "./ui";
-import { url, write } from "./api";
+import { url, write, waitJob, type Job } from "./api";
 import { usePages, useWork, refresh } from "./workspace";
 import type { Item, Kind } from "./Center";
 export type Period = {
@@ -90,6 +90,7 @@ export function Filters({
         ]
       : kind === "movies"
         ? [
+            ["resume", "继续观看"],
             ["seen", "已看"],
             ["new", "未看"],
             ["favorite", "已收藏"],
@@ -172,6 +173,12 @@ export function PhotoActions({
         <EyeOff size={16} />
         {hidden ? "恢复显示" : "隐藏"}
       </button>
+      <button className="btn" disabled={busy} onClick={() => void run(async () => {
+        const task = await write<Job>("/photos/metadata", { mode: "exif", photoIds: items.map(item => item.id) });
+        await waitJob(task);
+        refresh("center", "pages");
+        clear();
+      })}>读取 EXIF</button>
       <IconButton icon={X} label="取消选择" onClick={clear} />
       {status}
     </>

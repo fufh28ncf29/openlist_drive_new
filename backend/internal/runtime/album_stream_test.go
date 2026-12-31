@@ -126,6 +126,9 @@ func TestVisiblePreviewUsesProviderAndDisk(t *testing.T) {
 		case "/api/fs/get":
 			_, _ = w.Write([]byte(`{"code":200,"data":{"name":"IMG.jpg","thumb":"/small.jpg"}}`))
 		case "/small.jpg":
+			if r.Header.Get("Authorization") != "" {
+				t.Error("provider thumbnail leaked a bearer token")
+			}
 			provider.Add(1)
 			w.Header().Set("Content-Type", "image/jpeg")
 			_, _ = w.Write(raw.Bytes())

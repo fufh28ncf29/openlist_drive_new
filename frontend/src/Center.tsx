@@ -75,6 +75,7 @@ export type Item = {
   summary?: string;
   genres?: string[];
   watched?: boolean;
+  resume?: { fileId: string; positionMs: number; durationMs: number; updatedAt: string };
   id: string;
   rev: string;
   fileId?: string;
@@ -284,6 +285,7 @@ export function Center({
       kind: ["still", "live", "video"].includes(filter) ? filter : undefined,
       favorite: filter === "favorite" ? "true" : undefined,
       hidden: filter === "hidden" ? "true" : undefined,
+      resume: filter === "resume" ? "true" : undefined,
       watched:
         filter === "seen" ? "true" : filter === "new" ? "false" : undefined,
     }),

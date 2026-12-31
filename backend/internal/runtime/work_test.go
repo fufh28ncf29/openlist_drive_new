@@ -39,6 +39,9 @@ func fixtureWithRenameFault(t *testing.T, remote, reject string) *fixture {
 func fixtureWithHook(t *testing.T, remote, reject string, hook func(http.ResponseWriter, *http.Request) bool) *fixture {
 	f := &fixture{t: t, home: t.TempDir(), local: t.TempDir(), remote: remote}
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/small.jpg" && hook != nil && hook(w, r) {
+			return
+		}
 		if r.Header.Get("Authorization") != "mock" {
 			w.WriteHeader(403)
 			return

@@ -254,7 +254,7 @@ func (s *server) cinemaTitles(w response, r *http.Request, p []string, raw []byt
 	}
 	var list []c.Record
 	if len(p) == 2 {
-		if !queryOK(q, "cursor, limit, libraryId, q, year, genre, watched, favorite") {
+		if !queryOK(q, "cursor, limit, libraryId, q, year, genre, watched, favorite, resume") {
 			w.fail(400, "invalid_request")
 			return
 		}
@@ -281,6 +281,16 @@ func (s *server) cinemaTitles(w response, r *http.Request, p []string, raw []byt
 				return
 			}
 		}
+	}
+	flags, err := store.FileRecords[c.Watched](ctx, s.Store, l.Root.Site, cinemaBucket(l.Root.Site, "watched"))
+	if err != nil {
+		workError(w, err)
+		return
+	}
+	points, err := store.FileRecords[c.Resume](ctx, s.Store, l.Root.Site, "media:progress")
+	if err != nil {
+		workError(w, err)
+		return
 	}
 	out := []c.Title{}
 	for _, v := range list {
@@ -315,10 +325,11 @@ func (s *server) cinemaTitles(w response, r *http.Request, p []string, raw []byt
 		all := len(v.Files) > 0
 		favorite := false
 		for _, fid := range v.Files {
-			var flag c.Watched
-			if err = s.Store.Load(ctx, cinemaBucket(l.Root.Site, "watched"), fid, &flag); err != nil && !errors.Is(err, sql.ErrNoRows) {
-				workError(w, err)
-				return
+			flag := flags[fid]
+			if pt, ok := points[fid]; ok && !pt.Finished && !flag.Watched && pt.Position > 0 &&
+				(pt.Duration == 0 || pt.Position < pt.Duration) && (v.Resume == nil || pt.Updated > v.Resume.Updated) {
+				pt.File = fid
+				v.Resume = &pt
 			}
 			watched[fid] = flag.Watched
 			all = all && flag.Watched
@@ -349,6 +360,9 @@ func (s *server) cinemaTitles(w response, r *http.Request, p []string, raw []byt
 			w.send(200, "data", v.Title)
 			return
 		}
+		if q.Get("resume") == "true" && v.Resume == nil {
+			continue
+		}
 		if q.Has("year") && strconv.Itoa(v.Year) != q.Get("year") || q.Has("genre") && !slices.Contains(v.Genres, q.Get("genre")) || q.Has("watched") && strconv.FormatBool(all) != q.Get("watched") || q.Has("favorite") && strconv.FormatBool(favorite) != q.Get("favorite") {
 			continue
 		}
@@ -356,7 +370,12 @@ func (s *server) cinemaTitles(w response, r *http.Request, p []string, raw []byt
 			out = append(out, v.Title)
 		}
 	}
-	slices.SortFunc(out, func(a, b c.Title) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(out, func(a, b c.Title) int {
+		if q.Get("resume") == "true" && a.Resume != nil && b.Resume != nil {
+			return strings.Compare(b.Resume.Updated, a.Resume.Updated)
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
 	pageOf(w, r, out)
 }
 
