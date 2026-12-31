@@ -378,6 +378,11 @@ const kinds: Record<string, string> = {
   "download.submit": "离线下载",
   "download.action": "下载控制",
   "nas.container": "容器操作",
+  "cloud.register": "连接资源管理器",
+  "cloud.pause": "暂停按需读取",
+  "cloud.pin": "固定离线",
+  "cloud.release": "释放空间",
+  "cloud.copy": "上传编辑副本",
   "folder.download": "下载文件夹",
   "files.rename": "重命名",
   "files.move": "移动文件",
@@ -444,6 +449,9 @@ export function Tasks({ notify }: { notify: (s: string) => void }) {
               <div className="flex-1">
                 <strong>{kinds[j.kind] ?? j.kind}</strong>
                 <small>{date(j.createdAt)}</small>
+                {j.state === "failed" && j.problem?.code.startsWith("cloud_") && (
+                  <small role="alert">{j.problem.message}</small>
+                )}
                 {j.folder && <small className="break-all select-text">{j.folder}</small>}
                 {j.state === "running" && (
                   <progress

@@ -31,6 +31,11 @@ type Problem struct {
 	Message   string `json:"message"`
 	Retryable bool   `json:"retryable"`
 }
+
+// Only explicitly classified failures may cross the API boundary. Never
+// serialize a driver error, which can contain a private path or URL.
+func (p *Problem) Error() string { return p.Code }
+
 type Result struct {
 	Before  string   `json:"before,omitempty"`
 	After   string   `json:"after,omitempty"`
@@ -170,7 +175,7 @@ func (e *Engine) save(t *Task, state string, extra ...store.Change) error {
 		}
 	}
 	// Replaying a non-idempotent remote write could issue it twice.
-	if j.Kind == "download.add" || j.Kind == "download.action" || j.Kind == "nas.container" {
+	if j.Kind == "cloud.copy" || j.Kind == "download.add" || j.Kind == "download.action" || j.Kind == "nas.container" {
 		j.Actions = []string{}
 		if j.Problem != nil {
 			j.Problem.Retryable = false
@@ -439,6 +444,10 @@ func (e *Engine) execute(id string) {
 	} else if err != nil {
 		state = "failed"
 		current.Job.Problem = &Problem{"operation_failed", "Operation failed. Inspect results before retry.", true}
+		var problem *Problem
+		if errors.As(err, &problem) {
+			current.Job.Problem = problem
+		}
 		for _, r := range current.Results {
 			if r.Outcome == "ok" {
 				state = "partial"

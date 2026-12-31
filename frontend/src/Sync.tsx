@@ -1,3 +1,4 @@
+import { CloudRoots, hasCloudFiles } from "./CloudFiles";
 import { useEffect, useState } from "react";
 import { ArrowRightLeft, FolderSync, Plus } from "lucide-react";
 import { write, type Job } from "./api";
@@ -496,6 +497,7 @@ export function Sync({
       <div className="scroll">
         <div className="work-stack">
           {work.status}
+          {hasCloudFiles() && <CloudRoots key={site} site={site} />}
           {list.map((v) => (
             <section className="work-block" key={v.id}>
               <div className="work-row">

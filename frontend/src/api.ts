@@ -270,6 +270,8 @@ export const sleep = (ms: number) =>
 export async function waitJob(job: Job, signal?: AbortSignal) {
   for (let i = 0; i < 180; i++) {
     if (job.state === "succeeded") return job;
+    if (job.state === "failed" && job.problem?.code.startsWith("cloud_"))
+      throw Error(job.problem.message);
     if (["partial", "cancelled", "failed"].includes(job.state))
       throw Error(
         job.state === "partial"
@@ -433,6 +435,7 @@ export function subscribe(onStatus: (online: boolean) => void) {
         }
         const keys: Record<string, string[]> = {
           job: ["jobs"],
+          cloud: ["cloud-files"],
           files: ["files", "favorites"],
           index: ["files", "dir-status"],
           library: ["libraries", "center"],

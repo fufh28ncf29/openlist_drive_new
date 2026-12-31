@@ -1,3 +1,4 @@
+mod cloud_files;
 mod host;
 mod media;
 mod span;
@@ -69,7 +70,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![bootstrap, startup_verified])
+        .invoke_handler(tauri::generate_handler![bootstrap, startup_verified, cloud_files::show_cloud_root])
         .register_asynchronous_uri_scheme_protocol("drive-media", |ctx, request, responder| {
             let info = ctx.app_handle().state::<Runtime>().info.clone();
             tauri::async_runtime::spawn(async move {

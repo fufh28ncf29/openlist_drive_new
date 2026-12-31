@@ -57,6 +57,8 @@ func (s *server) prepare(ctx context.Context, parts []string, raw []byte) (jobs.
 	var ids []string
 	var input any
 	switch parts[0] {
+	case "cloud-files":
+		return s.prepareCloud(ctx, raw)
 	case "folder-downloads":
 		var v folderRequest
 		if wire.Object(raw, &v) != nil || v.ID == "" || v.Rev == "" {
@@ -232,6 +234,8 @@ func (s *server) dispatch(parent context.Context, t jobs.Task, report jobs.Repor
 		_ = s.Bus.Publish("files.changed", t.Job.ID, map[string]string{"siteId": p.Site})
 	}
 	switch t.Job.Kind {
+	case "cloud.register", "cloud.pause", "cloud.pin", "cloud.release", "cloud.copy":
+		return cloudProblem(s.runCloud(ctx, env.Clients[t.Job.Site], t, report))
 	case "folder.download":
 		return s.downloadFolder(ctx, env, t, report)
 	case "nas.container":
