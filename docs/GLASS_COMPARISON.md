@@ -2,14 +2,14 @@
 
 **2026-12-30 代码快照** · [项目要求](../AGENTS.md) · [四大中心 UI 对比与重构](CENTERS_UI_AUDIT.md) · [成熟项目吸纳清单](MATURE_COMPONENTS_SCAN.md) · [按编号接手任务](ROADMAP.md) · [当前进度](../PROGRESS.md)
 
-[PR #11](https://github.com/fufh28ncf29/openlist_drive_new/pull/11) + [PR #12](https://github.com/fufh28ncf29/openlist_drive_new/pull/12) 接续 [PR #10](https://github.com/fufh28ncf29/openlist_drive_new/pull/10) 与 Wave 1 / Wave 2：四大中心全部改为边扫边显流式入库并带实时进度与取消；群晖/NAS 管理补齐添加/编辑弹窗账号密码与 OTP 直输、本机系统钥匙串加密持久保存与重启自动重连；完整移植 Glass `media-sidecars.json`（含剧集根 NFO、缩略图/粉丝图隐藏与子目录封面）与 `personal.mjs` 个人视频本地 12% 抽帧补齐 NFO/海报；大目录补齐 SQLite 覆盖索引、120s/64 MiB 放宽、单飞/SWR/首千项即显与缩略图并发限流；界面按 Apple Design HIG 与 UI/UX Pro Max 升级。以上均已通过自动化验收与四端同源打包，物理设备实测另验。
+[PR #13](https://github.com/fufh28ncf29/openlist_drive_new/pull/13) 接续 [PR #11](https://github.com/fufh28ncf29/openlist_drive_new/pull/11) + [PR #12](https://github.com/fufh28ncf29/openlist_drive_new/pull/12)、[PR #10](https://github.com/fufh28ncf29/openlist_drive_new/pull/10) 与 Wave 1 / Wave 2：在既有流式边扫边显、群晖密码/钥匙串直连、Glass `media-sidecars.json` 与 `personal.mjs` 侧车/个人视频抽帧、大目录性能升级之上，基于 `apple-design` 与 `ui-ux-pro-max` 双设计技能重构四端共用四大媒体中心 UI，并直接融入 `sonner`、`cmdk`、`@radix-ui/react-slider`、`@radix-ui/react-tabs` 与全中心 `@tanstack/react-virtual`（详见 [CENTERS_UI_AUDIT.md](CENTERS_UI_AUDIT.md)）。以上均已通过自动化验收与四端同源打包（[v0.3.0-device.14](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.14)），物理设备实测另验。
 
-New 已将四端的页面、接口和主要业务集中到 React 与 Go。现已先后完成 Wave 1、Wave 2、PR #10 及 PR #11/#12 的全部核心能力移植与体验重构。**若日常依赖 Windows 原生资源管理器 CFAPI 占位符、跨页后台锁屏音乐或桌面托盘常驻，先保留旧版和旧数据。**
+New 已将四端的页面、接口和主要业务集中到 React 与 Go。现已先后完成 Wave 1、Wave 2、PR #10、PR #11/#12 与 PR #13 的全部核心能力移植与四端 UI 重构。**若日常依赖 Windows 原生资源管理器 CFAPI 占位符、跨页后台锁屏音乐或桌面托盘常驻，先保留旧版和旧数据。**
 
 | 核对对象 | 基线 | 证据范围 |
 | --- | --- | --- |
-| New 源码 | `main`（含 PR #8–#12） | P0 共享代码、P0-R1/R2 完整 94 驱动、P1-01/P1-02、Wave 1 + Wave 2、PR #10 及 PR #11/#12 流式扫描、NAS 密码/钥匙串、Glass 侧车与大目录性能全部验证，详见 [当前进度](../PROGRESS.md) |
-| New 实机包 | [v0.3.0-device.13](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.13) · `76b49b0` | 四端同源 12 份附件完整发布（Windows 180.1 MiB / macOS 435.5 MiB / Android 158.6 MiB / iOS 52.1 MiB），包含全部 Wave 1 + Wave 2 + PR #10–#12 能力 |
+| New 源码 | `main`（含 PR #8–#13） | P0 共享代码、P0-R1/R2 完整 94 驱动、P1-01/P1-02、Wave 1 + Wave 2、PR #10–#12 流式扫描/NAS 密码钥匙串/Glass 侧车/大目录性能，及 PR #13 四大媒体中心统一 UI 重构全部验证，详见 [当前进度](../PROGRESS.md) |
+| New 实机包 | [v0.3.0-device.14](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.14) · `bff93fd` | 四端同源 12 份附件完整发布（Windows 180.2 MiB / macOS 435.6 MiB / Android 158.7 MiB / iOS 52.1 MiB），包含全部 Wave 1 + Wave 2 + PR #10–#13 能力 |
 | Glass 源码 | [main · 5c914e6](https://github.com/fufh28ncf29/OpenListDrive-Glass/tree/5c914e6d1530fe77a739ac232c4418fc31abea41) | 对照 [原功能矩阵](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/docs/FEATURE_MATRIX.md)、[统一架构计划](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/docs/UNIFIED_ARCHITECTURE_PLAN.md) 和具体平台实现。未重做旧版真机验收 |
 
 **读表方法**　“已验”仅指表内写明的自动化场景。“已接入”表示存在调用链，实机表现仍需验证。“部分”表示列出的功能已存在，差距见同一行。“待补”表示没有找到对应产品路径。Glass 栏中的 Windows 或 macOS 特性不外推到其他端。任务编号对应 [ROADMAP.md](ROADMAP.md)，不把两个项目的规划算作完成量。
