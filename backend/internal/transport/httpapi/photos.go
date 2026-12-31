@@ -133,11 +133,11 @@ func (s *server) photoRequest(w response, r *http.Request, p []string, key strin
 func (s *server) photoList(w response, r *http.Request, timeline bool) {
 	ctx := r.Context()
 	q := r.URL.Query()
-	keys := "libraryId, cursor, limit, from, to, kind, favorite, hidden, q"
+	keys := "libraryId, cursor, limit, from, to, kind, favorite, hidden, q, folder, located, folders"
 	if timeline {
 		keys += ", group, timezone"
 	}
-	filter := photos.Filter{Kind: q.Get("kind"), Query: q.Get("q"), Tags: q["tags"]}
+	filter := photos.Filter{Folder: q.Get("folder"), Located: q.Get("located") == "true", Kind: q.Get("kind"), Query: q.Get("q"), Tags: q["tags"]}
 	q.Del("tags")
 	invalid := func() { w.fail(400, "invalid_request") }
 	if !queryOK(q, keys) || q.Get("libraryId") == "" || filter.Kind != "" && !allowed("still, live, video", filter.Kind) {
@@ -177,14 +177,21 @@ func (s *server) photoList(w response, r *http.Request, timeline bool) {
 		workError(w, err)
 		return
 	}
-	values, err := store.All[photos.Asset](ctx, s.Store, assets(l))
+	if l.Kind != "photos" {
+		invalid()
+		return
+	}
+	list, snapshot, err := s.photoWindow(ctx, l, filter)
 	if err != nil {
 		workError(w, err)
 		return
 	}
-	list := filter.Select(values)
 	if !timeline {
-		pageOf(w, r, list)
+		if q.Get("folders") == "true" {
+			photoFolders(w, r, list)
+			return
+		}
+		photoPage(w, r, list, snapshot)
 		return
 	}
 	group, zone := q.Get("group"), q.Get("timezone")

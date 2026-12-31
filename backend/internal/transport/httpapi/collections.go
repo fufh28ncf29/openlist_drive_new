@@ -300,7 +300,7 @@ func (s *server) collectionScan(ctx context.Context, env transfer.Env, t jobs.Ta
 			}
 			walkChanges = append(walkChanges, save(bucket, f.ID, item))
 		}
-		if len(walkChanges) >= 24 || time.Since(lastFlush) >= streamFlushEvery {
+		if streamedCount == 0 || len(walkChanges) >= 24 || time.Since(lastFlush) >= streamFlushEvery {
 			streamedCount += len(walkChanges)
 			if e := s.flushCollectionStream(ctx, l, t.Job.ID, walkChanges, streamedCount); e != nil {
 				return e

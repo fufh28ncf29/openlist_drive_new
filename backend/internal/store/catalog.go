@@ -53,7 +53,26 @@ func (s *Store) Directory(ctx context.Context, site, dir string) (Directory, err
 // initial items immediately while remaining pages continue loading in the background.
 // It marks complete=0 and never deletes existing entries until a full Publish completes.
 func (s *Store) PublishPartial(ctx context.Context, site Site, dir, next string, entries []File, estimatedTotal int) error {
+	return s.publishBatch(ctx, site, dir, nil, next, entries, estimatedTotal)
+}
+
+// PublishScanPage preserves the catalog IDs on conflict. Do not invalidate a
+// newer directory generation or delete missing rows on a partial response.
+func (s *Store) PublishScanPage(ctx context.Context, site Site, dir, prev, next string, entries []File, total int) error {
+	return s.publishBatch(ctx, site, dir, &prev, next, entries, total)
+}
+
+func (s *Store) publishBatch(ctx context.Context, site Site, dir string, prev *string, next string, entries []File, estimatedTotal int) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
+		if prev != nil {
+			var current string
+			if err := tx.QueryRow("SELECT COALESCE((SELECT snapshot FROM directories WHERE site=? AND path=?),'')", site.ID, dir).Scan(&current); err != nil {
+				return err
+			}
+			if current != *prev {
+				return ErrRevision
+			}
+		}
 		s.art = nil
 		var exists int
 		if err := tx.QueryRow("SELECT 1 FROM sites WHERE id=? AND rev=?", site.ID, site.Rev).Scan(&exists); err != nil {
@@ -72,13 +91,15 @@ func (s *Store) PublishPartial(ctx context.Context, site Site, dir, next string,
 		stmt, err := tx.Prepare(`INSERT INTO files(id,site,parent,path,name,kind,size,modified,snapshot) VALUES(?,?,?,?,?,?,?,?,?)
  ON CONFLICT(site,path) DO UPDATE SET
  rev=files.rev+(files.kind<>excluded.kind OR files.size IS NOT excluded.size OR files.modified IS NOT excluded.modified),
- kind=excluded.kind,size=excluded.size,modified=excluded.modified,snapshot=excluded.snapshot`)
+ kind=excluded.kind,size=excluded.size,modified=excluded.modified,snapshot=excluded.snapshot RETURNING id,rev`)
 		if err != nil {
 			return err
 		}
 		defer stmt.Close()
-		for _, f := range entries {
-			if _, err = stmt.Exec(f.ID, site.ID, dir, f.Path, f.Name, f.Kind, f.Size, f.Modified, next); err != nil {
+		for i := range entries {
+			f := &entries[i]
+			f.Site = site.ID
+			if err = stmt.QueryRow(f.ID, site.ID, dir, f.Path, f.Name, f.Kind, f.Size, f.Modified, next).Scan(&f.ID, &f.Rev); err != nil {
 				return err
 			}
 		}

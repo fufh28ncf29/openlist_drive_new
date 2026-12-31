@@ -35,6 +35,7 @@ jobs:
       - name: Unit and race tests
         if: hashFiles('backend/**/*.go') != ''
         run: |
+          go test -v -run TestLargeAlbumBeforeLastPage ./internal/runtime
           go test ./...
           go test -race ./...
       - name: Validate entry points

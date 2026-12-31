@@ -30,6 +30,7 @@ import (
 
 type workState struct {
 	cloud           cloudRegistry
+	album           albumWindow
 	watchCancel     context.CancelFunc
 	watchDone       chan struct{}
 	nas             nas.Manager

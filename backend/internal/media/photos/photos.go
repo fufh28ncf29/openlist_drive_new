@@ -84,6 +84,10 @@ type Library struct {
 	Last  *time.Time `json:"lastScanAt,omitempty"`
 }
 type Photo struct {
+	FileName string      `json:"fileName,omitempty"`
+	FileRev  string      `json:"fileRev,omitempty"`
+	FileSize *string     `json:"fileSize,omitempty"`
+	Folder   string      `json:"folder,omitempty"`
 	ID       string      `json:"id"`
 	Rev      string      `json:"rev"`
 	Library  string      `json:"libraryId"`
@@ -157,6 +161,7 @@ func Pair(lib string, items []Source, old map[string]Asset) []Asset {
 		}
 		f, m := item.File, item.Metadata
 		p := Photo{ID: lib + "." + f.ID, Library: lib, File: f.ID, Kind: "still", Width: m.Width, Height: m.Height, Duration: m.Duration, Tags: []string{}, Rev: "1"}
+		p.FileName, p.FileRev, p.FileSize, p.Folder = f.Name, f.Rev, f.Size, path.Dir(f.Path)
 		if f.Kind == "video" {
 			p.Kind = "video"
 		}
@@ -192,6 +197,8 @@ func Pair(lib string, items []Source, old map[string]Asset) []Asset {
 type Filter struct {
 	From, To    time.Time
 	Kind, Query string
+	Folder      string
+	Located     bool
 	Hidden      bool
 	Favorite    *bool
 	Tags        []string
@@ -203,7 +210,10 @@ func (q Filter) Select(all []Asset) []Photo {
 		if a.Hidden != q.Hidden || q.Favorite != nil && a.Favorite != *q.Favorite || q.Kind != "" && q.Kind != a.Kind || a.Taken.Before(q.From) || !q.To.IsZero() && !a.Taken.Before(q.To) {
 			continue
 		}
-		text := a.Name + " " + strings.Join(a.Tags, " ")
+		if q.Folder != "" && a.Folder != q.Folder || q.Located && (a.Exif == nil || a.Exif.Latitude == nil || a.Exif.Longitude == nil) {
+			continue
+		}
+		text := a.Name + " " + a.Folder + " " + strings.Join(a.Tags, " ")
 		if a.Exif != nil {
 			text += " " + a.Exif.Model + " " + a.Exif.Lens
 		}
