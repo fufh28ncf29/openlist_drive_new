@@ -83,6 +83,7 @@ export function Filters({
       ? [
           ["still", "照片"],
           ["live", "实况"],
+          ["located", "有位置信息"],
           ["video", "视频"],
           ["favorite", "已收藏"],
           ["hidden", "已隐藏"],
@@ -104,7 +105,7 @@ export function Filters({
       >
         <input
           type="search"
-          placeholder="搜媒体"
+          placeholder={{ photos: "照片、相机或目录", music: "歌名、歌手或专辑", books: "书名或作者", movies: "片名或文件名" }[kind]}
           aria-label="搜索当前媒体库"
           value={text}
           onChange={(e) => {

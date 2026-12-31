@@ -11,6 +11,8 @@ import type { Item } from "../Center";
 
 export type PhotoGranularity = "day" | "month" | "year";
 
+const dayLabel = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "long", day: "numeric" });
+
 function formatBucket(raw: string | undefined, granularity: PhotoGranularity): string {
   if (!raw) return "未标记日期";
   const d = new Date(raw);
@@ -21,11 +23,7 @@ function formatBucket(raw: string | undefined, granularity: PhotoGranularity): s
   if (granularity === "month") {
     return `${d.getFullYear()}年${d.getMonth() + 1}月`;
   }
-  return new Intl.DateTimeFormat("zh-CN", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  }).format(d);
+  return dayLabel.format(d);
 }
 
 /**
@@ -73,7 +71,7 @@ export function PhotoCenterView({
   const timeline = useQuery({
     queryKey: ["photos-timeline-rail", libraryId, filters],
     enabled: !!libraryId,
-    staleTime: 60_000,
+    staleTime: 10000,
     queryFn: ({ signal }) =>
       get<Page<Period>>(
         url("/photos/timeline", {
@@ -107,8 +105,11 @@ export function PhotoCenterView({
     const pictures: Picture[] = items.map((v) => ({
       id: v.fileId!,
       kind: v.kind === "video" ? "video" : "photo",
-      rev: v.rev,
-      name: v.takenAt ? new Date(v.takenAt).toLocaleString() : "照片",
+      rev: v.fileRev ?? v.rev,
+      size: v.fileSize,
+      name: v.fileName ?? (v.takenAt ? dayLabel.format(new Date(v.takenAt)) : "照片"),
+      exif: v.exif,
+      takenAt: v.takenAt,
       motionFileId: v.motionFileId,
     }));
     return { days, pictures };
@@ -127,7 +128,7 @@ export function PhotoCenterView({
     getScrollElement: () => scrollEl,
     estimateSize: (i) => rows[i].height,
     scrollMargin,
-    overscan: 4,
+    overscan: 3,
   });
 
   useLayoutEffect(() => {
@@ -146,18 +147,23 @@ export function PhotoCenterView({
   }, [months.length, period?.start]);
 
   const previous = useRef(rows);
+  const previousItems = useRef(items);
   useLayoutEffect(() => {
     const before = previous.current;
     previous.current = rows;
+    const prior = previousItems.current;
+    previousItems.current = items;
     if (!scrollEl) return;
     const y = Math.max(0, scrollEl.scrollTop - scrollMargin);
     let offset = 0;
     const anchor = before.find((r) => (offset += r.height) > y);
     virtual.measure();
     if (!anchor || !y) return;
+    const index = items.findIndex(item => item.id === prior[anchor.start]?.id);
+    if (index === -1) return;
     let top = 0;
     for (const row of rows) {
-      if (row.end > anchor.start) {
+      if (row.end > index) {
         const scroll = scrollMargin + top + Math.min(row.height - 1, y - offset + anchor.height);
         if (Math.abs(scroll - scrollEl.scrollTop) > 1) virtual.scrollToOffset(scroll);
         break;
@@ -306,7 +312,7 @@ export function PhotoCenterView({
                       }}
                       onClick={() => click(pictures, i)}
                     >
-                      <LibraryThumb file={pictures[i]} />
+                      <LibraryThumb file={pictures[i]} edge={target <= 90 ? 160 : target <= 170 ? 256 : 512} />
                       <PhotoMark v={v} active={isSelected} />
                     </button>
                   );

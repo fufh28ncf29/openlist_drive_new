@@ -85,6 +85,9 @@ export type Picture = {
   rev?: string;
   size?: string | null;
   motionFileId?: string;
+  artwork?: boolean;
+  exif?: { model?: string; lens?: string; latitude?: number; longitude?: number };
+  takenAt?: string;
 };
 function useBlobURL(data: Blob | undefined) {
   const [url, set] = useState<string>();
@@ -101,7 +104,7 @@ function useBlobURL(data: Blob | undefined) {
 }
 const heic = (name: string) => /\.hei[cf]$/i.test(name);
 
-const MAX_THUMB_CONCURRENCY = 6;
+const MAX_THUMB_CONCURRENCY = 4;
 let thumbActive = 0;
 const thumbQueue: (() => void)[] = [];
 function withThumbSlot<T>(signal: AbortSignal, fn: () => Promise<T>): Promise<T> {
@@ -165,41 +168,47 @@ export function LibraryThumb({
   const el = useRef<HTMLSpanElement>(null);
   const [active, show] = useState(false);
   useEffect(() => {
-    const observer = new IntersectionObserver(([e]) => show(e.isIntersecting), {
-      rootMargin: "280px",
-    });
+    let delay = 0;
+    const observer = new IntersectionObserver(([entry]) => {
+      window.clearTimeout(delay);
+      if (!entry.isIntersecting) show(false);
+      else delay = window.setTimeout(() => show(true), 42);
+    }, { rootMargin: "96px" });
     observer.observe(el.current!);
-    return () => observer.disconnect();
+    return () => { window.clearTimeout(delay); observer.disconnect(); };
   }, []);
-  const { data, error } = useEntry(file, active);
+  // Album pages include file identity. Do not issue an extra /files request per tile.
+  const ready = file.size !== undefined || file.artwork || file.kind === "photo";
+  const { data, error } = useEntry(file, active && !ready);
   return (
-    <span ref={el} className={`thumb ${!active || (!data && !error) ? "thumb-shimmer " : ""}${className}`}>
-      {active && (data || error) ? (
+    <span ref={el} className={`thumb ${!active || (!ready && !data && !error) ? "thumb-shimmer " : ""}${className}`}>
+      {active && (ready || data || error) ? (
         <Thumb file={{ ...file, ...data }} edge={edge} />
       ) : null}
     </span>
   );
 }
 export function Thumb({ file, edge = 512 }: { file: Picture; edge?: number }) {
-  const { id, kind, name, rev, size } = file.poster
+  const { id, kind, rev, size } = file.poster
     ? { ...file.poster, kind: "photo" as const }
     : file;
   const Icon = art[file.kind];
   const image = useQuery({
-    queryKey: ["thumb", id, rev, edge],
-    enabled: kind === "photo" || kind === "video",
+    queryKey: ["thumb", id, rev, edge, !!file.artwork],
+    enabled: kind === "photo" || kind === "video" || file.artwork === true,
     staleTime: Infinity,
-    gcTime: 60000,
+    gcTime: 120000,
     queryFn: ({ signal }) =>
       withThumbSlot(signal, async () => {
-        if (
-          kind === "photo" &&
-          Number(size) > 0 &&
-          Number(size) <= 650000 &&
-          !heic(name)
-        )
-          return blob(content(id), signal);
         const path = "/files/" + id + "/thumbnail?edge=" + edge;
+        if (kind === "photo" || file.artwork) {
+          try {
+            return await blob(path + "&load=visible", signal);
+          } catch (err) {
+            if (!(err instanceof Failure) || err.status !== 404) throw err;
+            return null;
+          }
+        }
         try {
           return await blob(path, signal);
         } catch (e) {
@@ -215,7 +224,7 @@ export function Thumb({ file, edge = 512 }: { file: Picture; edge?: number }) {
   });
   const src = useBlobURL(image.data ?? undefined);
   if (kind === "folder") return <FolderArt name={name} />;
-  const loading = (kind === "photo" || kind === "video") && image.isLoading && !src;
+  const loading = (kind === "photo" || kind === "video" || file.artwork) && image.isLoading && !src;
   return (
     <div
       className={
@@ -487,6 +496,7 @@ export function Preview({
 }) {
   const [i, set] = useState(index),
     [error, warn] = useState("");
+  const [info, showInfo] = useState(false);
   const meta = useEntry(files[i], true);
   const f = { ...files[i], ...meta.data };
   const next = (n: number) => {
@@ -515,6 +525,7 @@ export function Preview({
         <span>
           {i + 1} / {files.length}
         </span>
+        {f.kind === "photo" && <button className="btn" aria-pressed={info} onClick={() => showInfo(!info)}>EXIF 信息</button>}
         <IconButton
           label="下载原件"
           icon={Download}
@@ -523,6 +534,12 @@ export function Preview({
           }
         />
       </header>
+      {info && f.kind === "photo" && <aside className="photo-info">
+        <strong>{f.name}</strong>
+        {f.takenAt && <span>{new Date(f.takenAt).toLocaleString()}</span>}
+        <span>{[f.exif?.model, f.exif?.lens].filter(Boolean).join(" · ") || "尚无相机信息，可在相册选择照片后读取 EXIF"}</span>
+        {f.exif?.latitude != null && f.exif.longitude != null && <span>拍摄位置　{f.exif.latitude.toFixed(5)}, {f.exif.longitude.toFixed(5)}</span>}
+      </aside>}
       {error && <p role="alert">{error}</p>}
       <motion.div
         key={f.id}

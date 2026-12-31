@@ -136,7 +136,7 @@ func (s *server) visiblePreview(w response, r *http.Request, f store.File, edge 
 			p.locks[i] = make(chan struct{}, 1)
 		}
 	})
-	sum := sha256.Sum256([]byte(f.Site+"\x00"+owners[f.Site]+"\x00"+thumbKey(f, edge)))
+	sum := sha256.Sum256([]byte(f.Site + "\x00" + owners[f.Site] + "\x00" + thumbKey(f, edge)))
 	name := filepath.Join(s.work.temp, fmt.Sprintf("preview-%x.jpg", sum))
 	lock := p.locks[int(sum[0])%len(p.locks)]
 	select {

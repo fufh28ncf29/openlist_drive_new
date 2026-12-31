@@ -78,6 +78,12 @@ export type Item = {
   id: string;
   rev: string;
   fileId?: string;
+  fileName?: string;
+  fileRev?: string;
+  fileSize?: string | null;
+  folder?: string;
+  album?: string;
+  exif?: { model?: string; lens?: string; latitude?: number; longitude?: number };
   fileIds?: string[];
   name?: string;
   title?: string;
@@ -269,16 +275,19 @@ export function Center({
     [selection, mark] = useState<string[]>([]),
     [picking, pick] = useState(false);
 
+  const [folder, setFolder] = useState("");
   const filters = useMemo(
     () => ({
       q: query || undefined,
+      folder: kind === "photos" && folder ? folder : undefined,
+      located: filter === "located" ? "true" : undefined,
       kind: ["still", "live", "video"].includes(filter) ? filter : undefined,
       favorite: filter === "favorite" ? "true" : undefined,
       hidden: filter === "hidden" ? "true" : undefined,
       watched:
         filter === "seen" ? "true" : filter === "new" ? "false" : undefined,
     }),
-    [query, filter],
+    [query, filter, folder, kind],
   );
   const personal = currentLib?.kind === "personal";
   const clear = () => {
@@ -298,6 +307,7 @@ export function Center({
     queryKey: ["center", kind, site, id, filters, period?.start],
     enabled: !!id,
     initialPageParam: "",
+    refetchInterval: (q) => active && !q.state.data?.pages[0]?.items.length ? 700 : false,
     queryFn: ({ pageParam, signal }) =>
       get<Page<Item>>(
         url(feeds[kind], {
@@ -317,7 +327,12 @@ export function Center({
     [feed.data],
   );
 
-  async function scan(form?: FormData) {
+  useEffect(() => {
+    if (feed.isFetchNextPageError && (feed.error as { status?: number })?.status === 410)
+      void feed.refetch();
+  }, [feed.isFetchNextPageError, feed.error]);
+
+  async function scan(form?: FormData, deep = false) {
     if (busy) return;
     setBusy(true);
     try {
@@ -336,11 +351,12 @@ export function Center({
         choose(undefined);
         add(false);
         select(target);
+        setFolder("");
         await libs.refetch();
       }
       await write<Job>("/libraries/" + target + "/scans", {
-        mode: "incremental",
-        refreshMetadata: false,
+        mode: deep ? "full" : "incremental",
+        refreshMetadata: deep,
       });
       void cache.invalidateQueries({ queryKey: ["jobs"] });
       notify("已在后台扫描，可继续添加目录或切换中心");
@@ -429,7 +445,8 @@ export function Center({
 
   const meta = CENTER_META[kind];
   const CenterIcon = meta.icon;
-  const totalLabel = currentLib ? `${currentLib.count} ${meta.unit}` : undefined;
+  const count = Math.max(Number(currentLib?.count || 0), items.length);
+  const totalLabel = currentLib ? (!count && (busy || active) ? "正在查找" : (active ? "已发现 " : "") + count.toLocaleString() + " " + meta.unit) : undefined;
 
   return (
     <div className={`browser center center-${kind}`}>
@@ -501,6 +518,7 @@ export function Center({
                 aria-label="媒体目录"
                 onChange={(e) => {
                   select(e.target.value);
+                  setFolder("");
                   clear();
                   choose(undefined);
                   filterBy("");
@@ -509,7 +527,7 @@ export function Center({
               >
                 {options.map((v) => (
                   <option value={v.id} key={v.id}>
-                    {v.root.path} · {v.count}
+                    {v.root.path} · {v.id === id && active && !count ? "扫描中" : v.id === id ? count : v.count}
                   </option>
                 ))}
               </select>
@@ -750,7 +768,7 @@ export function Center({
 
           <div
             className="scroll"
-            key={id + filter + query + (period?.start || "")}
+            key={id + filter + query + folder + (period?.start || "")}
           >
             {libs.error || (feed.error && !items.length) ? (
               <Empty

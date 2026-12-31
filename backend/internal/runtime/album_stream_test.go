@@ -3,8 +3,11 @@
 package runtime_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/jpeg"
 	"net/http"
 	"os"
 	"sync"
@@ -14,6 +17,7 @@ import (
 
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/jobs"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/media/photos"
+	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/store"
 )
 
 func TestLargeAlbumBeforeLastPage(t *testing.T) {
@@ -109,4 +113,51 @@ func TestLargeAlbumBeforeLastPage(t *testing.T) {
 		}
 	}
 	t.Logf("indexed %d, original reads %d, %d warm rows in %s", page.Total, reads.Load(), len(seen), time.Since(start))
+}
+
+func TestVisiblePreviewUsesProviderAndDisk(t *testing.T) {
+	var provider, original atomic.Int32
+	var raw bytes.Buffer
+	if err := jpeg.Encode(&raw, image.NewRGBA(image.Rect(0, 0, 320, 128)), nil); err != nil {
+		t.Fatal(err)
+	}
+	f := fixtureWithHook(t, t.TempDir(), "", func(w http.ResponseWriter, r *http.Request) bool {
+		switch r.URL.Path {
+		case "/api/fs/get":
+			_, _ = w.Write([]byte(`{"code":200,"data":{"name":"IMG.jpg","thumb":"/small.jpg"}}`))
+		case "/small.jpg":
+			provider.Add(1)
+			w.Header().Set("Content-Type", "image/jpeg")
+			_, _ = w.Write(raw.Bytes())
+		case "/p/IMG.jpg":
+			original.Add(1)
+			w.WriteHeader(500)
+		default:
+			return false
+		}
+		return true
+	})
+	mustWrite(t, f.remote, "IMG.jpg", "original")
+	var items struct{ Items []store.File }
+	f.call("GET", "/files?siteId="+f.site+"&path=/", "", 200, &items)
+	if len(items.Items) != 1 {
+		t.Fatal("missing fixture")
+	}
+	for i := 0; i < 3; i++ {
+		if i == 2 {
+			f.restart()
+		}
+		res, err := client.Do(req(f.app.Info, "GET", "/files/"+items.Items[0].ID+"/thumbnail?edge=160&load=visible", ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := jpeg.DecodeConfig(res.Body)
+		res.Body.Close()
+		if err != nil || info.Width != 160 || info.Height != 64 {
+			t.Fatal("invalid preview", res.StatusCode, err)
+		}
+	}
+	if provider.Load() != 1 || original.Load() != 0 {
+		t.Fatal("cache miss", provider.Load(), original.Load())
+	}
 }
