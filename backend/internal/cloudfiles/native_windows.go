@@ -226,7 +226,7 @@ func (r *connection) info(h windows.Handle, identity string) (Info, error) {
 	if s.RootID != r.rootID || s.Length == 0 || s.Length > uint32(len(s.Identity)) || string(s.Identity[:s.Length]) != identity || s.OnDisk < 0 {
 		return Info{}, ErrConflict
 	}
-	return Info{OnDisk: s.OnDisk, Modified: s.Modified, Pinned: s.Pin == 1, InSync: s.InSync == 1}, nil
+	return Info{OnDisk: s.OnDisk, Modified: s.Modified, Pinned: s.Pin == 1, Unpinned: s.Pin == 2, InSync: s.InSync == 1}, nil
 }
 
 func (r *connection) handle(rel string, edits bool) (windows.Handle, error) {
@@ -267,6 +267,7 @@ func (r *connection) OpenEdits(rel, identity string) (*os.File, error) {
 }
 
 func (r *connection) Change(rel, identity, action string, size int64) error {
+	action, shell := strings.CutPrefix(action, "shell.")
 	full, err := r.path(rel, false)
 	if err != nil {
 		return err
@@ -294,13 +295,24 @@ func (r *connection) Change(rel, identity, action string, size int64) error {
 	}
 	h = windows.Handle(raw)
 	return change(action, size, func() (Info, error) {
-		return r.info(h, identity)
+		info, err := r.info(h, identity)
+		if shell && (action == "release" && !info.Unpinned || action == "pin" && !info.Pinned) {
+			return Info{}, ErrConflict
+		}
+		return info, err
 	}, func(pin bool) error {
 		state := uintptr(2)
 		if pin {
 			state = 1
 		}
-		return hr(setPin, uintptr(h), state, 0, 0)
+		if shell {
+			return nil // Explorer already chose the pin state.
+		}
+		if err := hr(setPin, uintptr(h), state, 0, 0); err != nil {
+			return err
+		}
+		r.lastPin.Store(strings.ToLower(rel), pinIntent(pin))
+		return nil
 	}, func() error {
 		fn := hydrate
 		if action == "release" {

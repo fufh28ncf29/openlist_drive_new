@@ -56,6 +56,8 @@ type connection struct {
 	ctx         context.Context
 	stop        context.CancelFunc
 	requests    sync.Map
+	watchers    sync.WaitGroup
+	lastPin     sync.Map
 }
 
 type callback struct {
@@ -85,6 +87,7 @@ func attach(dir string, p *uint16, id string, rootID int64, fetch Fetch) (*conne
 
 func (r *connection) Close() {
 	r.stop()
+	r.watchers.Wait()
 	connections.Delete(r.key)
 	disconnect.Call(uintptr(r.key))
 }

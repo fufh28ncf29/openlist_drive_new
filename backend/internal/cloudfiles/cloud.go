@@ -22,6 +22,7 @@ var (
 type Fetch func(ctx context.Context, identity string, offset, length int64) (io.ReadCloser, error)
 
 type Root interface {
+	Watch(func(context.Context, string, string)) error
 	Create(relative, identity string, size int64) error
 	Inspect(relative, identity string) (Info, error)
 	Change(relative, identity, action string, size int64) error
@@ -33,6 +34,7 @@ type Info struct {
 	OnDisk   int64 `json:"onDiskBytes"`
 	Modified int64 `json:"modifiedBytes"`
 	Pinned   bool  `json:"pinned"`
+	Unpinned bool  `json:"unpinned"`
 	InSync   bool  `json:"inSync"`
 }
 
