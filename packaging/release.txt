@@ -1,1 +1,1 @@
-2026-12-30 • All four clients • Streaming media scans with live progress, NAS password & keyring auth, Glass NFO/poster/sidecar port, large-folder perf & Apple HIG polish • PR #11 + PR #12
+2026-12-30 • All four clients • Unified 4-platform media centers UI redesign (Apple HIG + UI/UX Pro Max) with Radix UI, cmdk, sonner & TanStack Virtual across Photos/Cinema/Music/Books • PR #13
