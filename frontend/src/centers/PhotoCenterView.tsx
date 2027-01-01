@@ -7,6 +7,7 @@ import { LibraryThumb, type Picture } from "../Media";
 import { PhotoMark, periodName, type Period } from "../LibraryTools";
 import { photoRatio, photoRows } from "../photoRows";
 import { SegmentedControl, scrollOffsetIn } from "../components/DesignPrimitives";
+import { usePreference } from "../ui";
 import type { Item } from "../Center";
 
 export type PhotoGranularity = "day" | "month" | "year";
@@ -43,6 +44,7 @@ export function PhotoCenterView({
   choosePeriod,
   click,
   toggle,
+  toggleGroup,
   more,
   next,
 }: {
@@ -57,10 +59,11 @@ export function PhotoCenterView({
   choosePeriod: (p?: Period) => void;
   click: (pictures: Picture[], index: number) => void;
   toggle: (id: string) => void;
+  toggleGroup: (ids: string[]) => void;
   more: boolean;
   next: () => void;
 }) {
-  const [granularity, setGranularity] = useState<PhotoGranularity>("day");
+  const [granularity, setGranularity] = usePreference<PhotoGranularity>("photos.granularity", "day");
   const [scrubberActive, setScrubberActive] = useState<Period | null>(null);
   const [scrubberY, setScrubberY] = useState(0);
   const root = useRef<HTMLDivElement>(null);
@@ -136,6 +139,20 @@ export function PhotoCenterView({
     }
     return label;
   }), [items, granularity, labels]);
+  const buckets = useMemo(() => {
+    const result = new Map<number, {end: number; checked: boolean}>();
+    for (let start = 0; start < days.length;) {
+      let end = start;
+      let checked = true;
+      while (end < days.length && days[end] === days[start]) {
+        if (!selected.has(items[end].id)) checked = false;
+        end++;
+      }
+      result.set(start, {end, checked});
+      start = end;
+    }
+    return result;
+  }, [days, items, selected]);
   const previews = useMemo(() => new WeakMap<Item, Picture>(), [lite]);
   const pictures = useMemo(() => items.map(v => {
     let picture = previews.get(v);
@@ -324,6 +341,7 @@ export function PhotoCenterView({
         }}
       >
         {visible.map((slot) => {
+          const group = buckets.get(rows[slot.index].start);
           const r = rows[slot.index],
             h = r.height - r.header - 3;
           return (
@@ -339,6 +357,12 @@ export function PhotoCenterView({
               {!!r.header && (
                 <div className="photo-date-row" style={{ height: r.header }}>
                   <h2 className="photo-date">{days[r.start]}</h2>
+                  {group && <button type="button" className="photo-pick-group"
+                    aria-pressed={group.checked}
+                    aria-label={(group.checked ? "取消选择 " : "选择 ") + days[r.start] + " 已加载的 " + (group.end - r.start) + " 项"}
+                    onClick={() => toggleGroup(items.slice(r.start, group.end).map(v => v.id))}>
+                    {group.checked ? "取消选择" : "选择"} · {group.end - r.start}{more && group.end === items.length ? "+" : ""}
+                  </button>}
                 </div>
               )}
               <div style={{ display: "flex", gap: 3, height: h }}>
@@ -377,15 +401,21 @@ export function PhotoCenterView({
           className="photo-scrubber"
           aria-label="时间轴快速定位"
           onPointerDown={(e) => {
+            if ((e.target as Element).closest("button")) return;
             e.currentTarget.setPointerCapture(e.pointerId);
             const hit = pickScrubberAt(e.clientY);
             if (hit) setScrubberActive(hit);
           }}
           onPointerMove={(e) => {
+            if (!e.currentTarget.hasPointerCapture(e.pointerId) && (e.target as Element).closest("button")) {
+              setScrubberActive(null);
+              return;
+            }
             const hit = pickScrubberAt(e.clientY);
             if (hit) setScrubberActive(hit);
           }}
           onPointerUp={(e) => {
+            if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
             const hit = pickScrubberAt(e.clientY);
             setScrubberActive(null);
             if (hit) choosePeriod(hit);
@@ -401,6 +431,7 @@ export function PhotoCenterView({
                 className="photo-scrubber-year"
                 onClick={(e) => {
                   e.stopPropagation();
+                  setScrubberActive(null);
                   choosePeriod(ym.period);
                 }}
               >

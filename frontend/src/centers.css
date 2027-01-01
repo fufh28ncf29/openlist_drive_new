@@ -2187,3 +2187,80 @@ dialog.now-playing {
 .cinema-plan-row strong { font-weight: 550; }
 .cinema-plan-row span, .cinema-plan-row p { margin: 0; font-size: .86rem; }
 .cinema-plan-row[data-blocked=true] { border-inline-start: 3px solid #ce883d; padding-inline-start: 12px; }
+
+/* Source inspection, episode navigation and playback queue share the modal surface. */
+.source-import {
+  display: grid;
+  gap: 14px;
+  padding: clamp(12px, 3vw, 20px);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--soft);
+  grid-template-columns: minmax(0, 1fr);
+}
+.source-import form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.source-import form .btn { justify-self: start; }
+.source-import :is(textarea,input[type=file]) { width: 100%; min-width: 0; }
+.source-import textarea { font-family: ui-monospace, monospace; resize: vertical; }
+.source-import small, .episode-selection small, .queue-position span { color: var(--sub); }
+.source-import strong { display: flex; align-items: center; gap: 7px; }
+.source-import strong svg { flex: none; color: var(--accent-text); }
+.source-status-line, .queue-position, .episode-tools, .episode-selection {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.source-modes { display: flex; padding: 3px; border-radius: 12px; background: var(--line); }
+.source-modes button { padding: 8px 12px; border-radius: 9px; font-size: .85rem; font-weight: 550; }
+.source-modes button[aria-pressed=true] { background: var(--paper); color: var(--accent-text); }
+.source-inspections, .playback-queue { border-radius: 12px; background: var(--paper); overscroll-behavior: contain; }
+.source-import .source-inspection {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.source-inspection:has(input:checked), .playback-queue .work-row[data-current=true] { background: var(--active); }
+.source-inspection small { display: block; margin-top: 4px; }
+.source-inspection input[type=checkbox] { width: 18px; height: 18px; }
+.playback-queue .work-row { height: 56px; padding: 4px 10px; flex-wrap: nowrap; }
+.playback-queue .work-row button:first-child { min-width: 0; height: 100%; font-variant-numeric: tabular-nums; }
+.episode-tools label {
+  display: flex;
+  flex-flow: row nowrap;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 150px;
+  min-width: 0;
+  color: var(--sub);
+}
+.episode-tools input { min-width: 0; width: 100%; }
+.episode-tools select { width: auto; max-width: 100%; }
+.episode-selection { font-size: .86rem; }
+.episode-selection span { flex: 1 1 120px; }
+.cinema-resume-line { display: grid; width: min(100%, 290px); gap: 6px; font-size: .85rem; }
+.cinema-resume-line progress { height: 5px; width: 100%; accent-color: #c4b5fd; }
+.photo-date-row { justify-content: space-between; align-items: center; gap: 6px; padding: 0 4px; }
+.photo-date-row .photo-pick-group {
+  flex: none;
+  color: var(--accent-text);
+  font-size: .8rem;
+  font-weight: 600;
+  padding: 8px 12px;
+  background: var(--soft);
+  border-radius: 999px;
+}
+.photo-date-row .photo-pick-group[aria-pressed=true] { background: var(--active); }
+@media (max-width: 720px) {
+  .photo-date-row { padding-right: 28px; }
+  .photo-date-row .photo-date { font-size: .84rem; }
+  .photo-date-row .photo-pick-group { padding: 10px 8px; }
+  .source-modes button, .episode-tools :is(button,select,input) { min-height: 42px; }
+}

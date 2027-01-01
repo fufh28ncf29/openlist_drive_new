@@ -195,6 +195,8 @@ function seed() {
       rmSync(dir, { recursive: true, force: true });
     }
   }
+  const sample = files.get("/音乐收藏/静音测试.wav");
+  if (sample) files.set("/音乐收藏/静音续曲.wav", sample);
   return files;
 }
 

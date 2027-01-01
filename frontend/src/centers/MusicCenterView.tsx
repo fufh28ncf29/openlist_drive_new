@@ -57,7 +57,13 @@ export function MusicCenterView({
   const by = tab === "artists" || tab === "albums" || tab === "folders" ? tab : undefined;
   const params = {libraryId, group:by, q:query || undefined};
   const groups = usePages<{id:string;name:string;cover:Item;count:number}>(by ? url("/music/tracks", params) : "");
-  const songs = usePages<Item>(by && picked ? url("/music/tracks",{...params,groupKey:picked.id}) : "");
+  const groupPath = by && picked ? url("/music/tracks", {...params, groupKey: picked.id}) : "";
+  const songs = usePages<Item>(groupPath);
+  function playGroup(index: number) {
+    player.play(songs.items.slice(index).map(song => song.id),
+      songs.cursor ? { path: groupPath + "&limit=100", cursor: songs.cursor } : undefined);
+    selectGroup(undefined);
+  }
   useEffect(() => { player.remember(items); }, [items]);
   useEffect(() => { if (songs.items.length) player.remember(songs.items); }, [songs.items.length, picked]);
   const fallback = by === "artists" ? "未知歌手" : by === "albums" ? "未知专辑" : "根目录";
@@ -129,10 +135,10 @@ export function MusicCenterView({
           {groups.footer}
           {picked && <Modal label={picked.name || fallback} close={() => selectGroup(undefined)}>
             <button className="btn primary" disabled={!songs.items.length} onClick={() => {
-              player.play(songs.items.map(song => song.id)); selectGroup(undefined);
-            }}>{songs.more ? "播放已加载歌曲" : "播放全部"}</button>
+              playGroup(0);
+            }}>播放全部</button>
             {songs.items.map((song,i) => <button key={song.id} className="action indexed-row"
-              onClick={() => { selectGroup(undefined); if (song.id === currentTrackId) player.view("immersive"); else player.play(songs.items.slice(i).map(t => t.id)); }}>
+              onClick={() => { if (song.id === currentTrackId) { selectGroup(undefined); player.view("immersive"); } else playGroup(i); }}>
               <TrackArt id={song.id} cover={song.coverId} rev={song.fileRev}/>
               <span className="truncate flex-1">{song.title || song.name}</span><Play size={16}/>
             </button>)}

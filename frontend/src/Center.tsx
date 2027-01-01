@@ -311,14 +311,22 @@ export function Center({
     mark([]);
     pick(false);
   };
-  const toggle = (itemId: string) => {
+  const selected = useMemo(() => new Set(selection), [selection]);
+  function toggleGroup(ids: string[]) {
+    const next = new Set(selected);
+    const remove = ids.every(id => next.has(id));
+    for (const id of ids) {
+      if (remove) next.delete(id);
+      else next.add(id);
+    }
+    if (next.size > 1000) {
+      notify("一次最多选择 1000 项，请切换到按日或分批选择。");
+      return;
+    }
     pick(true);
-    mark((prev) =>
-      prev.includes(itemId)
-        ? prev.filter((k) => k !== itemId)
-        : [...prev, itemId],
-    );
-  };
+    mark([...next]);
+  }
+  const toggle = (itemId: string) => toggleGroup([itemId]);
 
   const feed = useInfiniteQuery<Page<Item>, Error, { pages: Page<Item>[] }, readonly unknown[], string>({
     queryKey: ["center", kind, site, id, filters, period?.start],
@@ -391,7 +399,9 @@ export function Center({
   async function play(v: Item) {
     if (kind === "music") {
       const idx = items.indexOf(v);
-      player.play(items.slice(Math.max(0, idx)).map((t) => t.id));
+      const cursor = feed.data?.pages.at(-1)?.next;
+      player.play(items.slice(Math.max(0, idx)).map((t) => t.id),
+        cursor ? { path: url(feeds.music, { libraryId: id, ...filters, limit: 100 }), cursor } : undefined);
       return;
     }
     if (
@@ -619,7 +629,7 @@ export function Center({
             <div className="filters center-filters">
               {picking && selection.length ? (
                 <PhotoActions
-                  items={items.filter((v) => selection.includes(v.id))}
+                  items={items.filter((v) => selected.has(v.id))}
                   clear={clear}
                 />
               ) : (
@@ -772,6 +782,7 @@ export function Center({
               filters={filters}
               close={() => show("")}
               choose={(v) => {
+                clear();
                 choose(v);
                 show("");
               }}
@@ -883,7 +894,8 @@ export function Center({
                     zoom={change}
                     selection={selection}
                     period={period}
-                    choosePeriod={choose}
+                    choosePeriod={v => { clear(); choose(v); }}
+                    toggleGroup={toggleGroup}
                     click={(pictures, index) =>
                       picking
                         ? toggle(items[index].id)

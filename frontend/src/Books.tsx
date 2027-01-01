@@ -1,3 +1,4 @@
+import { SourceImport } from "./centers/SourceImport";
 import { ExportNotes, ReadAloud, readingPosition, restorePosition } from "./ReaderTools";
 import { useState, useEffect, useRef, useLayoutEffect } from "react";
 import { ChevronLeft, ChevronRight, Bookmark, Trash2 } from "lucide-react";
@@ -52,46 +53,21 @@ export function Sources({
   return (
     <Modal className="wide" label="书源管理" close={close}>
       <div className="work-stack">
-        <WorkForm
-          busy={busy}
-          label="导入书源"
-          save={(d) =>
-            run(async () => {
-              const file = d.get("file") as File;
-              if (file.size > 1048000)
-                throw Error("请选择小于 1 MB 的 JSON 文件");
-              const content = JSON.parse(await file.text());
-              await submit("/book-sources/import", {
-                content,
-                replace: d.has("replace"),
-              });
-              await sources.refresh();
-            }, "导入完成，请检查规则兼容性")
-          }
-        >
-          <label>
-            书源 JSON
-            <input
-              type="file"
-              accept=".json,application/json"
-              name="file"
-              required
-            />
-          </label>
-          <small>
-            支持声明式 CSS 规则。请勿导入含登录信息的文件。不支持的规则将停用。
-          </small>
-          <label className="check">
-            <input name="replace" type="checkbox" />
-            替换同地址的已有配置
-          </label>
-        </WorkForm>
+        <SourceImport onImported={async () => {
+          select("");
+          query("");
+          show("");
+          await sources.refresh();
+        }} />
         {status}
         {sources.items.map((v) => {
           const path = "/book-sources/" + v.id;
           return (
             <div className="work-block" key={v.id}>
-              <strong>{v.name}</strong>
+              <div className="source-status-line">
+                <strong>{v.name}</strong>
+                <span className="status-pill">{v.unsupported?.length ? "规则不兼容" : v.enabled ? "已启用" : "已停用"}</span>
+              </div>
               <small>{v.baseUrl}</small>
               {v.unsupported?.length > 0 && (
                 <p>不支持的规则 · {v.unsupported.join("、")}</p>
@@ -130,7 +106,7 @@ export function Sources({
                           const r = await write<{ available: boolean }>(
                             path + "/test",
                           );
-                          show(v.name + (r.available ? " 可用" : " 不可用"));
+                          show(v.name + (r.available ? " 首页可访问，搜索与章节待验证" : " 首页无法访问"));
                         })
                       }
                     >
@@ -174,6 +150,7 @@ export function Sources({
                   >
                     <input name="q" placeholder="书名" required />
                   </WorkForm>
+                  {term && matches.ready && !matches.items.length && <p role="status">没有找到相关书籍，请检查关键词或搜索规则。</p>}
                   {matches.items.map((b) => (
                     <div className="work-row" key={b.key}>
                       <strong>

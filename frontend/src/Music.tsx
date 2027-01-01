@@ -1,3 +1,4 @@
+import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import { useEffect, useRef, useState } from "react";
 import {
   ChevronDown,
@@ -14,7 +15,7 @@ import {
   Repeat1,
   Shuffle,
 } from "lucide-react";
-import { get, write, type Entry, message, mediaURL } from "./api";
+import { get, write, type Entry, type Page, message, mediaURL } from "./api";
 import type { Item } from "./Center";
 import { Layer, Modal, IconButton, usePreference } from "./ui";
 import { LibraryThumb } from "./Media";
@@ -29,6 +30,7 @@ export type Queue = {
   repeat: "off" | "one" | "all";
   shuffle: boolean;
 };
+type Continuation = { path: string; cursor: string };
 type List = { id: string; rev: string; name: string; trackIds: string[] };
 export type Lyrics = {
   rev: string;
@@ -60,7 +62,17 @@ export function usePlayer(notify: (v: string) => void, stopDirect: () => void) {
     epoch = useRef(0),
     seq = useRef(0);
 
+  const continuation = useRef<(Continuation & { tail: string }) | undefined>(undefined);
+  const [loadingNext, setLoadingNext] = useState(false);
+  const [pageError, setPageError] = useState("");
+  const [retry, setRetry] = useState(0);
+  const pending = useRef(false);
+  function forgetPages() {
+    continuation.current = undefined;
+    setPageError("");
+  }
   function stop() {
+    forgetPages();
     epoch.current++;
     show(false);
     view("");
@@ -68,7 +80,8 @@ export function usePlayer(notify: (v: string) => void, stopDirect: () => void) {
     setTimeMs(0);
     setDurationMs(0);
   }
-  function send(action: string, data: object = {}, start = false) {
+  function send(action: string, data: object = {}, start = false, pages?: Continuation) {
+    if (["replace", "append", "clear", "appendFolder"].includes(action)) forgetPages();
     const ticket = epoch.current;
     chain.current = chain.current
       .then(async () => {
@@ -85,6 +98,10 @@ export function usePlayer(notify: (v: string) => void, stopDirect: () => void) {
                   ...data,
                 });
         if (ticket !== epoch.current) return;
+        if (action === "replace" && pages && next.entries.length)
+          continuation.current = { ...pages, tail: next.entries.at(-1)!.id };
+        if (continuation.current && continuation.current.tail !== next.entries.at(-1)?.id)
+          forgetPages();
         set(next);
         if (start) {
           stopDirect();
@@ -108,12 +125,71 @@ export function usePlayer(notify: (v: string) => void, stopDirect: () => void) {
       positionMs: Math.round(el.currentTime * 1000) || 0,
     });
   }
-  function play(ids: string[]) {
+  // Continue from the cursor captured when playback started. Browsing another
+  // album or leaving the music tab must not redirect the queue.
+  useEffect(() => {
+    const page = continuation.current;
+    if (!page || pending.current || pageError || !visible || !queue?.currentId) return;
+    const at = queue.entries.findIndex(e => e.id === queue.currentId);
+    if (at < 0 || queue.entries.length - at > 5) return;
+    if (queue.entries.length >= 10000) {
+      forgetPages();
+      notify("已达到队列上限 10000 首");
+      return;
+    }
+    pending.current = true;
+    setLoadingNext(true);
+    const ticket = epoch.current;
+    const valid = () => ticket === epoch.current && continuation.current === page;
+    void get<Page<Item>>(page.path + "&cursor=" + encodeURIComponent(page.cursor))
+      .then(result => {
+        if (!valid()) return;
+        chain.current = chain.current.then(async () => {
+          if (!valid()) return;
+          const q = await get<Queue>("/music/queue");
+          if (!valid()) return;
+          if (!q.currentId || q.entries.at(-1)?.id !== page.tail) {
+            forgetPages();
+            return;
+          }
+          const seen = new Set(q.entries.map(e => e.trackId));
+          const batch = result.items.filter(song => {
+            if (seen.has(song.id)) return false;
+            seen.add(song.id);
+            return true;
+          }).slice(0, 10000 - q.entries.length);
+          if (!batch.length || result.next === page.cursor) {
+            forgetPages();
+            if (result.next) notify("曲库分页已变化，请重新选择歌曲");
+            return;
+          }
+          const next = await write<Queue>("/music/queue/actions", {
+            action: "append", rev: q.rev, trackIds: batch.map(s => s.id),
+          });
+          if (!valid()) return;
+          remember(batch);
+          continuation.current = result.next && next.entries.length < 10000
+            ? { path: page.path, cursor: result.next, tail: next.entries.at(-1)!.id }
+            : undefined;
+          if (next.entries.length >= 10000 && (result.next || batch.length < result.items.length))
+            notify("已达到队列上限 10000 首");
+          set(next);
+        }).catch(e => { if (valid()) setPageError(message(e)); });
+        return chain.current;
+      })
+      .catch(e => { if (valid()) setPageError(message(e)); })
+      .finally(() => {
+        pending.current = false;
+        setLoadingNext(false);
+      });
+  }, [queue, visible, pageError, retry, loadingNext]);
+
+  function play(ids: string[], pages?: Continuation) {
     if (ids.length) {
       view("");
       setTimeMs(0);
       setDurationMs(0);
-      void send("replace", { trackIds: ids }, true);
+      void send("replace", { trackIds: ids }, true, pages);
     }
   }
   function togglePlay() {
@@ -137,7 +213,8 @@ export function usePlayer(notify: (v: string) => void, stopDirect: () => void) {
     play,
     panel,
     view,
-    audioRef, remember, artwork,
+    audioRef, remember, artwork, loadingNext, pageError,
+    retryPage: () => { setPageError(""); setRetry(n => n + 1); },
     playing,
     setPlaying,
     timeMs,
@@ -419,6 +496,7 @@ export function MusicStage({player, item, first, onStart}: {
 }
 
 export function QueueBar({ player: p }: { player: Player }) {
+  const list = useRef<VirtuosoHandle>(null);
   const q = p.queue,
     current = p.currentEntry;
   if (!q) return null;
@@ -575,8 +653,24 @@ export function QueueBar({ player: p }: { player: Player }) {
               </button>
             </div>
             {!q.entries.length && <p>队列为空</p>}
-            {q.entries.map((v, i) => (
-              <div className="work-row" key={v.id}>
+            {!!q.entries.length && <>
+              <div className="queue-position">
+                <strong>{q.currentId ? q.entries.findIndex(e => e.id === q.currentId) + 1 + " / " : ""}{q.entries.length} 首</strong>
+                {p.loadingNext && <span role="status">正在续载…</span>}
+                {q.currentId && <button className="btn" onClick={() => list.current?.scrollToIndex({
+                  index: q.entries.findIndex(e => e.id === q.currentId), align: "center",
+                })}>定位当前曲目</button>}
+              </div>
+              {p.pageError && <div role="alert">续播失败 · {p.pageError}
+                <button className="btn" onClick={p.retryPage}>重试续播</button>
+              </div>}
+              <Virtuoso ref={list} className="playback-queue" data={q.entries}
+                style={{ height: "min(48dvh, " + Math.min(480, q.entries.length * 56) + "px)" }}
+                fixedItemHeight={56}
+                initialTopMostItemIndex={Math.max(0, q.entries.findIndex(e => e.id === q.currentId) - 2)}
+                computeItemKey={(_, entry) => entry.id}
+                itemContent={(i, v) => (
+              <div className="work-row" data-current={v.id === q.currentId}>
                 <button
                   className={
                     "truncate flex-1 text-left " +
@@ -592,7 +686,8 @@ export function QueueBar({ player: p }: { player: Player }) {
                   onClick={() => p.send("remove", { entryId: v.id })}
                 />
               </div>
-            ))}
+            )} />
+            </>}
           </div>
         </Modal>
       )}

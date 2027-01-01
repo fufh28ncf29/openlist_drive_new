@@ -208,7 +208,7 @@ for (const [title, path] of [
       await p.locator("select[name=kind]").selectOption("movies");
     const started = Date.now();
     await button(p, "添加并扫描").click();
-    const first = p.locator(".collection button").first();
+    const first = p.locator(title === "时光相册" ? ".collection [data-photo]" : ".collection button").first();
     await expect(first).toBeVisible({ timeout: 16000 });
     if (title === "时光相册") {
       await expect(first.locator("img")).toBeVisible();
@@ -219,7 +219,7 @@ for (const [title, path] of [
       const grid = p.locator(".collection.photos");
       await expect(grid).toHaveAttribute("data-count", "100");
       const initial = await first.getAttribute("data-photo");
-      expect(await grid.locator("button").count()).toBeLessThan(100);
+      expect(await grid.locator("[data-photo]").count()).toBeLessThan(100);
       await grid.evaluate(el => el.parentElement!.scrollTop = el.scrollHeight);
       await expect(grid).toHaveAttribute("data-count", "200");
       await expect(first).not.toHaveAttribute("data-photo", initial!);
@@ -232,10 +232,16 @@ for (const [title, path] of [
       console.log("fixture warm return to decoded tile ms", Date.now()-returning);
       expect(reads.filter(u=>u===initialURL)).toHaveLength(before);
       expect(
-        (await p.locator(".collection button").nth(4).boundingBox())!.y,
+        (await p.locator(".collection [data-photo]").nth(4).boundingBox())!.y,
       ).toEqual((await first.boundingBox())!.y);
     }
     if (title === "时光相册") {
+      const group = p.locator(".photo-pick-group").first();
+      await group.click();
+      await expect(group).toHaveAttribute("aria-pressed", "true");
+      await expect(first).toHaveAttribute("aria-pressed", "true");
+      await button(p, "取消选择").click();
+      await expect(first).toHaveAttribute("aria-pressed", "false");
       await button(p, "按月查看").click();
       await p.locator("dialog .action").nth(1).click();
       await button(p, "选择照片").click();
@@ -243,7 +249,7 @@ for (const [title, path] of [
       await button(p, "收藏").click();
       await expect(button(p, "选择照片")).toBeVisible();
       await p.getByLabel("内容筛选").selectOption("favorite");
-      await expect(p.locator(".collection.photos button")).toHaveCount(1);
+      await expect(p.locator(".collection.photos [data-photo]")).toHaveCount(1);
     }
     if (title === "视界影院") {
       await expect(first.locator("img")).toBeVisible();
@@ -298,7 +304,11 @@ for (const [title, path] of [
           ]),
         ),
       });
+      await button(p, "检查书源").click();
+      await expect(button(p, "导入书源")).toBeDisabled();
+      await p.getByLabel("选择书源 不完整示例").check();
       await button(p, "导入书源").click();
+      await expect(p.locator(".source-inspections")).toHaveCount(0);
       await expect(p.getByText(/不支持的规则 ·/)).toBeVisible();
       await p.keyboard.press("Escape");
       await p.getByText("旅行笔记", { exact: true }).click();
@@ -1546,4 +1556,83 @@ test("direct WebDAV login and browsing do not require OpenList management", asyn
     dav.closeAllConnections();
     dav.close();
   }
+});
+
+test("source preview handles mixed Legado input without writing or requesting a site", async ({page:p}) => {
+  const calls: string[] = [];
+  p.on("request", req => {
+    if (/example\.org|book-sources\/import/.test(req.url())) calls.push(req.url());
+  });
+  await button(p, "图书中心").click();
+  await button(p, "书源管理").click();
+  await button(p, "粘贴 JSON").click();
+  const source = {
+    bookSourceName: "示例甲", bookSourceUrl: "https://books.example.org", enabled: true,
+    searchUrl: "/search?q={{key}}",
+    ruleSearch: { bookList: "$.items[*]", name: "$.title##前缀", bookUrl: "$.url" },
+    ruleToc: { chapterList: "$.rows", chapterName: "$.name", chapterUrl: "$.url" },
+    ruleContent: { content: "$.body" },
+  };
+  await p.getByLabel("书源 JSON 内容").fill(JSON.stringify([source,
+    {...source, bookSourceName: "示例乙"},
+    {...source, bookSourceName: "脚本示例", bookSourceUrl: "https://other.example.org", jsLib: "blocked"},
+  ]));
+  await button(p,"检查书源").click();
+  await expect(p.getByText("共 3 个 · 规则兼容 2 个")).toBeVisible();
+  await expect(p.getByLabel("选择书源 示例甲")).toBeChecked();
+  await expect(p.getByLabel("选择书源 示例乙")).toBeDisabled();
+  await expect(p.getByLabel("选择书源 脚本示例")).not.toBeChecked();
+  await p.setViewportSize({width: 390, height: 844});
+  await fits(p);
+  await p.getByLabel("书源 JSON 内容").fill("[]");
+  await expect(button(p,"导入书源")).toHaveCount(0);
+  expect(calls).toHaveLength(0);
+});
+
+test("play a folder beyond the loaded group without scrolling", async ({page:p}) => {
+  await p.route("**/music/tracks?*", async route => {
+    const path = new URL(route.request().url());
+    if (!path.searchParams.has("groupKey")) return route.continue();
+    path.searchParams.set("limit","1");
+    await route.fulfill({response: await route.fetch({url: path.href})});
+  });
+  await button(p, "音乐中心").click();
+  await p.getByRole("tab", { name: /按文件夹/ }).click();
+  await p.locator(".music-center-wrap .indexed-row").first().click();
+  await expect(p.getByRole("dialog").getByText("加载更多")).toBeVisible();
+  const appended = p.waitForResponse(r => r.url().endsWith("/music/queue/actions") &&
+    r.request().postDataJSON()?.action === "append");
+  await button(p,"播放全部").click();
+  expect((await appended).status()).toBe(200);
+  await button(p,"当前播放队列").click();
+  await expect(p.locator(".playback-queue .work-row")).toHaveCount(2);
+  await button(p,"定位当前曲目").click();
+  await expect(p.locator(".playback-queue [data-current=true]")).toContainText("静音测试");
+  await p.keyboard.press("Escape");
+  await expect(p.locator("audio")).toHaveCount(1);
+});
+
+test("cinema filters seasons and titles without changing the selected file", async ({page:p}) => {
+  await p.route("**/cinema/titles/*/episodes?*", async route => {
+    const path = new URL(route.request().url());
+    const id = path.pathname.split("/").at(-2);
+    const response = await route.fetch();
+    const body = await response.json();
+    body.data.items = [
+      {fileId:id,season:1,number:1,title:"序章",watched:false},
+      {fileId:"fixture-b",season:2,number:1,title:"山路",watched:false},
+      {fileId:"fixture-c",season:2,number:2,title:"日落",watched:true},
+    ];
+    await route.fulfill({response,json:body});
+  });
+  await button(p,"视界影院").click();
+  await button(p,"影片详情").click();
+  await p.getByLabel("按季筛选").selectOption("2");
+  await expect(p.locator(".film-ep-chip")).toHaveCount(2);
+  await p.getByLabel("搜索已加载剧集").fill("日落");
+  await expect(p.locator(".film-ep-chip")).toHaveCount(1);
+  await expect(p.locator(".film-ep-chip")).toHaveAttribute("title",/日落/);
+  await expect(p.locator(".film-ep-chip")).toHaveAttribute("aria-pressed","false");
+  await p.setViewportSize({width:390,height:844});
+  await fits(p);
 });

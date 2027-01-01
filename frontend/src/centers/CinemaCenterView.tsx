@@ -45,6 +45,8 @@ export function CinemaCenterView({
   const hero = useMemo(() => {
     if (searching || items.length === 0) return undefined;
     return (
+      items.reduce<Item | undefined>((latest, v) =>
+        v.resume && !v.watched && (!latest?.resume || v.resume.updatedAt > latest.resume.updatedAt) ? v : latest, undefined) ??
       items.find((v) => !v.watched && (v.posterId || v.coverId)) ??
       items.find((v) => v.posterId || v.coverId) ??
       items[0]
@@ -127,7 +129,7 @@ export function CinemaCenterView({
               <div className="cinema-hero-badges">
                 <span className="cinema-pill accent">
                   <Sparkles size={12} aria-hidden="true" />
-                  {KIND_LABELS[libraryKind ?? ""] ?? "精选"}
+                  {hero.resume ? "继续观看" : KIND_LABELS[libraryKind ?? ""] ?? "精选"}
                 </span>
                 {hero.year && <span className="cinema-pill">{hero.year}</span>}
                 {heroEpCount > 1 && <span className="cinema-pill">{heroEpCount} 集</span>}
@@ -139,6 +141,10 @@ export function CinemaCenterView({
                 )}
               </div>
               <h2 className="cinema-hero-title">{heroTitle}</h2>
+              {hero.resume && <div className="cinema-resume-line">
+                <span>上次看到 {Math.floor(hero.resume.positionMs / 60000)} 分 {Math.floor(hero.resume.positionMs / 1000) % 60} 秒</span>
+                {hero.resume.durationMs > 0 && <progress aria-label="已播放进度" max={hero.resume.durationMs} value={hero.resume.positionMs}/>}
+              </div>}
               {hero.summary ? (
                 <p className="cinema-hero-summary">{hero.summary}</p>
               ) : (
@@ -146,18 +152,18 @@ export function CinemaCenterView({
                   {hero.genres?.length
                     ? hero.genres.join(" · ")
                     : libraryKind === "personal"
-                      ? "本地 NFO 与海报直出，零外网隐私上传。"
-                      : "优先复用本地 NFO 与海报，点击立即串流播放或查看详情与选集。"}
+                      ? hero.fileName || "个人视频"
+                      : hero.fileName || (heroEpCount > 1 ? "共 " + heroEpCount + " 集" : "")}
                 </p>
               )}
               <div className="cinema-hero-actions">
                 <button
                   type="button"
                   className="btn primary cinema-play-cta"
-                  onClick={() => (heroEpCount > 1 ? detail(hero) : play(hero))}
+                  onClick={() => hero.resume ? play({ ...hero, fileId: hero.resume.fileId }) : heroEpCount > 1 ? detail(hero) : play(hero)}
                 >
                   <Play size={15} fill="currentColor" aria-hidden="true" />
-                  {heroEpCount > 1 ? "选集与播放" : "立即播放"}
+                  {hero.resume ? "接着播放" : heroEpCount > 1 ? "选集与播放" : "立即播放"}
                 </button>
                 <button
                   type="button"
