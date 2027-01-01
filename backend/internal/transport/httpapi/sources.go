@@ -203,7 +203,7 @@ func (s *server) sourceRequest(w response, r *http.Request, p []string, key stri
 			w.fail(502, "upstream_failed")
 			return
 		}
-		text, err := src.Content(ctx, parts[0].URL)
+		text, err := src.Content(ctx, parts[0].URL, parts[0].Title)
 		if err != nil {
 			w.fail(502, "upstream_failed")
 			return

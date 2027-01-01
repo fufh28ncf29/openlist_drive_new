@@ -43,7 +43,7 @@ var names = map[string]map[string]string{
 	"ruleSearch":   {"bookList": "bookList", "name": "name", "author": "author", "bookUrl": "bookUrl"},
 	"ruleBookInfo": {"tocUrl": "tocUrl"},
 	"ruleToc":      {"chapterList": "chapterList", "chapterName": "chapterName", "chapterUrl": "chapterUrl"},
-	"ruleContent":  {"content": "content"},
+	"ruleContent":  {"content": "content", "replaceRegex": "replaceRegex"},
 }
 
 func Import(raw []byte) ([]Source, error) {
@@ -119,16 +119,6 @@ func Import(raw []byte) ([]Source, error) {
 	}
 	return out, nil
 }
-func selector(expr string) (string, string, error) {
-	css, attr, _ := strings.Cut(expr, "@")
-	if css == "" {
-		css = ":root"
-	}
-	if !slices.Contains([]string{"", "text", "href", "src", "content", "title"}, attr) {
-		return "", "", os.ErrInvalid
-	}
-	return css, attr, nil
-}
 func (s *Source) Validate() {
 	if s.Unsupported == nil {
 		s.Unsupported = []string{}
@@ -150,6 +140,9 @@ func (s *Source) Validate() {
 		if k == "searchUrl" {
 			_, e := s.resolve(s.Base, strings.ReplaceAll(v, "{{key}}", "test"))
 			bad = bad || e != nil || strings.Contains(v, "##") || !strings.Contains(v, "{{key}}") || strings.ContainsAny(strings.ReplaceAll(v, "{{key}}", ""), "{}")
+		} else if k == "replaceRegex" {
+			_, e := contentCleaner(v, "chapter")
+			bad = bad || e != nil
 		} else {
 			r, e := parseRule(k, v)
 			modes[k] = r.json
@@ -345,13 +338,20 @@ func (s Source) parts(doc *sourcePage) ([]Part, error) {
 	}
 	return out, nil
 }
-func (s Source) Content(ctx context.Context, u string) (string, error) {
+func (s Source) Content(ctx context.Context, u string, title ...string) (string, error) {
 	doc, e := s.get(ctx, u, "content")
 	if e != nil {
 		return "", e
 	}
 	r, _ := parseRule("content", s.Rules["content"])
 	text := doc.root.value(r, true)
+	if raw := s.Rules["replaceRegex"]; raw != "" {
+		clean, err := contentCleaner(raw, strings.Join(title, ""))
+		if err != nil {
+			return "", err
+		}
+		text = clean.apply(text, 2<<20)
+	}
 	if text == "" {
 		return "", os.ErrInvalid
 	}

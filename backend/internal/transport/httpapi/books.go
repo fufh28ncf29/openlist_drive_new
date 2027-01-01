@@ -212,7 +212,7 @@ func (s *server) bookRequest(w response, r *http.Request, p []string, key string
 					workError(w, store.ErrRevision)
 					return
 				}
-				part.Text, e = src.Content(ctx, part.URL)
+				part.Text, e = src.Content(ctx, part.URL, part.Title)
 				if e != nil {
 					w.fail(502, "upstream_failed")
 					return

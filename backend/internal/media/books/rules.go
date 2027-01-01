@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/PuerkitoBio/goquery"
-	"github.com/andybalholm/cascadia"
 	"github.com/tidwall/gjson"
 )
 
@@ -19,7 +18,7 @@ var captureRef = regexp.MustCompile("\\$([0-9])")
 type rule struct {
 	json    bool
 	path    string
-	css     cascadia.Selector
+	steps   []htmlStep
 	attr    string
 	clean   *regexp.Regexp
 	replace string
@@ -73,17 +72,8 @@ func parseRule(key, raw string) (rule, error) {
 		}
 		return r, nil
 	}
-	if strings.HasPrefix(lower, "@css:") {
-		expr = expr[5:]
-	}
-	css, attr, err := selector(expr)
-	if err != nil {
-		return r, err
-	}
-	if css != "." {
-		r.css, err = cascadia.Compile(css)
-	}
-	r.attr = attr
+	var err error
+	r.steps, r.attr, err = htmlSelector(expr, list)
 	return r, err
 }
 
@@ -156,8 +146,10 @@ func (n sourceNode) selectRule(r rule) sourceNode {
 		}
 		return n
 	}
-	if r.css != nil && n.html != nil {
-		return sourceNode{html: n.html.FindMatcher(r.css)}
+	if n.html != nil {
+		for _, step := range r.steps {
+			n.html = step.selectFrom(n.html)
+		}
 	}
 	return n
 }
@@ -181,7 +173,12 @@ func (n sourceNode) value(r rule, content bool) string {
 	if content {
 		return r.apply(Text(first), limit)
 	}
-	if r.attr != "" && r.attr != "text" {
+	if r.attr == "ownText" {
+		copy := first.Clone()
+		copy.Children().Remove()
+		return r.apply(copy.Text(), limit)
+	}
+	if r.attr != "" && r.attr != "text" && r.attr != "html" {
 		return r.apply(first.AttrOr(r.attr, ""), limit)
 	}
 	return r.apply(first.Text(), limit)

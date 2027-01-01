@@ -67,3 +67,40 @@ func TestLegadoHTMLCleanupLimits(t *testing.T) {
 		t.Fatal("accepted invalid JSON")
 	}
 }
+
+func TestLegadoSelectorsAndChapterTitle(t *testing.T) {
+	sources, err := Import([]byte(`{
+		"bookSourceName":"Fixture","bookSourceUrl":"https://example.org","enabled":true,
+		"searchUrl":"/?q={{key}}",
+		"ruleSearch":{"bookList":"class.books@tag.li!0","name":"tag.a.0@ownText","bookUrl":"tag.a.0@href"},
+		"ruleToc":{"chapterList":"id.chapters.0@tag.a[-1:0]","chapterName":"text","chapterUrl":"href"},
+		"ruleContent":{"content":"class.body@html","replaceRegex":"##(?m)^{{book.durChapterTitle}}$"}
+	}`))
+	if err != nil || len(sources) != 1 || !sources[0].Enabled {
+		t.Fatal(sources, err)
+	}
+	s := sources[0]
+	doc, err := parsePage([]byte(`<ul class="books"><li><a href="/skip">Header</a></li>
+	<li><a href="/novel">Story<i>Extra</i></a></li></ul>
+	<section id="chapters"><a href="/2">Second</a><a href="/1">First</a></section>
+	<div class="body"><p>A ##(1)</p><p>Begin</p></div>`), s.Base, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	links := s.results(doc)
+	if len(links) != 1 || links[0].Title != "Story" || links[0].URL != s.Base+"/novel" {
+		t.Fatal(links)
+	}
+	parts, err := s.parts(doc)
+	if err != nil || len(parts) != 2 || parts[0].Title != "First" || parts[1].URL != s.Base+"/2" {
+		t.Fatal(parts, err)
+	}
+	r, err := parseRule("content", s.Rules["content"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleaner, err := contentCleaner(s.Rules["replaceRegex"], "A ##(1)")
+	if err != nil || cleaner.apply(doc.root.value(r, true), 2048) != "Begin" {
+		t.Fatal("literal title cleanup failed", err)
+	}
+}
