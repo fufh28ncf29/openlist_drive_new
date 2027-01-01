@@ -20,6 +20,7 @@ type Input struct {
 	Providers []string `json:"providers"`
 	Movie     string   `json:"moviePattern"`
 	Episode   string   `json:"episodePattern"`
+	ScanFetch bool     `json:"autoScrape,omitempty"`
 	Auto      bool     `json:"autoOrganize"`
 	Write     bool     `json:"writeback"`
 	Language  string   `json:"language"`

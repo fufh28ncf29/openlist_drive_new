@@ -279,10 +279,14 @@ func (s *server) executeCinema(ctx context.Context, env transfer.Env, t jobs.Tas
 				return err
 			}
 		}
-		if cfg.Auto && l.Kind != "personal" && len(videos) > 0 {
+		if (cfg.Auto || cfg.ScanFetch && len(cfg.Providers) > 0) && l.Kind != "personal" && len(videos) > 0 {
 			plan, e := run.preview(videos, nil)
 			if e != nil {
 				return e
+			}
+			if !cfg.Auto {
+				run.plans = plan.Proposals
+				return run.catalog(videos, c.Scrape{Providers: cfg.Providers}, true)
 			}
 			if plan.Safe() {
 				return run.apply(plan, c.Apply{Rev: plan.Rev, Scrape: true, Write: cfg.Write}, true)

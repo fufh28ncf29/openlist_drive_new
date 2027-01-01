@@ -250,7 +250,9 @@ for (const [title, path] of [
       await button(p, "命名与刮削").click();
       await button(p, "按已保存策略预览本目录").click();
       await expect(button(p, "返回策略")).toBeVisible();
-      await p.keyboard.press("Escape");
+      await expect(p.locator(".cinema-plan-row").first()).toContainText("本地 NFO");
+      await button(p, "只更新资料，不改名或写回").click();
+      await expect(button(p, "返回策略")).toHaveCount(0);
       await p.locator(".library-card>.icon").first().click();
       await button(p, "标记已看").click();
       await expect(button(p, "取消已看")).toBeVisible();
@@ -409,8 +411,13 @@ test("reopen playing song without restarting the audio", async ({page:p}) => {
   await p.setViewportSize({width:390,height:844});
   await fits(p);
   await stage.getByRole("button",{name:"收起播放器"}).click();
+  await fits(p);
   await p.locator(".mini-art").click();
   await expect(stage).toBeVisible();
+  await stage.getByRole("button",{name:"查看播放队列"}).click();
+  await p.getByRole("dialog",{name:"播放队列"}).getByRole("button",{name:/静音测试/}).click();
+  await expect(stage).toBeVisible();
+  await expect(audio).toHaveAttribute("data-preserved","yes");
   await expect(p.locator("audio")).toHaveCount(1);
 });
 

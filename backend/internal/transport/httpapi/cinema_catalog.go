@@ -149,7 +149,7 @@ func (x cinemaRun) online(v *c.Record, req c.Scrape, series bool) error {
 		if e != nil {
 			continue
 		}
-		m, _ := c.Pick(candidates, series, req.Match == nil && year == 0)
+		m, _ := c.Pick(candidates, series, false)
 		if m == nil {
 			continue
 		}
@@ -290,7 +290,7 @@ func (x *cinemaRun) catalog(videos []store.File, req c.Scrape, full bool) error 
 			saved.Rev = photos.Next(saved.Rev)
 			v = &saved
 			pending[id] = v
-			v.Merge(n, poster, !ok || req.Overwrite || full)
+			v.Merge(n, poster, !ok || req.Overwrite || full || x.plans[f.ID].Basis == "nfo")
 			if hint, planned := x.plans[f.ID]; planned {
 				if hint.Match != nil {
 					x.mergeMatch(v, *hint.Match, true)

@@ -137,7 +137,7 @@ func (s *server) cinemaRequest(w response, r *http.Request, p []string, key stri
 			s.cinemaChanged(w.id, site, "")
 		}
 		pub := cfg
-		pub.HasTmdbKey = strings.TrimSpace(cfg.TmdbKey) != ""
+		pub.HasTmdbKey = strings.TrimSpace(cfg.TmdbKey) != "" || c.DefaultProviderConfig().TmdbAPIKey != ""
 		pub.TmdbKey = ""
 		w.Header().Set("ETag", strconv.Quote(cfg.Rev))
 		w.send(200, "data", pub)

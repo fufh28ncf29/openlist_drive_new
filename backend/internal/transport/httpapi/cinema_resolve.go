@@ -24,7 +24,7 @@ func (x cinemaRun) lookup(key lookupKey) lookupResult {
 	cfg := c.ProviderConfig{TmdbAPIKey: x.cfg.TmdbKey, TmdbAPIBase: x.cfg.TmdbBase}
 	status := "no_match"
 	for _, source := range x.cfg.Providers {
-		if source == "tmdb" && cfg.TmdbAPIKey == "" {
+		if source == "tmdb" && cfg.TmdbAPIKey == "" && c.DefaultProviderConfig().TmdbAPIKey == "" {
 			status = "no_key"
 			continue
 		}
