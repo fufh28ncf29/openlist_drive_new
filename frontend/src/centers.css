@@ -1935,9 +1935,11 @@
     height: 34px;
     border-radius: 10px;
   }
-  .mini-player .mini-art {
-    display: none;
-  }
+  .mini-player:not(.queue-player) .mini-art { display: none; }
+  .mini-player.queue-player .mini-lead { gap: 6px; }
+  .mini-player.queue-player .mini-title-btn > span { max-width: 100%; }
+  .mini-player.queue-player .mini-time { white-space: nowrap; overflow: hidden; max-width: 100%; }
+  .mini-player.queue-player .mini-controls .icon { width: clamp(32px, 9vw, 40px); min-width: 0; }
   .photo-subbar {
     flex-wrap: wrap;
   }
@@ -2114,3 +2116,74 @@
 .memory-chip.anniversary { background: var(--active); color: var(--accent-text); }
 .memory-cover { display: inline-block; position: relative; width: 27px; height: 27px; border-radius: 7px; overflow: hidden; flex: none; }
 .memory-cover img { width: 100%; height: 100%; object-fit: cover; }
+
+/* The dialog stays outside the route and uses the existing queue audio element. */
+dialog.now-playing {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  border-radius: 0;
+  color: white;
+  background: #141525;
+}
+.now-playing > .surface { padding: 0; background: transparent; min-height: 100%; }
+.now-playing-header {
+  position: absolute;
+  inset: env(safe-area-inset-top, 0px) 0 auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px max(16px, 3vw);
+  font-size: 14px;
+  font-weight: 600;
+  z-index: 2;
+}
+.now-playing-header .icon { color: white; background: #ffffff19; border-radius: 50%; }
+.now-playing .music-stage { border: 0; border-radius: 0; min-height: 100dvh; }
+.now-playing .music-stage-grid {
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  gap: clamp(24px, 7vw, 104px);
+  width: min(100%, 1260px);
+  margin: auto;
+  padding: calc(80px + env(safe-area-inset-top, 0px)) 5vw calc(36px + env(safe-area-inset-bottom, 0px));
+}
+.now-playing .music-stage-art { width: min(36vw, 47dvh, 420px); }
+.now-playing .music-stage-left { min-width: 0; gap: clamp(14px, 2.5vh, 24px); }
+.now-playing .music-stage-meta h2 { font-size: clamp(1.15rem, 2vw, 1.75rem); text-wrap: balance; }
+.now-playing .music-stage-progress { max-width: 420px; }
+.now-playing .music-stage-right { height: auto; min-width: 0; }
+.now-playing .lyrics-stage { height: 60dvh !important; padding-block: 24dvh !important; }
+.now-playing .lyrics-stage button { font-size: clamp(1.2rem, 2.1vw, 2rem) !important; }
+.now-playing .lyrics-toolbar select { max-width: 100%; }
+.now-playing .lyrics-empty { display: grid; place-content: center; min-height: 20dvh; }
+.now-playing .music-stage-controls { gap: clamp(4px, 1.6vw, 24px); }
+.now-playing .music-stage-meta, .now-playing .lyrics-shell { min-width: 0; overflow-wrap: anywhere; }
+.queue-player .mini-lead button.mini-art { flex: 0 0 38px; padding: 0; cursor: pointer; }
+@media (max-width: 740px) {
+  .now-playing .music-stage-grid {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    gap: 20px;
+    padding: calc(70px + env(safe-area-inset-top, 0px)) 5vw calc(18px + env(safe-area-inset-bottom, 0px));
+  }
+  .now-playing .music-stage-art { width: min(56vw, 24dvh); }
+  .now-playing .music-stage-left { gap: 10px; }
+  .now-playing .lyrics-stage { height: 28dvh !important; padding-block: 10dvh !important; }
+  .now-playing .lyrics-stage button { text-align: center !important; }
+  .now-playing .lyrics-toolbar { justify-content: center; gap: 4px 10px; }
+  .now-playing .lyrics-toolbar select { max-width: min(45vw, 200px); }
+  .now-playing .lyrics-empty { min-height: 10dvh; padding: 10px; }
+}
+
+.cinema-plan-summary { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; }
+.cinema-plan-summary strong { font-size: 1.12rem; }
+.cinema-plan-note, .cinema-plan-summary span, .cinema-plan-row small { color: var(--sub); }
+.cinema-plan-note { line-height: 1.55; margin-block: 12px; }
+.cinema-plan-row { display: grid; gap: 5px; border-bottom: 1px solid var(--line); padding-block: 12px; overflow-wrap: anywhere; }
+.cinema-plan-row strong { font-weight: 550; }
+.cinema-plan-row span, .cinema-plan-row p { margin: 0; font-size: .86rem; }
+.cinema-plan-row[data-blocked=true] { border-inline-start: 3px solid #ce883d; padding-inline-start: 12px; }

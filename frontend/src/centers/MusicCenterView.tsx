@@ -1,45 +1,28 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { Virtuoso } from "react-virtuoso";
 import {
   Disc3,
   ListMusic,
   ListPlus,
   Mic2,
   Folder,
-  Music2,
-  Pause,
   Play,
-  Repeat,
-  Repeat1,
-  Shuffle,
-  SkipBack,
-  SkipForward,
   UserRound,
 } from "lucide-react";
-import { LibraryThumb } from "../Media";
-import { LyricsPanel, TrackArt, TrackName, type Player } from "../Music";
+import { MusicStage, TrackArt, type Player } from "../Music";
 import { usePages } from "../workspace";
 import { url } from "../api";
 import { Modal } from "../ui";
 import { IconButton } from "../ui";
 import {
-  MediaSlider,
   MediaTabs,
   MediaTabPanel,
-  formatClock,
-  scrollOffsetIn,
 } from "../components/DesignPrimitives";
 import type { Item } from "../Center";
 
 type MusicTab = "songs" | "immersive" | "albums" | "artists" | "folders";
 
-/**
- * Apple Music / BetterLyrics inspired Music Center with:
- * - WAI-ARIA Radix Tabs view switching: All Songs (default) / Immersive Split Lyrics Stage / Albums / Artists
- * - @tanstack/react-virtual 60fps virtualized track list (.collection.music)
- * - Live animated equalizer indicator for the active playing track
- * - Shared audio element with global QueueBar (single audio source, zero overlap)
- */
+
 export function MusicCenterView({
   items, libraryId, query,
   player,
@@ -60,18 +43,13 @@ export function MusicCenterView({
   const [tab, setTab] = useState<MusicTab>("songs");
   const listRef = useRef<HTMLDivElement>(null);
   const [scrollEl, setScrollEl] = useState<HTMLElement | null>(null);
-  const [scrollMargin, setScrollMargin] = useState(0);
-
   useLayoutEffect(() => {
-    const el = listRef.current;
-    const s = (el?.closest(".scroll") as HTMLElement | null) ?? null;
-    setScrollEl(s);
-    setScrollMargin(scrollOffsetIn(el, s));
-  }, [tab, player.currentEntry?.trackId]);
+    setScrollEl(listRef.current?.closest<HTMLElement>(".scroll") ?? null);
+  }, []);
 
-  const currentTrackId = player.currentEntry?.trackId;
+  const currentTrackId = player.visible ? player.currentEntry?.trackId : undefined;
   const activeItem = useMemo(
-    () => items.find((v) => v.id === currentTrackId || v.fileId === currentTrackId),
+    () => currentTrackId ? items.find((v) => v.id === currentTrackId || v.fileId === currentTrackId) : undefined,
     [items, currentTrackId],
   );
 
@@ -83,20 +61,7 @@ export function MusicCenterView({
   useEffect(() => { player.remember(items); }, [items]);
   useEffect(() => { if (songs.items.length) player.remember(songs.items); }, [songs.items.length, picked]);
   const fallback = by === "artists" ? "未知歌手" : by === "albums" ? "未知专辑" : "根目录";
-  const virtual = useVirtualizer({
-    count: tab === "songs" ? items.length : 0,
-    getScrollElement: () => scrollEl,
-    estimateSize: () => 66,
-    scrollMargin,
-    overscan: 8,
-  });
-
-  useLayoutEffect(() => {
-    if (tab === "songs" && scrollEl) virtual.measure();
-  }, [tab, scrollEl, scrollMargin, virtual, items.length]);
-
-  const visible = virtual.getVirtualItems();
-  const last = visible.at(-1)?.index ?? -1;
+  const [last, setLast] = useState(-1);
   const requested = useRef(-1);
   useEffect(() => {
     if (
@@ -111,12 +76,8 @@ export function MusicCenterView({
     }
   }, [tab, last, more, next, items.length]);
 
-  const q = player.queue;
-  const repeatMode = q?.repeat ?? "off";
-  const heroCover = activeItem?.coverId || activeItem?.posterId || (currentTrackId ? player.artwork(currentTrackId)?.coverId : undefined);
-
   return (
-    <div className="music-center-wrap">
+    <div ref={listRef} className="music-center-wrap">
       <MediaTabs
         ariaLabel="音乐视图切换"
         value={tab}
@@ -133,7 +94,7 @@ export function MusicCenterView({
             <button
               type="button"
               className="music-now-pill"
-              onClick={() => setTab("immersive")}
+              onClick={() => player.view("immersive")}
             >
               <span className={`eq-bars ${player.playing ? "active" : ""}`} aria-hidden="true">
                 <i />
@@ -148,131 +109,7 @@ export function MusicCenterView({
         }
       >
         <MediaTabPanel value="immersive" className="media-tab-panel">
-        <section className="music-stage" aria-label="沉浸播放与歌词">
-          {heroCover && (
-            <div className="music-stage-ambient" aria-hidden="true">
-              <LibraryThumb
-                file={{ id: heroCover, kind: "photo", name: activeItem?.name || "封面" }}
-                edge={400}
-              />
-            </div>
-          )}
-          <div className="music-stage-grid">
-            <div className="music-stage-left">
-              <div className={`music-stage-art ${player.playing ? "playing" : ""}`}>
-                {currentTrackId ? (
-                  <TrackArt id={currentTrackId} cover={heroCover} rev={activeItem?.fileRev} large />
-                ) : (
-                  <div className="music-stage-art-fallback" aria-hidden="true">
-                    <Music2 size={64} strokeWidth={1.45} />
-                  </div>
-                )}
-              </div>
-              <div className="music-stage-meta">
-                <h2>
-                  {activeItem?.name || activeItem?.title || (currentTrackId ? <TrackName id={currentTrackId} /> : "从「全部歌曲」点选一首开始播放")}
-                </h2>
-                <p>
-                  {activeItem?.artist ||
-                    (currentTrackId
-                      ? "支持本地 LRC · 内嵌歌词 · LRCLIB / 网易云 / QQ 双语"
-                      : "选择曲目即可开启双语滚屏歌词舞台")}
-                </p>
-              </div>
-              <div className="music-stage-progress">
-                <MediaSlider
-                  label="沉浸播放进度"
-                  value={player.timeMs / 1000}
-                  min={0}
-                  max={player.durationMs > 0 ? player.durationMs / 1000 : 1}
-                  step={0.5}
-                  disabled={!currentTrackId || !player.durationMs}
-                  onChange={(sec) => player.seek(sec * 1000)}
-                />
-                <div className="music-stage-times">
-                  <span>{formatClock(player.timeMs / 1000)}</span>
-                  <span>{formatClock(player.durationMs / 1000)}</span>
-                </div>
-              </div>
-              <div className="music-stage-controls">
-                <IconButton
-                  icon={Shuffle}
-                  label="随机播放"
-                  className={q?.shuffle ? "stage-btn active" : "stage-btn"}
-                  disabled={!currentTrackId}
-                  onClick={() => q && player.send("mode", { shuffle: !q.shuffle })}
-                />
-                <IconButton
-                  icon={SkipBack}
-                  label="上一首曲目"
-                  className="stage-btn"
-                  disabled={!currentTrackId}
-                  onClick={() => player.send("previous")}
-                />
-                <button
-                  type="button"
-                  className="stage-play-btn"
-                  aria-label={player.playing ? "暂停播放" : "开始播放"}
-                  onClick={() => {
-                    if (currentTrackId) player.togglePlay();
-                    else if (items.length) onPlayTrack(items[0]);
-                  }}
-                >
-                  {player.playing ? (
-                    <Pause size={24} fill="currentColor" aria-hidden="true" />
-                  ) : (
-                    <Play size={24} fill="currentColor" aria-hidden="true" />
-                  )}
-                </button>
-                <IconButton
-                  icon={SkipForward}
-                  label="下一首曲目"
-                  className="stage-btn"
-                  disabled={!currentTrackId}
-                  onClick={() => player.send("next")}
-                />
-                <IconButton
-                  icon={repeatMode === "one" ? Repeat1 : Repeat}
-                  label="切换循环模式"
-                  className={repeatMode !== "off" ? "stage-btn active" : "stage-btn"}
-                  disabled={!currentTrackId}
-                  onClick={() =>
-                    q &&
-                    player.send("mode", {
-                      repeat: { off: "all", all: "one", one: "off" }[q.repeat],
-                    })
-                  }
-                />
-              </div>
-            </div>
-
-            <div className="music-stage-right">
-              {currentTrackId ? (
-                <LyricsPanel
-                  immersive
-                  id={currentTrackId}
-                  timeMs={player.timeMs}
-                  seek={(ms) => player.seek(ms)}
-                />
-              ) : (
-                <div className="music-stage-empty">
-                  <Mic2 size={36} strokeWidth={1.5} aria-hidden="true" />
-                  <p>点击左侧播放按钮或从「全部歌曲」点选曲目</p>
-                  {items.length > 0 && (
-                    <button
-                      type="button"
-                      className="btn primary"
-                      onClick={() => onPlayTrack(items[0])}
-                    >
-                      <Play size={15} fill="currentColor" aria-hidden="true" />
-                      播放第一首
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        </section>
+          <MusicStage player={player} item={activeItem} first={items[0]} onStart={() => onPlayTrack(items[0])} />
         </MediaTabPanel>
 
         {by && <MediaTabPanel value={by} className="media-tab-panel">
@@ -295,7 +132,7 @@ export function MusicCenterView({
               player.play(songs.items.map(song => song.id)); selectGroup(undefined);
             }}>{songs.more ? "播放已加载歌曲" : "播放全部"}</button>
             {songs.items.map((song,i) => <button key={song.id} className="action indexed-row"
-              onClick={() => { player.play(songs.items.slice(i).map(t => t.id)); selectGroup(undefined); }}>
+              onClick={() => { selectGroup(undefined); if (song.id === currentTrackId) player.view("immersive"); else player.play(songs.items.slice(i).map(t => t.id)); }}>
               <TrackArt id={song.id} cover={song.coverId} rev={song.fileRev}/>
               <span className="truncate flex-1">{song.title || song.name}</span><Play size={16}/>
             </button>)}
@@ -304,33 +141,29 @@ export function MusicCenterView({
         </MediaTabPanel>}
 
         <MediaTabPanel value="songs" className="media-tab-panel">
-        {/* Virtualized Song List (.collection.music & .library-card > .icon preserved) */}
-        <div
-          ref={listRef}
+        {scrollEl && <Virtuoso
           className="collection music virtual-list"
-          style={{ height: virtual.getTotalSize(), position: "relative" }}
-        >
-          {visible.map((slot) => {
-            const v = items[slot.index];
+          customScrollParent={scrollEl}
+          data={items}
+          fixedItemHeight={66}
+          increaseViewportBy={{top: 528, bottom: 660}}
+          computeItemKey={(_, song) => song.id}
+          rangeChanged={({endIndex}) => setLast(endIndex)}
+          itemContent={(index, v) => {
             const cover = v.posterId || v.coverId;
-            const name = v.name || v.title || "未命名";
-            const isActive = currentTrackId === v.id || currentTrackId === v.fileId;
+            const name = v.title || v.name || "未命名";
+            const isActive = !!currentTrackId && (currentTrackId === v.id || currentTrackId === v.fileId);
             return (
               <div
                 key={v.id}
                 className={`library-card music-row ${isActive ? "playing" : ""}`}
-                style={{
-                  position: "absolute",
-                  top: slot.start - virtual.options.scrollMargin,
-                  left: 0,
-                  width: "100%",
-                  height: slot.size,
-                }}
+                style={{ height: 66 }}
               >
                 <button
                   type="button"
                   className="music-row-main"
-                  onClick={() => onPlayTrack(v)}
+                  aria-current={isActive ? "true" : undefined}
+                  onClick={() => isActive ? player.view("immersive") : onPlayTrack(v)}
                 >
                   <span className="music-idx" aria-hidden="true">
                     {isActive ? (
@@ -340,7 +173,7 @@ export function MusicCenterView({
                         <i />
                       </span>
                     ) : (
-                      slot.index + 1
+                      index + 1
                     )}
                   </span>
                   <span className="cover music-cover">
@@ -362,8 +195,8 @@ export function MusicCenterView({
                 />
               </div>
             );
-          })}
-        </div>
+          }}
+        />}
         </MediaTabPanel>
       </MediaTabs>
     </div>

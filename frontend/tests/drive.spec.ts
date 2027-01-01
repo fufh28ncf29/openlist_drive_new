@@ -250,7 +250,9 @@ for (const [title, path] of [
       await button(p, "命名与刮削").click();
       await button(p, "按已保存策略预览本目录").click();
       await expect(button(p, "返回策略")).toBeVisible();
-      await p.keyboard.press("Escape");
+      await expect(p.locator(".cinema-plan-row").first()).toContainText("本地 NFO");
+      await button(p, "只更新资料，不改名或写回").click();
+      await expect(button(p, "返回策略")).toHaveCount(0);
       await p.locator(".library-card>.icon").first().click();
       await button(p, "标记已看").click();
       await expect(button(p, "取消已看")).toBeVisible();
@@ -355,6 +357,69 @@ for (const [title, path] of [
     }
   });
 }
+
+test("music list paints rows past 17 and across cursor pages", async ({ page: p }) => {
+  await p.route("**/music/tracks?*", async route => {
+    const url = new URL(route.request().url());
+    const start = Number(url.searchParams.get("cursor") || 0);
+    url.searchParams.delete("cursor");
+    const response = await route.fetch({url: url.href});
+    const json = await response.json();
+    const seed = json.data.items[0];
+    if (!seed) return route.fulfill({ response });
+    json.data.items = Array.from({length: start ? 45 : 100}, (_, i) => ({
+      ...seed, id: "fixture-" + (start+i), title: "曲目 " + (start+i+1), name: "曲目 " + (start+i+1),
+    }));
+    json.data.next = start ? undefined : "100";
+    await route.fulfill({ response, json });
+  });
+  await button(p, "音乐中心").click();
+  const grid = p.locator(".collection.music");
+  await expect(grid.getByText("曲目 1", {exact:true})).toBeVisible();
+  const viewport = p.locator(".scroll").filter({has:grid}).last();
+  const jump = async (n:number) => {
+    await viewport.evaluate((el, index) => { el.scrollTop = (index-1)*66; }, n);
+    await expect(grid.getByText("曲目 " + n, {exact:true})).toBeInViewport();
+    expect(await grid.locator(".music-row").count()).toBeLessThan(55);
+  };
+  await jump(18);
+  await jump(77);
+  await jump(98);
+  await expect.poll(() => viewport.evaluate(el=>el.scrollHeight)).toBeGreaterThan(140*66);
+  await jump(145);
+  await p.setViewportSize({ width: 390, height: 844 });
+  await jump(104);
+  await jump(1);
+});
+
+test("reopen playing song without restarting the audio", async ({page:p}) => {
+  await button(p,"音乐中心").click();
+  const row = p.locator(".music-row-main").first();
+  await row.click();
+  const audio = p.locator(".mini-player audio");
+  await expect.poll(() => audio.evaluate((a:HTMLAudioElement)=>a.readyState)).toBeGreaterThan(0);
+  await audio.evaluate((a:HTMLAudioElement)=>{a.pause(); a.currentTime=3; a.dataset.preserved="yes";});
+  await row.click();
+  const stage = p.getByRole("dialog",{name:"沉浸播放"});
+  await expect(stage).toBeVisible();
+  await expect(stage.locator(".lyrics-shell")).toBeVisible();
+  await p.keyboard.press("Escape");
+  await p.locator(".mini-title-btn").click();
+  await expect(stage).toBeVisible();
+  await expect(audio).toHaveAttribute("data-preserved","yes");
+  expect(await audio.evaluate((a:HTMLAudioElement)=>a.currentTime)).toBeCloseTo(3,1);
+  await p.setViewportSize({width:390,height:844});
+  await fits(p);
+  await stage.getByRole("button",{name:"收起播放器"}).click();
+  await fits(p);
+  await p.locator(".mini-art").click();
+  await expect(stage).toBeVisible();
+  await stage.getByRole("button",{name:"查看播放队列"}).click();
+  await p.getByRole("dialog",{name:"播放队列"}).getByRole("button",{name:/静音测试/}).click();
+  await expect(stage).toBeVisible();
+  await expect(audio).toHaveAttribute("data-preserved","yes");
+  await expect(p.locator("audio")).toHaveCount(1);
+});
 
 test("theme, direct diagnostics export, task history", async ({ page: p }) => {
   await p.evaluate(() => {

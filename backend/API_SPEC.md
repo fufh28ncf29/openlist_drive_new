@@ -330,7 +330,7 @@ MetadataRequest = {photoIds:ID[],mode:"exif"} or {mode:"tags",entries:Map<str[]>
 |PUT /cinema/settings/{siteId}|CinemaInput|CinemaSettings|策略保存|
 |POST /cinema/plans|Organize|202 Job|先生成名称映射和旁车冲突预览|
 |GET /cinema/plans/{id}|PageQ|Page<Rename>|分页预览|
-|POST /cinema/plans/{id}/apply|ApplyPlan|202 Job|按已确认版本改名，再刮削|
+|POST /cinema/plans/{id}/apply|ApplyPlan|202 Job|使用预演匹配结果，可仅更新资料或跳过冲突组|
 |GET /cinema/candidates|CandidateQ|Page<Candidate>|按片名、年份或外部 ID 手动匹配|
 |POST /cinema/scrape|Scrape|202 Job|复用已有名称刷新元数据|
 |POST /cinema/writeback|Writeback|202 Job|明确写回同目录 NFO、海报|
@@ -342,18 +342,18 @@ EpisodeQ = PageQ & {season?:int}
 Episode = {id:ID,season:int,number:int,title:str,fileId:ID,watched:bool}
 TitlePatch = {name?:str,year?:int,summary?:str,genres?:str[],posterId?:ID,locked?:str[]}
 Watched = {watched:bool,rev?:Rev}
-CinemaInput = {providers:str[],moviePattern:str,episodePattern:str,autoOrganize:bool,writeback:bool,language:str}
+CinemaInput = {providers:str[],moviePattern:str,episodePattern:str,autoOrganize:bool,autoScrape?:bool,writeback:bool,language:str}
 CinemaSettings = CinemaInput & {rev:Rev,siteId:ID}
 Organize = {libraryId:ID,fileIds?:ID[]}
-Rename = {source:Ref,from:Path,to:Path,sidecar:bool,conflict?:str}
-ApplyPlan = {rev:Rev,scrape:bool,writeback:bool}
+Rename = {groupId:ID,basis:str,lookup?:str,source:Ref,from:Path,to:Path,sidecar:bool,conflict?:str}
+ApplyPlan = {rev:Rev,scrape:bool,writeback:bool,skipConflicts?:bool,metadataOnly?:bool}
 CandidateQ = PageQ & {siteId?:ID,q:str,year?:int,provider?:str,externalId?:str}
 Candidate = {provider:str,externalId:str,title:str,year?:int,score:num}
 Scrape = {fileIds:ID[],providers:str[],match?:Candidate,overwrite:bool}
 Writeback = {fileIds:ID[],kinds:str[],overwrite:bool}
 ```
 
-默认 autoOrganize=false、writeback=false。启用自动整理只处理明确授权范围内无重名、无歧义的计划，执行前复核版本。自摄库（`personal`）严禁在线刮削与自动改名，但允许显式调用 `POST /cinema/writeback` 仅基于本机 `ffprobe`/`ffmpeg`（12% 位置抽帧）补齐同目录本地 NFO 与海报，且遇同目录同名多格式视频自动跳过。影视优先 sibling NFO、poster，在线来源 tmdb、bangumi、douban、imdb 按勾选探测，无结果保留原内容。手选 match 限单项。overwrite 不突破 locked。写回 kinds 只允许 nfo、poster、thumb。
+默认 autoOrganize、autoScrape 和 writeback 均关闭。autoScrape 单独启用时只更新媒体库，需选定在线来源。预演可向选定来源查询片名和年份。basis 表示文件名、锁定资料、NFO、已存匹配或在线来源，lookup 表示匹配结果。仅预演允许展示无年份的唯一同名候选，后台自动改名仍需确定匹配。应用预演时复核目录快照和命名结果，不再重复搜索。metadataOnly 要求 scrape=true、writeback=false 且不传或关闭 skipConflicts，不改名、不写回。skipConflicts 仅处理无冲突的视频及关联文件组，按 groupId 整组跳过冲突。启用自动整理只处理明确授权范围内无重名、无歧义的计划，执行前复核版本。自摄库（`personal`）严禁在线刮削与自动改名，但允许显式调用 `POST /cinema/writeback` 仅基于本机 `ffprobe`/`ffmpeg`（12% 位置抽帧）补齐同目录本地 NFO 与海报，且遇同目录同名多格式视频自动跳过。影视优先 sibling NFO、poster，在线来源 tmdb、bangumi、douban、imdb 按勾选探测，无结果保留原内容。手选 match 限单项。overwrite 不突破 locked。写回 kinds 只允许 nfo、poster、thumb。
 
 ## 7. 音乐与阅读
 

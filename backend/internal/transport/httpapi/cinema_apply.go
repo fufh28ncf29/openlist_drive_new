@@ -17,7 +17,7 @@ import (
 )
 
 func (x cinemaRun) apply(plan c.Plan, a c.Apply, full bool) error {
-	if x.l.Kind == "personal" || !plan.Safe() || plan.Library != x.l.ID || plan.Rev != a.Rev || plan.LibraryRev != x.l.Rev || plan.SettingsRev != x.cfg.Rev || time.Now().After(plan.Expires) {
+	if x.l.Kind == "personal" || (!a.MetadataOnly && !plan.Ready(a.SkipConflicts).Safe()) || plan.Library != x.l.ID || plan.Rev != a.Rev || plan.LibraryRev != x.l.Rev || plan.SettingsRev != x.cfg.Rev || time.Now().After(plan.Expires) {
 		return stalePlan
 	}
 	videos, err := x.selected(plan.Files)
@@ -25,11 +25,11 @@ func (x cinemaRun) apply(plan c.Plan, a c.Apply, full bool) error {
 		return err
 	}
 	// Rebuild against fresh remote listings, including subtitle and poster revisions.
-	latest, err := x.preview(videos)
+	latest, err := x.preview(videos, plan.Proposals)
 	if err != nil {
 		return err
 	}
-	if !latest.Safe() || latest.Snapshot != plan.Snapshot || len(latest.Rows) != len(plan.Rows) {
+	if latest.Snapshot != plan.Snapshot || len(latest.Rows) != len(plan.Rows) {
 		return stalePlan
 	}
 	for i, row := range latest.Rows {
@@ -37,21 +37,25 @@ func (x cinemaRun) apply(plan c.Plan, a c.Apply, full bool) error {
 			return stalePlan
 		}
 	}
-	if err = x.rename(plan); err != nil {
-		return err
-	}
-	videos, err = x.selected(plan.Files)
-	if err != nil {
-		return err
+	if !a.MetadataOnly {
+		ready := plan.Ready(a.SkipConflicts)
+		if err = x.rename(ready); err != nil {
+			return err
+		}
+		videos, err = x.selected(ready.Files)
+		if err != nil {
+			return err
+		}
 	}
 	req := c.Scrape{}
 	if a.Scrape {
 		req.Providers = x.cfg.Providers
+		x.plans = plan.Proposals
 	}
 	if err = x.catalog(videos, req, full); err != nil {
 		return err
 	}
-	if a.Write {
+	if a.Write && !a.MetadataOnly {
 		return x.write(videos, c.Writeback{Kinds: []string{"nfo", "poster"}})
 	}
 	return nil

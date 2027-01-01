@@ -486,3 +486,34 @@ func DetailWith(ctx context.Context, cfg ProviderConfig, m Match, language strin
 	}
 	return n
 }
+
+// Pick ranks within one provider. Do not use the first result to break a
+// tie. Only explicit review can accept an exact title lacking a source year.
+func Pick(list []Match, series, review bool) (*Match, string) {
+	var best *Match
+	tied := false
+	for i := range list {
+		m := &list[i]
+		if m.Provider == "tmdb" && (series && strings.HasPrefix(m.External, "movie:") || !series && strings.HasPrefix(m.External, "tv:")) {
+			continue
+		}
+		if m.Score < 1 && !(review && m.Score >= 0.85 && m.Year > 0) {
+			continue
+		}
+		if best == nil || best.Score < m.Score {
+			best, tied = m, false
+		} else if best.Score == m.Score && best.External != m.External {
+			tied = true
+		}
+	}
+	if tied {
+		return nil, "multiple"
+	}
+	if best == nil {
+		return nil, "no_match"
+	}
+	if best.Score < 1 {
+		return best, "review_year"
+	}
+	return best, "matched"
+}

@@ -22,6 +22,7 @@ type Policy = {
   language: string;
   providers: string[];
   autoOrganize: boolean;
+  autoScrape?: boolean;
   writeback: boolean;
   hasTmdbKey?: boolean;
   tmdbApiBase?: string;
@@ -35,7 +36,25 @@ type Episode = {
   watched: boolean;
 };
 type Plan = { planId: string; rev: string };
+const conflictLabels: Record<string,string> = {
+  ambiguous: "缺少年份、季集不明确或多个文件指向同一目标",
+  invalid_name: "目标名称过长或包含不可用字符",
+  exists: "同目录已有同名文件",
+  excluded: "超出整理范围",
+};
+const lookupLabels: Record<string,string> = {
+  multiple: "同名候选不唯一，请在影片详情手动匹配",
+  no_match: "未找到可靠候选",
+  no_key: "TMDB 未配置密钥",
+  unavailable: "在线来源暂时不可用",
+  review_year: "按唯一同名候选补全年份，请核对",
+  invalid_nfo: "本地 NFO 无法读取",
+};
 type Change = {
+  groupId: string;
+  sidecar: boolean;
+  basis: string;
+  lookup?: string;
   source: { id: string };
   from: { path: string };
   to: { path: string };
@@ -53,6 +72,7 @@ export function Organize({
   const policy = useResource<Policy>("/cinema/settings?siteId=" + site);
   const config = policy.data;
   const [plan, set] = useState<Plan>();
+  const [dirty, markDirty] = useState(false);
   const rows = usePages<Change>(plan ? "/cinema/plans/" + plan.planId : "");
   const { run, busy, status } = useWork();
   const providerLabels: Record<string, string> = {
@@ -60,12 +80,30 @@ export function Organize({
     bangumi: "Bangumi（番剧）",
     douban: "豆瓣",
     imdb: "IMDb",
+    filename: "文件名解析",
+    locked: "手动锁定",
+    catalog: "已匹配资料",
+    nfo: "本地 NFO",
   };
+  const blocked = new Set(rows.items.filter(row => row.conflict).map(row => row.groupId));
+  const videos = rows.items.filter(row => !row.sidecar);
+  const safeCount = videos.filter(row => !blocked.has(row.groupId)).length;
+  const changed = rows.items.filter(row => !blocked.has(row.groupId) && row.from.path !== row.to.path).length;
+  const apply = (only: boolean, writeback = false) => run(async () => {
+    if (!plan) return;
+    await submit("/cinema/plans/" + plan.planId + "/apply", {
+      rev: plan.rev, scrape: true, writeback, metadataOnly: only,
+      skipConflicts: !only && blocked.size > 0,
+    });
+    refresh("center", "files", "libraries");
+    close();
+  });
   return (
     <Modal label="命名与刮削" className="wide" close={close}>
       {config && !plan && (
         <>
           <p>此策略对当前站点的影视库生效。个人视频不参与自动整理。</p>
+          <div onChangeCapture={() => markDirty(true)}>
           <WorkForm
             label="保存策略"
             busy={busy}
@@ -77,9 +115,14 @@ export function Organize({
                   episodePattern: field(d, "episode"),
                   language: config.language,
                   autoOrganize: d.has("auto"),
+                  autoScrape: d.has("scrape"),
                   writeback: d.has("write"),
                 };
+                if (d.has("scrape") && !d.getAll("provider").length)
+                  throw Error("自动刮削需要至少一个在线来源。");
                 const tmdbKey = field(d, "tmdbApiKey").trim();
+                if (!tmdbKey && !config.hasTmdbKey && d.getAll("provider").includes("tmdb"))
+                  throw Error("请填写 TMDB API Key 或选择其他来源。");
                 if (tmdbKey) body.tmdbApiKey = tmdbKey;
                 const tmdbBase = field(d, "tmdbApiBase").trim();
                 if (tmdbBase) body.tmdbApiBase = tmdbBase;
@@ -90,6 +133,7 @@ export function Organize({
                   config.rev,
                 );
                 await policy.refetch();
+                markDirty(false);
               }, "策略已保存")
             }
           >
@@ -139,12 +183,16 @@ export function Organize({
               />
             </label>
             <label className="check">
+              <input type="checkbox" name="scrape" defaultChecked={config.autoScrape} />
+              扫描时自动补充在线资料（可单独启用，不改文件名）
+            </label>
+            <label className="check">
               <input
                 type="checkbox"
                 name="auto"
                 defaultChecked={config.autoOrganize}
               />
-              扫描时自动改名再刮削，冲突时停止自动整理
+              扫描时自动匹配并改名，出现冲突时只更新资料
             </label>
             <label className="check">
               <input
@@ -155,10 +203,16 @@ export function Organize({
               自动整理时写回同目录元数据
             </label>
           </WorkForm>
+          </div>
           <hr />
+          <p className="cinema-plan-note">
+            {dirty ? "请先保存已修改的策略。" : config.providers.length
+              ? "预览将向 " + config.providers.map(id => providerLabels[id]).join("、") + " 查询缺失的片名和年份。预览不会修改文件。"
+              : "当前仅用本地资料和文件名。需要在线刮削时，请勾选来源并保存策略。"}
+          </p>
           <button
             className="btn"
-            disabled={busy}
+            disabled={busy || dirty}
             onClick={() =>
               run(async () => {
                 const job = await submit("/cinema/plans", {
@@ -176,41 +230,44 @@ export function Organize({
       {policy.error && <p role="alert">无法读取站点策略</p>}
       {plan && (
         <div className="work-stack">
+          {rows.ready && videos.length > 0 && (
+            <div className="cinema-plan-summary" role="status">
+              <strong>{rows.more ? "已加载 " : ""}{videos.length} 部视频</strong>
+              <span>{changed} 个文件待改名</span>
+              <span>{blocked.size} 组存在冲突</span>
+            </div>
+          )}
           {rows.items.map((v) => (
-            <div className="work-block" key={v.source.id}>
-              <small>{v.from.path}</small>
-              <strong>→ {v.to.path}</strong>
-              {v.conflict && <p role="alert">{v.conflict}</p>}
+            <div className="cinema-plan-row" key={v.groupId + "." + v.source.id} data-blocked={blocked.has(v.groupId)}>
+              <small>{v.sidecar ? "关联文件" : providerLabels[v.basis] ?? v.basis} · {v.from.path}</small>
+              <strong>{v.from.path === v.to.path ? "保留原名" : "→ " + v.to.path}</strong>
+              {!v.sidecar && v.lookup && lookupLabels[v.lookup] && <span>{lookupLabels[v.lookup]}</span>}
+              {v.conflict ? <p role="alert">{conflictLabels[v.conflict] ?? v.conflict}</p>
+                : blocked.has(v.groupId) && <span>同组有冲突，整组保留原名</span>}
             </div>
           ))}
           {rows.footer}
           {rows.ready && !rows.items.length && <p>没有需要整理的文件</p>}
-          {rows.ready &&
-            !rows.more &&
-            rows.items.length > 0 &&
-            !rows.items.some((v) => v.conflict) && (
-              <WorkForm
-                label="确认改名并刮削"
-                busy={busy}
-                save={(d) =>
-                  run(async () => {
-                    await submit("/cinema/plans/" + plan.planId + "/apply", {
-                      rev: plan.rev,
-                      scrape: true,
-                      writeback: d.has("write"),
-                    });
-                    refresh("center", "files", "libraries");
-                    close();
-                  })
-                }
-              >
-                <label className="check">
-                  <input type="checkbox" name="write" />
-                  本次同时写回元数据
-                </label>
-              </WorkForm>
-            )}
-          <button className="btn" onClick={() => set(undefined)}>
+          {rows.ready && !rows.more && videos.length > 0 && (
+            <>
+              <button className="btn" disabled={busy} onClick={() => void apply(true)}>
+                只更新资料，不改名或写回
+              </button>
+              {safeCount > 0 && (
+                <WorkForm
+                  label={blocked.size ? "跳过冲突，整理其余 " + safeCount + " 部" : changed ? "确认改名并更新资料" : "按原名整理"}
+                  busy={busy}
+                  save={d => void apply(false, d.has("write"))}
+                >
+                  <label className="check">
+                    <input type="checkbox" name="write" />
+                    同时写回 NFO 和海报
+                  </label>
+                </WorkForm>
+              )}
+            </>
+          )}
+          <button className="btn" disabled={busy} onClick={() => set(undefined)}>
             返回策略
           </button>
         </div>
@@ -392,6 +449,7 @@ export function FilmDetails({
                       ? []
                       : (await get<Policy>("/cinema/settings?siteId=" + site))
                           .providers;
+                    if (!personal && !providers.length) throw Error("请先在「命名与刮削」启用来源，或展开「手动匹配影片」。");
                     await submit("/cinema/scrape", {
                       fileIds: [id],
                       providers,

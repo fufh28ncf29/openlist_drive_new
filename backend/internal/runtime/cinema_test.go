@@ -104,7 +104,7 @@ func TestCinemaFlow(t *testing.T) {
 		t.Fatal("duplicate")
 	}
 	apply("another", 409)
-	const dst = "Example Film (2020)"
+	const dst = "Corrected (2020)"
 	mustRead(t, f.remote, dst+".mkv", "original")
 	mustRead(t, f.remote, dst+".zh.srt", "subtitle")
 	mustRead(t, f.remote, dst+"-poster.jpg", "cover")
@@ -289,4 +289,39 @@ func TestPersonalVideoLocalWriteback(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(f.remote, "Ambiguous.nfo")); !os.IsNotExist(err) {
 		t.Fatalf("expected Ambiguous.nfo to be skipped due to same-stem ambiguity, got err=%v", err)
 	}
+}
+
+func TestCinemaMetadataPlanAndConflictingGroup(t *testing.T) {
+	f := fixtureAt(t, t.TempDir())
+	l := f.libraryOf("movies")
+	mustWrite(t, f.remote, "Unknown.mp4", "original")
+	mustWrite(t, f.remote, "Unknown.nfo", "<movie><title>本地片名</title><year>2024</year></movie>")
+	mustWrite(t, f.remote, "Unknown.zh.srt", "subtitle")
+	mustWrite(t, f.remote, "Keep.2022.mkv", "keep")
+	mustWrite(t, f.remote, "Keep.2022.en.srt", "do not move")
+	mustWrite(t, f.remote, "Keep (2022).en.srt", "conflict")
+	f.scanMovie(l)
+	p := f.planFor(l.ID)
+	url := "/cinema/plans/" + p.ID
+	var rows struct{ Items []c.Rename }
+	f.call("GET", url, "", 200, &rows)
+	found := false
+	for _, r := range rows.Items {
+		if r.From.Path == "/Unknown.mp4" {
+			found = r.Basis == "nfo" && r.To.Path == "/本地片名 (2024).mp4" && r.Conflict == ""
+		}
+	}
+	if !found {
+		t.Fatal(rows)
+	}
+	mustRead(t, f.remote, "Unknown.mp4", "original")
+	f.run(url+"/apply", fmt.Sprintf(`{"rev":%q,"scrape":true,"writeback":false,"skipConflicts":true}`, p.Rev))
+	mustRead(t, f.remote, "本地片名 (2024).mp4", "original")
+	mustRead(t, f.remote, "本地片名 (2024).zh.srt", "subtitle")
+	mustRead(t, f.remote, "Keep.2022.mkv", "keep")
+	mustRead(t, f.remote, "Keep.2022.en.srt", "do not move")
+	mustRead(t, f.remote, "Keep (2022).en.srt", "conflict")
+	p = f.planFor(l.ID)
+	f.run("/cinema/plans/"+p.ID+"/apply", fmt.Sprintf(`{"rev":%q,"scrape":true,"writeback":false,"metadataOnly":true}`, p.Rev))
+	mustRead(t, f.remote, "Keep.2022.mkv", "keep")
 }
