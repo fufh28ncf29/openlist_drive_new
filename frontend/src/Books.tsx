@@ -1,8 +1,9 @@
+import { Virtuoso } from "react-virtuoso";
 import { SourceImport } from "./centers/SourceImport";
 import { ExportNotes, ReadAloud, readingPosition, restorePosition } from "./ReaderTools";
 import { useState, useEffect, useRef, useLayoutEffect } from "react";
 import { ChevronLeft, ChevronRight, Bookmark, Trash2 } from "lucide-react";
-import { write, url, message } from "./api";
+import { cache, write, url, message } from "./api";
 import { FoliateReader } from "./FoliateReader";
 import {
   usePages,
@@ -253,6 +254,24 @@ function PlainReader({
   const [paged, paginate] = usePreference("reading.paged", true);
   const [immersive, focus] = useState(false);
   const [find, setFind] = useState(false);
+  const [toc, openToc] = useState(false);
+  const [tocQuery, filterToc] = useState("");
+  const [reversed, reverse] = useState(false);
+  const [spacing, setSpacing] = usePreference("reading.paragraphGap", 0.7);
+  const [indent, setIndent] = usePreference("reading.indent", false);
+  const [autoSave, setAutoSave] = usePreference("reading.autoSave", true);
+  const [checkpoint, setCheckpoint] = useState("");
+  const [dirty, setDirty] = useState(0);
+  const saving = useRef(Promise.resolve());
+  const pending = useRef<{chapterId: string; offset: number} | null>(null);
+  const rev = useRef<string | undefined>(undefined);
+  const autoTimer = useRef(0);
+  useEffect(() => {
+    if (progress.data && rev.current == null) rev.current = progress.data.rev;
+  }, [progress.data]);
+  const filtered = toc ? chapters.items.filter(c =>
+    c.title.toLowerCase().includes(tocQuery.trim().toLowerCase())) : [];
+  if (reversed) filtered.reverse();
   const [term, setTerm] = useState("");
   const [family, setFamily] = usePreference("reading.family", "serif");
   const [leading, setLeading] = usePreference("reading.leading", 1.85);
@@ -269,7 +288,13 @@ function PlainReader({
     if (!el?.clientWidth) return;
     setPage(1 + Math.round(el.scrollLeft / el.clientWidth));
     setPages(Math.max(1,Math.round(el.scrollWidth / el.clientWidth)));
-    if (userMoved) anchor.current = current().start;
+    if (userMoved && body && chapter) {
+      anchor.current = current().start;
+      if (autoSave) {
+        pending.current = {chapterId: chapter.id, offset: anchor.current};
+        setDirty(n => n + 1);
+      }
+    }
   }
   useLayoutEffect(() => { anchor.current = start; }, [body, chapter?.id, offset]);
   useLayoutEffect(() => {
@@ -285,11 +310,17 @@ function PlainReader({
     const resize = new ResizeObserver(layout);
     resize.observe(el);
     return () => resize.disconnect();
-  }, [body, chapter?.id, offset, paged, immersive, family, font, leading]);
+  }, [body, chapter?.id, offset, paged, immersive, family, font, leading, spacing, indent]);
+  useLayoutEffect(() => {
+    if (!chosen || !chapter || !body || !ref.current || !autoSave || i < 0) return;
+    pending.current = {chapterId:chapter.id, offset:current().start};
+    setDirty(n => n + 1);
+  }, [body, chapter?.id, chosen, offset]);
   function move(id: string, n = 0) {
     select(id);
     setOffset(n);
     show(false);
+    openToc(false);
     if (id === chapter?.id && ref.current) {
       restorePosition(ref.current,paged,n);
       update();
@@ -311,6 +342,7 @@ function PlainReader({
   }
   useEffect(() => {
     function key(e: KeyboardEvent) {
+      if (toc) return;
       if (e.key === "Escape" && immersive) { e.preventDefault(); focus(false); return; }
       if (e.altKey || e.ctrlKey || e.metaKey || (e.target as HTMLElement)?.closest?.("select,input,textarea")) return;
       if (["ArrowLeft","ArrowRight","PageUp","PageDown"].includes(e.key)) {
@@ -333,25 +365,86 @@ function PlainReader({
       runes += Array.from(term).length;
     }
   }
-  const save = () =>
-    work.run(async () => {
-      await write(
-        base + "/progress",
-        { chapterId: chapter.id, offset: anchor.current === Number.MAX_SAFE_INTEGER ? current().start : anchor.current, completed: false },
-        "PUT",
-        progress.data!.rev,
-      );
-      await progress.refetch();
-    }, "已保存进度");
+  function commit(pos: {chapterId:string; offset:number}) {
+    window.clearTimeout(autoTimer.current);
+    pending.current = null;
+    const path = base + "/progress";
+    const task = saving.current.then(async () => {
+      if (rev.current == null || progress.data?.cfi) return;
+      const saved = await write<Progress>(path, {...pos, completed:false}, "PUT", rev.current);
+      rev.current = saved.rev;
+      cache.setQueryData(["resource", path], saved);
+      setCheckpoint("进度已同步");
+    });
+    saving.current = task.catch(e => setCheckpoint("未保存 · " + message(e)));
+    return task;
+  }
+  const save = () => work.run(async () => {
+    if (progress.data?.cfi) throw Error("请在原版排版中保存，以保留原有定位。");
+    await commit({chapterId:chapter.id, offset:current().start});
+  }, "已保存进度");
+  useEffect(() => {
+    if (!autoSave || !pending.current || progress.data?.cfi) return;
+    autoTimer.current = window.setTimeout(() => {
+      if (pending.current) void commit(pending.current);
+    }, 1600);
+    return () => window.clearTimeout(autoTimer.current);
+  }, [dirty, autoSave, progress.data?.cfi]);
+  const flush = useRef(() => Promise.resolve());
+  flush.current = () => autoSave && pending.current && !progress.data?.cfi
+    ? commit(pending.current) : saving.current;
+  useEffect(() => {
+    const hidden = () => {
+      if (document.hidden) void flush.current();
+    };
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      document.removeEventListener("visibilitychange", hidden);
+      void flush.current().catch(() => {}).finally(() => refresh("center"));
+    };
+  }, []);
+  async function updateBook() {
+    const cut = book.id.indexOf(".");
+    if (!book.sourceId || cut <= 0) return;
+    await submit("/book-sources/" + book.sourceId + "/subscribe", {
+      libraryId:book.id.slice(0,cut), key:book.id.slice(cut+1),
+    });
+    await chapters.refresh();
+    refresh("center", "libraries");
+  }
   let pos = 0;
   return (
     <Modal className="book-modal" label={book.title || "阅读"} close={close}>
-      {chapters.footer}
+      {!chapter && chapters.footer}
       {progress.error || text.error ? (
         <Empty error={progress.error || text.error} />
       ) : !chapter ? null : (
         <>
+          {toc && <Modal className="wide" label="章节目录" close={()=>openToc(false)}>
+            <div className="work-stack novel-toc">
+              <div className="novel-query">
+                <input type="search" aria-label="搜索已加载章节" placeholder="按章节标题搜索"
+                  value={tocQuery} onChange={e=>filterToc(e.target.value)}/>
+                <button className="btn" onClick={()=>reverse(!reversed)}>{reversed ? "改为正序" : "倒序"}</button>
+              </div>
+              <div className="source-status-line">
+                <span>已加载 {chapters.items.length} 章 · 匹配 {filtered.length} 章</span>
+                {book.sourceId && <button className="btn" disabled={work.busy}
+                  onClick={()=>void work.run(updateBook, "已更新章节目录")}>检查更新</button>}
+              </div>
+              {work.status}
+              {filtered.length > 0 && <Virtuoso key={String(reversed)+tocQuery}
+                data={filtered} fixedItemHeight={48} style={{height:"min(48dvh,420px)"}}
+                initialTopMostItemIndex={Math.max(0, filtered.findIndex(c=>c.id === chapter.id) - 2)}
+                computeItemKey={(_,c)=>c.id}
+                itemContent={(_,c)=><button type="button" className="toc-jump truncate"
+                  aria-current={c.id === chapter.id ? "location" : undefined}
+                  onClick={()=>move(c.id)}>{c.title}</button>}/>}
+              {chapters.footer}
+            </div>
+          </Modal>}
           <div className="chapters">
+            <button className="btn" onClick={()=>{filterToc(""); openToc(true);}}>目录</button>
             <IconButton
               label="上一章"
               icon={ChevronLeft}
@@ -440,7 +533,18 @@ function PlainReader({
               </button>
             )}
           </div>
-          {work.status}
+          <div className="reading-choices">
+            <label className="check"><input type="checkbox" checked={indent}
+              onChange={e=>setIndent(e.target.checked)}/>首行缩进</label>
+            <label>段距 <select aria-label="段距" value={spacing} onChange={e=>setSpacing(Number(e.target.value))}>
+              <option value={0}>无</option><option value={0.4}>紧凑</option>
+              <option value={0.7}>标准</option><option value={1.2}>宽松</option>
+            </select></label>
+            {!progress.data?.cfi && <label className="check"><input type="checkbox" checked={autoSave}
+              onChange={e=>{setAutoSave(e.target.checked); pending.current=null; setCheckpoint("");}}/>自动保存</label>}
+            {!!checkpoint && <small>{checkpoint}</small>}
+          </div>
+          {!toc && work.status}
           {find && <div className="work-stack foliate-drawer">
             <input type="search" aria-label="章内关键词" placeholder="搜索本章" value={term} onChange={e=>setTerm(e.target.value)}/>
             {term && !matches.length && <small>本章无匹配段落</small>}
@@ -534,7 +638,7 @@ function PlainReader({
                 const n = pos;
                 pos += Array.from(line).length + 1;
                 return (
-                  <p key={k} data-start={n}>
+                  <p key={k} data-start={n} style={{marginBlock: "0 " + spacing + "em", textIndent: indent && k > 0 ? "2em" : 0}}>
                     {line || " "}
                   </p>
                 );

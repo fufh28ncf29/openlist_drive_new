@@ -408,6 +408,63 @@ test("source preview handles mixed Legado input without writing or requesting a 
   expect(calls).toHaveLength(0);
 });
 
+test("choose an edition after comparing source samples without subscribing", async ({page:p}) => {
+  const sources = ["a","b"].map(id => ({
+    id, rev:"1", name:"书站" + id, enabled:true, unsupported:[], baseUrl:"https://"+id+".example.org",
+  }));
+  let samples = 0, subscriptions = 0;
+  p.on("request",r=>{ if (r.url().endsWith("/subscribe")) subscriptions++; });
+  await p.route("**/book-sources?*", route=>route.fulfill({json:{data:{items:sources}}}));
+  await p.route("**/book-sources/*/search?*", route=>{
+    const id = new URL(route.request().url()).pathname.split("/").at(-2);
+    return route.fulfill({json:{data:{items:[{key:id,title:"样书",author:"示例作者"}]}}});
+  });
+  await p.route("**/book-sources/*/sample", route=>{
+    samples++;
+    const id = route.request().postDataJSON().key;
+    return route.fulfill({json:{data:{chapter:"开篇",count:2,latest:"尾声",excerpt:"试读段落"+id}}});
+  });
+  await button(p,"图书中心").click();
+  await button(p,"搜书").click();
+  const search = p.getByRole("dialog",{name:"搜书"});
+  await search.getByLabel("搜书关键词").fill("样书");
+  await search.getByRole("button",{name:"搜书",exact:true}).click();
+  await expect(p.locator(".novel-hit")).toHaveCount(1);
+  await expect(p.locator(".novel-hit")).toContainText("2 源");
+  await p.locator(".novel-hit").click();
+  const choice = p.getByLabel("切换试读书源");
+  const first = await choice.locator("option").first().innerText();
+  await button(p,"试读首章").click();
+  await expect(p.locator(".novel-excerpt")).toContainText(first.includes("书站a") ? "试读段落a" : "试读段落b");
+  await choice.selectOption("1");
+  await expect(p.locator(".novel-excerpt")).toHaveCount(0);
+  await button(p,"试读首章").click();
+  await expect(p.locator(".novel-excerpt")).toContainText(first.includes("书站a") ? "试读段落b" : "试读段落a");
+  await p.setViewportSize({width:390,height:844});
+  await fits(p);
+  expect(samples).toBe(2);
+  expect(subscriptions).toBe(0);
+});
+
+test("reading shelf opens saved text and jumps through a filtered chapter list", async ({page:p}) => {
+  await button(p,"图书中心").click();
+  await button(p,"在读").click();
+  await button(p,"切换列表书架").click();
+  await p.locator(".shelf-line").filter({hasText:"旅行笔记"}).click();
+  await expect(p.locator("article.reader")).toContainText("山谷");
+  await button(p,"目录").click();
+  await p.getByLabel("搜索已加载章节").fill("湖畔");
+  await expect(p.locator(".toc-jump")).toHaveCount(1);
+  const saved = p.waitForResponse(r=>r.request().method()==="PUT" && r.url().endsWith("/progress") &&
+    r.request().postDataJSON()?.chapterId==="2", {timeout:8000});
+  await p.locator(".toc-jump").click();
+  await expect(p.locator("article.reader")).toContainText("帆船");
+  expect((await saved).status()).toBe(200);
+  await p.keyboard.press("Escape");
+  await p.locator(".shelf-line").filter({hasText:"旅行笔记"}).click();
+  await expect(p.locator("article.reader")).toContainText("帆船");
+});
+
 test("play a folder beyond the loaded group without scrolling", async ({page:p}) => {
   await p.route("**/music/tracks?*", async route => {
     const path = new URL(route.request().url());

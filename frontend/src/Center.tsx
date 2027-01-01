@@ -1,4 +1,5 @@
 import { IndexedShelf, PhotoFolders, PickDirectory } from "./centers/SourceTools";
+import { BookSearch } from "./centers/BookSearch";
 import { Reader, Sources } from "./Books";
 import { Playlists, type Player } from "./Music";
 import {
@@ -98,6 +99,10 @@ export type Item = {
   motionFileId?: string;
   artist?: string;
   author?: string;
+  sourceId?: string;
+  latestChapter?: string;
+  chapterCount?: number;
+  reading?: { chapterId?: string; page?: number; completed: boolean; updatedAt: string };
   format?: string;
   coverId?: string;
   posterId?: string;
@@ -676,9 +681,10 @@ export function Center({
                     </>
                   )}
                   {kind === "books" && (
-                    <button className="btn" onClick={() => show("sources")}>
-                      书源管理
-                    </button>
+                    <>
+                      <button className="btn primary" onClick={() => show("searchBooks")}>搜书</button>
+                      <button className="btn" onClick={() => show("sources")}>书源管理</button>
+                    </>
                   )}
                   {kind === "music" && (
                     <>
@@ -753,6 +759,9 @@ export function Center({
             </div>
           )}
 
+          {panel === "searchBooks" && (
+            <BookSearch library={id} close={() => show("")} manage={() => show("sources")} />
+          )}
           {panel === "sources" && (
             <Sources library={id} close={() => show("")} />
           )}
@@ -872,7 +881,10 @@ export function Center({
                     添加第一个目录
                   </button>
                   {kind === "books" && (
-                    <button type="button" className="btn" onClick={() => show("sources")}>书源管理</button>
+                    <>
+                      <button type="button" className="btn" onClick={() => show("searchBooks")}>搜书</button>
+                      <button type="button" className="btn" onClick={() => show("sources")}>书源管理</button>
+                    </>
                   )}
                   </>
                 }

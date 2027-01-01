@@ -388,7 +388,7 @@ Writeback = {fileIds:ID[],kinds:str[],overwrite:bool}
 |POST /book-sources/{id}/test|-|SourceCheck|验证可用性|
 |GET /book-sources/{id}/search|SourceQ|Page<RemoteBook>|书源检索|
 |POST /book-sources/{id}/sample|{key:ID}|200 {chapter:str,latest:str,count:int,excerpt:str}|按本源已检索的键读取目录和首章，返回最多 1800 个 Unicode 字符，不订阅或写入进度|
-|POST /book-sources/{id}/subscribe|Subscription|202 Job|加入书架、更新章节|
+|POST /book-sources/{id}/subscribe|Subscription|202 Job|加入书架、更新章节。更新时若缺原章节或存在重复章节 ID，作业冲突，保留原目录|
 
 ```text
 TrackQ = PageQ & {libraryId:ID,q?:str,artist?:str,album?:str,folderId?:ID,group?:"albums/artists/folders",groupKey?:str}

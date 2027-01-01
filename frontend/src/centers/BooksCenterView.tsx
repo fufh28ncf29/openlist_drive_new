@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { BookOpen, FileText, Layers, Library } from "lucide-react";
+import { BookOpen, FileText, Layers, Library, List, LayoutGrid, History, Globe } from "lucide-react";
+import { usePreference } from "../ui";
 import { LibraryThumb } from "../Media";
 import { SegmentedControl, scrollOffsetIn } from "../components/DesignPrimitives";
 import type { Item } from "../Center";
@@ -49,6 +50,7 @@ export function BooksCenterView({
   more: boolean;
   next: () => void;
 }) {
+  const [compact, switchLayout] = usePreference("books.list", false);
   const root = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [scrollEl, setScrollEl] = useState<HTMLElement | null>(null);
@@ -67,16 +69,16 @@ export function BooksCenterView({
     observer.observe(el);
     sync();
     return () => observer.disconnect();
-  }, [category, items.length]);
+  }, [category, items.length, compact]);
 
   const filtered = items;
 
   const gap = width < 600 ? 14 : 22;
   const minCard = width < 480 ? 128 : width < 900 ? 148 : 162;
-  const cols = Math.max(2, Math.floor((Math.max(width, 300) + gap) / (minCard + gap)));
+  const cols = compact ? 1 : Math.max(2, Math.floor((Math.max(width, 300) + gap) / (minCard + gap)));
   const cardWidth = Math.max(116, (Math.max(width, 300) - gap * (cols - 1)) / cols);
   const coverHeight = Math.round(cardWidth * 1.42);
-  const rowHeight = coverHeight + 56 + gap;
+  const rowHeight = compact ? 94 : coverHeight + 56 + gap;
   const rowCount = Math.ceil(filtered.length / cols);
 
   const virtual = useVirtualizer({
@@ -108,6 +110,8 @@ export function BooksCenterView({
 
   const tabOptions = [
     {value:"all",label:"全部",icon:Library},
+    {value:"reading",label:"在读",icon:History},
+    {value:"online",label:"追更",icon:Globe},
     {value:"ebook",label:"电子书",icon:BookOpen},
     {value:"pdf",label:"PDF",icon:FileText},
     {value:"comic",label:"漫画",icon:Layers},
@@ -116,7 +120,11 @@ export function BooksCenterView({
 
   return (
     <div className="books-center-wrap">
-        <div className="books-subbar">
+        <div className="books-subbar shelf-tools">
+          <button className="btn" aria-label={compact ? "切换网格书架" : "切换列表书架"}
+            onClick={() => switchLayout(!compact)}>
+            {compact ? <LayoutGrid size={16}/> : <List size={16}/>}
+          </button>
           <SegmentedControl
             size="sm"
             ariaLabel="图书格式筛选"
@@ -125,7 +133,8 @@ export function BooksCenterView({
             options={tabOptions}
           />
         </div>
-      {!items.length && <p className="empty">此分类暂无图书</p>}
+      {!items.length && <p className="empty">{category === "reading" ? "保存阅读位置后，可在这里接着读。" :
+        category === "online" ? "点「搜书」，试读后加入书架。" : "此分类暂无图书"}</p>}
 
       <div
         ref={root}
@@ -154,6 +163,21 @@ export function BooksCenterView({
                 const name = v.title || v.name || "未命名";
                 const fmt = (v.format || "BOOK").toUpperCase();
                 const pal = hashPalette(v.id + name);
+                const resume = v.reading?.completed ? "已读完" : v.reading?.page != null ? "第 " + v.reading.page + " 页" :
+                  v.reading ? "继续阅读" : "";
+                if (compact) return (
+                  <button type="button" className="shelf-line" key={v.id} onClick={() => openBook(v)}>
+                    <span className="shelf-spine" style={{background:pal.bg}}>
+                      {cover ? <LibraryThumb file={{id:cover,kind:"photo",name}} edge={160}/> : coverMonogram(name)}
+                    </span>
+                    <span className="min-w-0">
+                      <strong className="block truncate">{name}</strong>
+                      <small className="block truncate">{v.author || (v.sourceId ? "在线书籍" : fmt)}</small>
+                      {v.latestChapter && <small className="block truncate">共 {v.chapterCount} 章 · {v.latestChapter}</small>}
+                    </span>
+                    <span className="shelf-resume">{resume || "阅读"}</span>
+                  </button>
+                );
                 return (
                   <div key={v.id} className="library-card book-card">
                     <button
@@ -186,7 +210,7 @@ export function BooksCenterView({
                       <span className="book-card-meta">
                         <strong className="block truncate">{name}</strong>
                         <small className="block truncate">
-                          {v.author || (fmt === "ONLINE" ? "在线书源" : fmt)}
+                          {[resume, v.latestChapter || v.author || (fmt === "ONLINE" ? "在线书源" : fmt)].filter(Boolean).join(" · ")}
                         </small>
                       </span>
                     </button>

@@ -2,7 +2,9 @@ package httpapi
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -351,9 +353,17 @@ func (s *server) executeSource(ctx context.Context, env transfer.Env, t jobs.Tas
 	id := l.ID + "." + link.Key
 	bucket := subscriptionBucket(l)
 	var previous b.Record
-	if e = s.Store.Load(ctx, bucket, id, &previous); e != nil {
+	loadErr := s.Store.Load(ctx, bucket, id, &previous)
+	switch {
+	case errors.Is(loadErr, sql.ErrNoRows):
 		n, _ := strconv.Atoi(l.Count)
 		l.Count = strconv.Itoa(n + 1)
+	case loadErr != nil:
+		return loadErr
+	default:
+		if !includesChapters(previous.Parts, parts) {
+			return jobs.Conflict
+		}
 	}
 	v := b.Record{Book: b.Book{ID: id, Title: link.Title, Author: link.Author, Source: src.ID, Format: "online", Rev: photos.Next(previous.Rev)}, Parts: parts, Library: l.ID, Key: link.Key, SourceRev: src.Rev}
 	l.Rev = photos.Next(l.Rev)
@@ -363,4 +373,21 @@ func (s *server) executeSource(ctx context.Context, env transfer.Env, t jobs.Tas
 	s.libraryChanged(t.Job.ID, l, "upsert")
 	s.publishChange("books.changed", t.Job.ID, l.Root.Site, v.ID, v.Rev, "upsert")
 	return nil
+}
+
+// A failed, truncated or redirected catalogue must not orphan saved positions.
+func includesChapters(prior, next []b.Part) bool {
+	seen := make(map[string]bool, len(next))
+	for _, part := range next {
+		if seen[part.ID] {
+			return false
+		}
+		seen[part.ID] = true
+	}
+	for _, part := range prior {
+		if !seen[part.ID] {
+			return false
+		}
+	}
+	return true
 }

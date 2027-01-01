@@ -16,3 +16,12 @@ func TestReadingSample(t *testing.T) {
 		t.Fatal("unexpected sample")
 	}
 }
+
+func TestKeepSubscribedChapters(t *testing.T) {
+	a := b.Part{Chapter: b.Chapter{ID: "a"}}
+	bb := b.Part{Chapter: b.Chapter{ID: "b"}}
+	old := []b.Part{a}
+	if includesChapters(old, []b.Part{bb}) || includesChapters(old, []b.Part{a, a}) || !includesChapters(old, []b.Part{a, bb}) {
+		t.Fatal("unexpected catalogue replacement")
+	}
+}
