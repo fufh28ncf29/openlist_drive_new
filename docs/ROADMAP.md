@@ -1,10 +1,10 @@
 # OpenList Drive New 待办与阶段交接
 
-2026-12-31 · [先读项目要求](../AGENTS.md) · [成熟项目吸纳清单](MATURE_COMPONENTS_SCAN.md) · [专项审计报告](ARCHITECTURE_AUDIT.md) · [重构计划](REFACTOR_PLAN.md) · [逐项对照 Glass](GLASS_COMPARISON.md) · [现有构建与进度](../PROGRESS.md)
+2027-01-01 · [先读项目要求](../AGENTS.md) · [成熟项目吸纳清单](MATURE_COMPONENTS_SCAN.md) · [专项审计报告](ARCHITECTURE_AUDIT.md) · [重构计划](REFACTOR_PLAN.md) · [逐项对照 Glass](GLASS_COMPARISON.md) · [现有构建与进度](../PROGRESS.md)
 
 已完成全项目底层架构与开源组件复用专项审计（[PR #6](https://github.com/fufh28ncf29/openlist_drive_new/pull/6)）、**P0-R1 / P0-R2 底层重构与 iOS LiveContainer 深度优化**（[PR #7](https://github.com/fufh28ncf29/openlist_drive_new/pull/7)）、**成熟组件吸纳 Wave 1**（[PR #8](https://github.com/fufh28ncf29/openlist_drive_new/pull/8)）、**Wave 2**（[PR #9](https://github.com/fufh28ncf29/openlist_drive_new/pull/9)）、四中心拆队与基础侧车（[PR #10](https://github.com/fufh28ncf29/openlist_drive_new/pull/10)）以及本轮**四大中心流式扫描与实时进度、群晖账号密码直输与钥匙串持久化、Glass 侧车全量隐藏与个人视频本地 NFO/海报补齐、大目录性能优化与 Apple HIG 视觉升级**（[PR #11](https://github.com/fufh28ncf29/openlist_drive_new/pull/11) + [PR #12](https://github.com/fufh28ncf29/openlist_drive_new/pull/12)），并已同源打包发布四端实机测试版 [v0.3.0-device.13](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.13)（`76b49b0`）。下方勾选仅表示共享代码与自动化验证，四端真机、真实授权或真实旧库/生产站点验收均保持待实机状态。长期签名继续暂缓。
 
-**最新衔接**　PR #14 已合并，四端测试版 [v0.3.0-device.15](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.15) 已包含 Windows 按需文件。P1-03 实机验证及冲突处理仍待完成。见[复现步骤及风险](WINDOWS_CLOUD_FILES.md)。
+**最新衔接**　[四端 device.16](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.16) 包含 Windows 按需文件、四中心和相册性能改进。[Windows device.17](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.17) 修复两类启动失败。下一步核对真实 Windows 旧配置、真实 NAS 大库滚动与带宽、P1-03 实机验证及冲突处理。见[复现步骤及风险](WINDOWS_CLOUD_FILES.md)与[回归证据](CENTERS_PARITY.md)。
 
 ### 四中心对齐与流量回归
 

@@ -1,6 +1,6 @@
 # 四个中心的操作对照与验收
 
-2026-12-31　New 基线 `d7421df`，本轮工作分支 `feat/glass-centers-streaming`。已发布的 device.15 不含这些改动。表中“有入口”描述代码可达性，自动化与真机证据另列。
+2027-01-01　[device.16](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.16) 的四端包均由 `e06252b` 构建，已包含 PR #15。表中“有入口”描述代码可达性，自动化与真机证据另列。
 
 对照 [Glass 源码](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/LICENSE) 的 Windows 页面、事件处理与 [共享阅读器](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/shared/book-reader/glass-reader.html)。界面和命令在共用的 React 页面实现，业务逻辑在 Go。沿用项目已引入的 [foliate-js 副本](../frontend/public/book-reader/NOTICE.txt)，来自 Glass 的 `shared/book-reader/`，MIT，原引擎文件未改动。OpenList、FFmpeg、mpv 沿用项目既有集成。新增代码未引入第二套数据库或另一份平台专属媒体库。
 
@@ -30,6 +30,12 @@
 
 在 backend 运行 `DRIVE_LARGE_ALBUM=1 go test -v -run 'TestLargeAlbumBeforeLastPage|TestVisiblePreviewUsesProviderAndDisk|TestLitePreviewNeverRetriesFullOriginal' ./internal/runtime`。在 frontend 按 [联调工作流](../.github/workflows/embedded.yml) 安装依赖，执行 `npm run typecheck` 和 `npm test`。浏览器样本由 [fixture.mjs](../frontend/dev/fixture.mjs) 提供。
 
+### device.16 发布验证
+
+- [Go 性能回归](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/53150808162) 连续阻塞第 2、3 页。约 313 ms 时已可查到首批 1,000 条，第二批合并并返回首屏用时约 3 ms，已可查 2,000 条。两万项枚举读取原图 0 次，热查询返回 2,000 条约 35 ms。
+- [浏览器和内核联调](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/53150808175) 使用 254 张样本，添加到首张可见图片解码约 819 ms，滚回顶部重新解码约 185 ms。样本不包含真实 NAS、弱网或手机帧率。
+- [四端打包任务](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/53150808196) 完成，安装包、来源和校验文件共 12 项。Windows 启动回归和修复见 [PR #16](https://github.com/fufh28ncf29/openlist_drive_new/pull/16)。
+
 ### [PR #15](https://github.com/fufh28ncf29/openlist_drive_new/pull/15) 的自动化结果
 
 测试提交 [f9b687c](https://github.com/fufh28ncf29/openlist_drive_new/commit/f9b687c37c5ee322de9b94edd3f02db1b937338f)，以下时间是一次 CI 样本，不代表 NAS 网速或四端设备承诺。
@@ -42,7 +48,7 @@
 | 端到端回归 | 官方 OpenList 主机 3 项、隔离样本 32 项通过 | 包括海报不探测视频、真实多页 TXT 重开非首页、列表与播放条封面、模拟在线歌词随时间切换、来源及分组入口、390 px 横向溢出检查 |
 | [平台适配](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52992794199) 与 [媒体集成](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52992794172) | Windows、macOS Intel、Ubuntu 的适配检查和媒体工作流通过 | 无四端签名、构建、安装或真实账号测试 |
 
-本轮曾复现目录收尾长事务超时、封面层截获队列按钮、已有海报仍请求缩略图、模式切换后读书进度回首页。对应测试和修复保留在工作分支中。
+本轮曾复现目录收尾长事务超时、封面层截获队列按钮、已有海报仍请求缩略图、模式切换后读书进度回首页。对应测试和修复已合入主分支。
 
 ## 实机验收和回退
 

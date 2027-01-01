@@ -1,6 +1,6 @@
 # OpenList Drive New 与 Glass 功能对照
 
-**2026-12-31 代码快照** · [项目要求](../AGENTS.md) · [四大中心 UI 对比与重构](CENTERS_UI_AUDIT.md) · [成熟项目吸纳清单](MATURE_COMPONENTS_SCAN.md) · [按编号接手任务](ROADMAP.md) · [当前进度](../PROGRESS.md)
+**2027-01-01 代码快照** · [项目要求](../AGENTS.md) · [四大中心 UI 对比与重构](CENTERS_UI_AUDIT.md) · [成熟项目吸纳清单](MATURE_COMPONENTS_SCAN.md) · [按编号接手任务](ROADMAP.md) · [当前进度](../PROGRESS.md)
 
 [四个中心逐项核验](CENTERS_PARITY.md) 记录来源、真实操作和未覆盖项。PR #13 已交付一版共同界面。此前版本的打包结果与这一轮分支的操作验收分开记录。
 
@@ -8,8 +8,8 @@ New 已将四端的页面、接口和主要业务集中到 React 与 Go。Glass 
 
 | 核对对象 | 基线 | 证据范围 |
 | --- | --- | --- |
-| New 源码 | 基线 `d7421df`，工作分支 `feat/glass-centers-streaming` | [分支验收边界](CENTERS_PARITY.md) |
-| New 实机包 | [v0.3.0-device.15](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.15) | 本轮四中心改动未随该版发布 |
+| New 源码 | 四端 `e06252b`，Windows 修复 `fd2bcb6` | [自动化与实机验收边界](CENTERS_PARITY.md) |
+| New 实机包 | [四端 device.16](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.16) | 包含四中心改进。Windows 启动修复已发布至 [device.17](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.17) |
 | Glass 源码 | [main · 5c914e6](https://github.com/fufh28ncf29/OpenListDrive-Glass/tree/5c914e6d1530fe77a739ac232c4418fc31abea41) | 对照 [原功能矩阵](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/docs/FEATURE_MATRIX.md)、[统一架构计划](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/docs/UNIFIED_ARCHITECTURE_PLAN.md) 和具体平台实现。未重做旧版真机验收 |
 
 **读表方法**　“已验”仅指表内写明的自动化场景。“已接入”表示存在调用链，实机表现仍需验证。“部分”表示列出的功能已存在，差距见同一行。“待补”表示没有找到对应产品路径。Glass 栏中的 Windows 或 macOS 特性不外推到其他端。任务编号对应 [ROADMAP.md](ROADMAP.md)，不把两个项目的规划算作完成量。
