@@ -43,6 +43,38 @@ func (s *server) sourceRequest(w response, r *http.Request, p []string, key stri
 		pageOf(w, r, items)
 		return
 	}
+	if p[1] == "preview" {
+		var in struct {
+			Content json.RawMessage `json:"content"`
+		}
+		if _, ok := decodeBody(w, r, &in); !ok {
+			return
+		}
+		sources, err := b.Import(in.Content)
+		if err != nil {
+			workError(w, os.ErrInvalid)
+			return
+		}
+		prior, err := store.All[b.Source](ctx, s.Store, "book-sources")
+		if err != nil {
+			workError(w, err)
+			return
+		}
+		known := map[string]bool{}
+		for _, src := range prior {
+			known[src.Base] = true
+		}
+		rows := make([]map[string]any, 0, len(sources))
+		for _, src := range sources {
+			rows = append(rows, map[string]any{
+				"name": src.Name, "baseUrl": src.Base, "enabled": src.Enabled,
+				"unsupported": src.Unsupported, "duplicate": known[src.Base],
+			})
+			known[src.Base] = true
+		}
+		w.send(200, "data", rows)
+		return
+	}
 	if p[1] == "import" {
 		var in sourceImport
 		raw, ok := decodeBody(w, r, &in)

@@ -1,7 +1,6 @@
 package books
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -15,9 +14,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/PuerkitoBio/goquery"
-	"github.com/andybalholm/cascadia"
 )
 
 type SourceInput struct {
@@ -88,12 +84,24 @@ func Import(raw []byte) ([]Source, error) {
 					continue
 				}
 				var group map[string]json.RawMessage
-				if json.Unmarshal(m[section], &group) != nil {
+				rawGroup := m[section]
+				var encoded string
+				if json.Unmarshal(rawGroup, &encoded) == nil && encoded != "" {
+					rawGroup = []byte(encoded)
+				}
+				if json.Unmarshal(rawGroup, &group) != nil {
 					s.Unsupported = append(s.Unsupported, section)
 					continue
 				}
 				for k, v := range group {
 					if string(v) == "null" || string(v) == "\"\"" {
+						continue
+					}
+					// Presentation-only metadata is not evaluated or persisted.
+					if (section == "ruleSearch" || section == "ruleBookInfo") && slices.Contains([]string{"intro", "coverUrl", "kind", "lastChapter", "wordCount", "updateTime"}, k) {
+						continue
+					}
+					if section == "ruleBookInfo" && (k == "name" || k == "author") {
 						continue
 					}
 					dest, ok := keys[k]
@@ -112,15 +120,9 @@ func Import(raw []byte) ([]Source, error) {
 	return out, nil
 }
 func selector(expr string) (string, string, error) {
-	expr = strings.TrimPrefix(expr, "@css:")
 	css, attr, _ := strings.Cut(expr, "@")
 	if css == "" {
 		css = ":root"
-	}
-	if css != "." {
-		if _, err := cascadia.Compile(css); err != nil {
-			return "", "", os.ErrInvalid
-		}
 	}
 	if !slices.Contains([]string{"", "text", "href", "src", "content", "title"}, attr) {
 		return "", "", os.ErrInvalid
@@ -142,17 +144,26 @@ func (s *Source) Validate() {
 			s.Unsupported = append(s.Unsupported, k)
 		}
 	}
+	modes := map[string]bool{}
 	for k, v := range s.Rules {
-		bad := len(v) > 2048 || v == "" || strings.ContainsAny(v, "\r\n") || strings.Contains(strings.ToLower(v), "js:") || strings.Contains(v, "<js") || strings.Contains(v, "##")
+		bad := len(v) > 2048 || v == "" || strings.ContainsAny(v, "\r\n") || strings.Contains(strings.ToLower(v), "js:") || strings.Contains(strings.ToLower(v), "<js") || strings.Contains(strings.ToLower(v), "<webjs")
 		if k == "searchUrl" {
 			_, e := s.resolve(s.Base, strings.ReplaceAll(v, "{{key}}", "test"))
-			bad = bad || e != nil || !strings.Contains(v, "{{key}}") || strings.ContainsAny(strings.ReplaceAll(v, "{{key}}", ""), "{}")
+			bad = bad || e != nil || strings.Contains(v, "##") || !strings.Contains(v, "{{key}}") || strings.ContainsAny(strings.ReplaceAll(v, "{{key}}", ""), "{}")
 		} else {
-			_, _, e := selector(v)
+			r, e := parseRule(k, v)
+			modes[k] = r.json
 			bad = bad || e != nil || (!slices.Contains(required, k) && k != "author" && k != "tocUrl")
 		}
 		if bad {
 			s.Unsupported = append(s.Unsupported, k)
+		}
+	}
+	for list, keys := range map[string][]string{"bookList": {"name", "author", "bookUrl"}, "chapterList": {"chapterName", "chapterUrl"}} {
+		for _, key := range keys {
+			if s.Rules[key] != "" && modes[key] != modes[list] {
+				s.Unsupported = append(s.Unsupported, key)
+			}
 		}
 	}
 	slices.Sort(s.Unsupported)
@@ -192,7 +203,7 @@ func (s Source) resolve(base, ref string) (string, error) {
 	u.Fragment = ""
 	return u.String(), nil
 }
-func (s Source) get(ctx context.Context, raw string) (*goquery.Document, error) {
+func (s Source) get(ctx context.Context, raw, key string) (*sourcePage, error) {
 	if !s.Enabled || len(s.Unsupported) != 0 {
 		return nil, os.ErrPermission
 	}
@@ -246,72 +257,83 @@ func (s Source) get(ctx context.Context, raw string) (*goquery.Document, error) 
 	if e != nil || len(b) > 2<<20 {
 		return nil, os.ErrInvalid
 	}
-	doc, e := goquery.NewDocumentFromReader(bytes.NewReader(b))
-	if e == nil {
-		doc.Url = res.Request.URL
+	r, err := parseRule(key, s.Rules[key])
+	if key != "" && err != nil {
+		return nil, err
 	}
-	return doc, e
+	return parsePage(b, res.Request.URL.String(), r.json)
 }
-func (s Source) Check(ctx context.Context) bool { _, e := s.get(ctx, s.Base); return e == nil }
-func (s Source) find(n *goquery.Selection, k string) *goquery.Selection {
-	css, _, _ := selector(s.Rules[k])
-	if css == "." {
-		return n
-	}
-	return n.Find(css)
+
+func (s Source) Check(ctx context.Context) bool {
+	_, e := s.get(ctx, s.Base, "")
+	return e == nil
 }
-func (s Source) value(n *goquery.Selection, k string) string {
-	if s.Rules[k] == "" {
-		return ""
-	}
-	v := s.find(n, k).First()
-	_, a, _ := selector(s.Rules[k])
-	if a == "" || a == "text" {
-		return strings.TrimSpace(v.Text())
-	}
-	return strings.TrimSpace(v.AttrOr(a, ""))
-}
+
 func (s Source) Search(ctx context.Context, q string) ([]Link, error) {
-	doc, e := s.get(ctx, strings.ReplaceAll(s.Rules["searchUrl"], "{{key}}", url.QueryEscape(q)))
+	doc, e := s.get(ctx, strings.ReplaceAll(s.Rules["searchUrl"], "{{key}}", url.QueryEscape(q)), "bookList")
 	if e != nil {
 		return nil, e
 	}
 	return s.results(doc), nil
 }
-func (s Source) results(doc *goquery.Document) []Link {
+func (s Source) results(doc *sourcePage) []Link {
+	list, _ := parseRule("bookList", s.Rules["bookList"])
+	name, _ := parseRule("name", s.Rules["name"])
+	author, _ := parseRule("author", s.Rules["author"])
+	href, _ := parseRule("bookUrl", s.Rules["bookUrl"])
 	out := []Link{}
 	seen := map[string]bool{}
-	s.find(doc.Selection, "bookList").EachWithBreak(func(_ int, n *goquery.Selection) bool {
-		title, link := s.value(n, "name"), s.value(n, "bookUrl")
-		u, err := s.resolve(doc.Url.String(), link)
+	doc.root.each(list, func(n sourceNode) bool {
+		title, link := n.value(name, false), n.value(href, false)
+		u, err := s.resolve(doc.base, link)
 		if title != "" && link != "" && err == nil && !seen[u] && len(u) < 4096 {
 			seen[u] = true
 			key := fmt.Sprintf("%x", sha256.Sum256([]byte(s.ID+"\x00"+u)))
-			out = append(out, Link{Result{key, title, s.value(n, "author")}, u, s.Rev})
+			var by string
+			if s.Rules["author"] != "" {
+				by = n.value(author, false)
+			}
+			out = append(out, Link{Result{key, title, by}, u, s.Rev})
 		}
 		return len(out) < 200
 	})
 	return out
 }
 func (s Source) Chapters(ctx context.Context, link Link) ([]Part, error) {
-	doc, e := s.get(ctx, link.URL)
+	key := "chapterList"
+	if s.Rules["tocUrl"] != "" {
+		key = "tocUrl"
+	}
+	doc, e := s.get(ctx, link.URL, key)
 	if e != nil {
 		return nil, e
 	}
 	if s.Rules["tocUrl"] != "" {
-		u, e := s.resolve(doc.Url.String(), s.value(doc.Selection, "tocUrl"))
+		toc, _ := parseRule("tocUrl", s.Rules["tocUrl"])
+		ref := doc.root.value(toc, false)
+		if ref == "" {
+			return nil, os.ErrInvalid
+		}
+		u, e := s.resolve(doc.base, ref)
 		if e != nil {
 			return nil, e
 		}
-		doc, e = s.get(ctx, u)
+		doc, e = s.get(ctx, u, "chapterList")
 		if e != nil {
 			return nil, e
 		}
 	}
+	return s.parts(doc)
+}
+
+func (s Source) parts(doc *sourcePage) ([]Part, error) {
+	list, _ := parseRule("chapterList", s.Rules["chapterList"])
+	title, _ := parseRule("chapterName", s.Rules["chapterName"])
+	href, _ := parseRule("chapterUrl", s.Rules["chapterUrl"])
 	out := []Part{}
-	s.find(doc.Selection, "chapterList").EachWithBreak(func(_ int, n *goquery.Selection) bool {
-		name, ref := s.value(n, "chapterName"), s.value(n, "chapterUrl")
-		u, e := s.resolve(doc.Url.String(), ref)
+	doc.root.each(list, func(n sourceNode) bool {
+		name, ref := n.value(title, false), n.value(href, false)
+		u, e := s.resolve(doc.base, ref)
 		if name != "" && ref != "" && e == nil && len(u) < 4096 {
 			out = Append(out, name, "", u)
 			out[len(out)-1].ID = fmt.Sprintf("%x", sha256.Sum256([]byte(u)))
@@ -324,11 +346,12 @@ func (s Source) Chapters(ctx context.Context, link Link) ([]Part, error) {
 	return out, nil
 }
 func (s Source) Content(ctx context.Context, u string) (string, error) {
-	doc, e := s.get(ctx, u)
+	doc, e := s.get(ctx, u, "content")
 	if e != nil {
 		return "", e
 	}
-	text := Text(s.find(doc.Selection, "content").First())
+	r, _ := parseRule("content", s.Rules["content"])
+	text := doc.root.value(r, true)
 	if text == "" {
 		return "", os.ErrInvalid
 	}

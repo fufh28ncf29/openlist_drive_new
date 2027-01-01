@@ -37,7 +37,7 @@ func collectionMethods(p []string) string {
 		return "GET"
 	case "music/playlists":
 		return "GET, POST"
-	case "music/queue/actions", "music/queue/events", "book-sources/import":
+	case "music/queue/actions", "music/queue/events", "book-sources/import", "book-sources/preview":
 		return "POST"
 	}
 	if len(p) < 2 {

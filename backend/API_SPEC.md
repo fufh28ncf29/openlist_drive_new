@@ -381,6 +381,7 @@ Writeback = {fileIds:ID[],kinds:str[],overwrite:bool}
 |PUT /books/{id}/highlights/{markId}|HighlightInput|Highlight|修改批注|
 |DELETE /books/{id}/highlights/{markId}|-|Ok|删除批注|
 |GET /book-sources|PageQ|Page<BookSource>|书源库|
+|POST /book-sources/preview|{content:JSON}|200 SourcePreview[]|按输入顺序返回兼容性、启用状态和同地址重复提示。只在本机解析，不访问书源，不创建任务或写库|
 |POST /book-sources/import|SourceImport|202 Job|导入书源 JSON 并报告不支持的规则|
 |PUT /book-sources/{id}|SourceInput|BookSource|更改源配置|
 |DELETE /book-sources/{id}|-|Ok|移除书源|
@@ -407,6 +408,7 @@ Chapter = {id:ID,title:str,ordinal:int}
 ChapterText = {chapterId:ID,text:str}
 HighlightInput = {chapterId?:ID,page?:int,start:int,end:int,quote?:str,note?:str,color?:str,cfi?:str}
 Highlight = Ref & HighlightInput
+SourcePreview = {name:str,baseUrl:str,enabled:bool,unsupported:str[],duplicate:bool}
 SourceImport = {source:Local,replace:bool} or {content:JSON,replace:bool} (JSON object or array, 1 MiB request limit)
 SourceInput = {name:str,baseUrl:str,enabled:bool,rules:Map<str>}
 BookSource = Ref & SourceInput & {unsupported:str[]}
@@ -427,6 +429,8 @@ Subscription = {key:ID,libraryId:ID}
 PDF 阅读沿用文件内容单段 Range。大于 4 MiB 的文档要求 206 和匹配的 Content-Range，每次至多 256 KiB，响应长度或版本标识不一致即停止。超过 512 MiB 或分段不可用时提示下载原件。
 
 replace/append 传 trackIds，appendFolder 传 folderId，select/remove 传 entryId，mode 至少传一个模式字段。切曲生成新 sessionId，旧会话和重复序号忽略。Go 只维护逻辑状态。文件书籍原文经文件内容接口获取，PDF 可直接 inline。线上书籍进度和批注使用 bookId，文件书籍 bookId 与 fileId 一致，两种进度路由共用同一记录。书源仅接受声明式安全子集，禁用脚本、文件访问与未授权内网地址，逐跳检查目标。仅使用经授权的书源内容。
+
+书源预检和导入共用 Go 校验。最多 500 条，重复地址包括已保存项和本批前面的项，正式导入仍按 replace 和当前库判定。支持 CSS、@json: 或 $ 开头的简单 JSON 子路径、非负数组下标和列表末尾 [*]。搜索与目录各自的字段和列表必须同类型。标量支持 ##正则 或 ##正则##替换（Go regexp，$1 至 $9），最多 10000 次匹配。列表不做正则替换。正文上限 2 MiB，其他字段 4096 字节。忽略未展示的封面和简介等辅助字段。脚本、登录头、跨站链接、递归或过滤表达式不执行。预检不验证网站在线状态。
 
 ## 8. NAS、远程下载、工具与诊断
 

@@ -3,8 +3,6 @@ package books
 import (
 	"archive/zip"
 	"bytes"
-	"github.com/PuerkitoBio/goquery"
-	"net/url"
 	"strings"
 	"testing"
 )
@@ -25,13 +23,15 @@ func TestEPUBAndLegado(t *testing.T) {
 	if e != nil || !sources[0].Enabled {
 		t.Fatal(sources, e)
 	}
-	doc, _ := goquery.NewDocumentFromReader(strings.NewReader(`<div class="item"><a href="/book">Test</a></div>`))
-	doc.Url, _ = url.Parse("https://example.org")
+	doc, err := parsePage([]byte(`<div class="item"><a href="/book">Test</a></div>`), "https://example.org", false)
+	if err != nil {
+		t.Fatal(err)
+	}
 	out := sources[0].results(doc)
 	if len(out) != 1 || out[0].URL != "https://example.org/book" {
 		t.Fatal(out)
 	}
-	if _, e = sources[0].resolve(doc.Url.String(), "//127.0.0.1/"); e == nil {
+	if _, e = sources[0].resolve(doc.base, "//127.0.0.1/"); e == nil {
 		t.Fatal("unsafe redirect")
 	}
 }
