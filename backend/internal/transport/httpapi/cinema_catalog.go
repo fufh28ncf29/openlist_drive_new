@@ -120,7 +120,19 @@ func (x cinemaRun) local(f store.File, idx sidecarIndex) (c.NFO, *store.File, er
 	n, e = c.Decode(data)
 	return n, poster, e
 }
-func (x cinemaRun) online(v *c.Record, req c.Scrape) error {
+func (x cinemaRun) mergeMatch(v *c.Record, m c.Match, overwrite bool) {
+	cfg := c.ProviderConfig{TmdbAPIKey: x.cfg.TmdbKey, TmdbAPIBase: x.cfg.TmdbBase}
+	n := c.DetailWith(x.ctx, cfg, m, x.cfg.Language)
+	if v.External == nil {
+		v.External = map[string]string{}
+	}
+	v.Merge(n, nil, overwrite)
+	if m.Image != "" && (v.Image == "" || overwrite) && !slices.Contains(v.Locked, "posterId") {
+		v.Image = m.Image
+	}
+}
+
+func (x cinemaRun) online(v *c.Record, req c.Scrape, series bool) error {
 	if x.l.Kind == "personal" || len(req.Providers) == 0 {
 		return nil
 	}
@@ -134,18 +146,17 @@ func (x cinemaRun) online(v *c.Record, req c.Scrape) error {
 		}
 		pcfg := c.ProviderConfig{TmdbAPIKey: x.cfg.TmdbKey, TmdbAPIBase: x.cfg.TmdbBase}
 		candidates, e := c.SearchWith(x.ctx, pcfg, []string{name}, query, year, external)
-		if e != nil || len(candidates) == 0 || candidates[0].Score != 1 || len(candidates) > 1 && candidates[1].Score == 1 {
+		if e != nil {
 			continue
 		}
-		m := candidates[0]
-		n := c.DetailWith(x.ctx, pcfg, m, x.cfg.Language)
-		v.Merge(n, nil, req.Overwrite)
-		if m.Image != "" && (v.Image == "" || req.Overwrite) && !slices.Contains(v.Locked, "posterId") {
-			v.Image = m.Image
+		m, _ := c.Pick(candidates, series, req.Match == nil && year == 0)
+		if m == nil {
+			continue
 		}
-		return nil
+		x.mergeMatch(v, *m, req.Overwrite || len(v.External) == 0)
+		return x.ctx.Err()
 	}
-	if req.Match != nil {
+	if req.Match != nil || x.task.Job.Kind == "cinema.scrape" {
 		return c.ErrUnavailable
 	}
 	return x.ctx.Err()
@@ -280,8 +291,16 @@ func (x *cinemaRun) catalog(videos []store.File, req c.Scrape, full bool) error 
 			v = &saved
 			pending[id] = v
 			v.Merge(n, poster, !ok || req.Overwrite || full)
-			if req.Match != nil || n.Title == "" && n.Show == "" || req.Overwrite {
-				if err = x.online(v, req); err != nil {
+			if hint, planned := x.plans[f.ID]; planned {
+				if hint.Match != nil {
+					x.mergeMatch(v, *hint.Match, true)
+				} else if hint.Lookup != "" && hint.Lookup != "invalid_nfo" {
+					if err = x.report("match", int64(i), int64(len(videos)), "items", &jobs.Result{ID: f.ID, Label: f.Name, Outcome: "skipped", Problem: &jobs.Problem{Code: hint.Lookup, Message: "无确定的在线匹配，保留已有资料"}}); err != nil {
+						return err
+					}
+				}
+			} else if req.Match != nil || n.Title == "" && n.Show == "" || req.Overwrite {
+				if err = x.online(v, req, series || l.Kind == "series"); err != nil {
 					return err
 				}
 			}

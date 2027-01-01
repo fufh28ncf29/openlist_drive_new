@@ -42,3 +42,24 @@ func TestLocked(t *testing.T) {
 		t.Fatal(e, n)
 	}
 }
+
+func TestRegionalEpisodesAndCandidateReview(t *testing.T) {
+	for name, want := range map[string]string{"长夜第2季第03集.1080p.mkv": "长夜 - S02E03", "长夜第12集.mp4": "长夜 - S01E12", "Series.EP05.mp4": "Series - S01E05"} {
+		if got := Parse(name).Target(Defaults("s").Input); got != want {
+			t.Errorf("%s -> %q, want %q", name, got, want)
+		}
+	}
+	a := Match{Candidate: Candidate{Provider: "tmdb", External: "movie:2", Year: 2022, Score: 0.85}}
+	b := a
+	b.External = "tv:3"
+	if v, _ := Pick([]Match{a, b}, false, false); v != nil {
+		t.Fatal("automatic write on uncertain year")
+	}
+	if v, reason := Pick([]Match{a, b}, true, true); v == nil || v.External != "tv:3" || reason != "review_year" {
+		t.Fatal("did not isolate the series for review")
+	}
+	b.External = "movie:4"
+	if v, reason := Pick([]Match{a, b}, false, true); v != nil || reason != "multiple" {
+		t.Fatal("ambiguous candidate should require manual selection")
+	}
+}

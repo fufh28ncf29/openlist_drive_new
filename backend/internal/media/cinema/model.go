@@ -13,6 +13,7 @@ import (
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/store"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/transfer"
 	ptn "github.com/middelink/go-parse-torrent-name"
+	"github.com/moistari/rls"
 )
 
 type Input struct {
@@ -167,9 +168,11 @@ type Request struct {
 	Files   []string `json:"fileIds,omitempty"`
 }
 type Apply struct {
-	Rev    string `json:"rev"`
-	Scrape bool   `json:"scrape"`
-	Write  bool   `json:"writeback"`
+	MetadataOnly  bool   `json:"metadataOnly,omitempty"`
+	Rev           string `json:"rev"`
+	Scrape        bool   `json:"scrape"`
+	Write         bool   `json:"writeback"`
+	SkipConflicts bool   `json:"skipConflicts,omitempty"`
 }
 type Candidate struct {
 	Provider string  `json:"provider"`
@@ -193,7 +196,17 @@ type Ref struct {
 	ID  string `json:"id"`
 	Rev string `json:"rev"`
 }
+type Proposal struct {
+	Parsed
+	Basis  string
+	Lookup string
+	Match  *Match
+}
+
 type Rename struct {
+	Group    string        `json:"groupId"`
+	Basis    string        `json:"basis"`
+	Lookup   string        `json:"lookup,omitempty"`
 	Source   Ref           `json:"source"`
 	From     transfer.Path `json:"from"`
 	To       transfer.Path `json:"to"`
@@ -201,6 +214,7 @@ type Rename struct {
 	Conflict string        `json:"conflict,omitempty"`
 }
 type Plan struct {
+	Proposals                                               map[string]Proposal
 	ID, Rev, Library, LibraryRev, SettingsRev, Owner, Claim string
 	Expires                                                 time.Time
 	Files                                                   []string
@@ -213,7 +227,8 @@ type Parsed struct {
 	Ambiguous            bool
 }
 
-var episode = regexp.MustCompile(`(?i)(?:^|[ ._\-\[])(?:s(\d{1,2})[ ._\-]*e(\d{1,4})|(\d{1,2})x(\d{1,4})|第(\d{1,2})季第?(\d{1,4})[集話话])`)
+var episode = regexp.MustCompile(`(?i)(?:(?:^|[ ._\-\[])(?:s(\d{1,2})[ ._\-]*e(\d{1,4})|(\d{1,2})x(\d{1,4}))|第\s*(\d{1,2})\s*季[ ._\-]*第?\s*(\d{1,4})\s*[集話话])`)
+var simpleEpisode = regexp.MustCompile(`(?i)(?:第\s*(\d{1,4})\s*[集話话]|[ ._\-]+ep[ ._-]*(\d{1,4})(?:\D|$))`)
 var multi = regexp.MustCompile(`(?i)e\d+(?:[-_. ]?e|-)\d+`)
 var year = regexp.MustCompile(`(?:^|[ ._\-(\[])(18\d\d|19\d\d|20\d\d)(?:$|[ ._\-)\]])`)
 var quality = regexp.MustCompile(`(?i)[ ._\-\[]+(?:2160p|1080[pi]|720p|4k|web[ ._-]?dl|bluray|blu-ray|remux|x26[45]|h\.?26[45]|hevc|hdr10?|webrip)\b`)
@@ -230,6 +245,7 @@ func Parse(name string) (parsed Parsed) {
 	}()
 	s := Stem(name)
 	p := Parsed{}
+	release := rls.ParseString(s)
 	cut := len(s)
 	if m := episode.FindStringSubmatchIndex(s); m != nil {
 		for j := 2; j < len(m); j += 4 {
@@ -242,6 +258,18 @@ func Parse(name string) (parsed Parsed) {
 		cut = m[0]
 		p.Ambiguous = multi.MatchString(s) || len(episode.FindAllString(s, 2)) > 1
 	}
+	if p.Number == 0 {
+		if m := simpleEpisode.FindStringSubmatchIndex(s); m != nil {
+			k := 2
+			if m[k] < 0 {
+				k = 4
+			}
+			p.Number, _ = strconv.Atoi(s[m[k]:m[k+1]])
+			p.Season = 1
+			cut = m[0]
+			p.Ambiguous = len(simpleEpisode.FindAllString(s, 2)) > 1 || multi.MatchString(s)
+		}
+	}
 	if m := year.FindStringSubmatchIndex(s[:cut]); m != nil && m[0] > 0 {
 		p.Year, _ = strconv.Atoi(s[m[2]:m[3]])
 		cut = m[0]
@@ -249,7 +277,20 @@ func Parse(name string) (parsed Parsed) {
 	if m := quality.FindStringIndex(s[:cut]); m != nil {
 		cut = m[0]
 	}
-	if cut == len(s) {
+	// Use rls for tagged releases, preserving the original text for regional
+	// episode syntax and leaving untagged personal names alone.
+	if release.Title != "" && (release.Resolution != "" || release.Source != "" || len(release.Codec) > 0) {
+		if p.Year == 0 && release.Year >= 1800 && release.Year <= 2200 {
+			p.Year = release.Year
+		}
+		if p.Number == 0 && release.Series > 0 && release.Episode > 0 {
+			p.Season, p.Number = release.Series, release.Episode
+		}
+		if !strings.Contains(s, "第") && (cut == len(s) || strings.HasPrefix(s, "[") || release.Year == p.Year && p.Year != 0 && p.Number == 0) {
+			s = release.Title
+			cut = len(s)
+		}
+	} else if cut == len(s) {
 		if t, err := ptn.Parse(name); err == nil && t != nil && t.Title != "" && (t.Resolution != "" || t.Quality != "" || t.Codec != "") {
 			s = t.Title
 			cut = len(s)

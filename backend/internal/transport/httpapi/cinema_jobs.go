@@ -93,11 +93,13 @@ func (s *server) cinemaSubmit(w response, r *http.Request, p []string, key strin
 			kind = "cinema.plan"
 		} else {
 			var in struct {
-				Rev    string `json:"rev"`
-				Scrape *bool  `json:"scrape"`
-				Write  *bool  `json:"writeback"`
+				MetadataOnly  bool   `json:"metadataOnly,omitempty"`
+				SkipConflicts bool   `json:"skipConflicts,omitempty"`
+				Rev           string `json:"rev"`
+				Scrape        *bool  `json:"scrape"`
+				Write         *bool  `json:"writeback"`
 			}
-			if wire.Object(raw, &in) != nil || in.Rev == "" || in.Scrape == nil || in.Write == nil {
+			if wire.Object(raw, &in) != nil || in.Rev == "" || in.Scrape == nil || in.Write == nil || in.MetadataOnly && (!*in.Scrape || *in.Write || in.SkipConflicts) {
 				bad()
 				return
 			}
@@ -162,7 +164,7 @@ func (s *server) cinemaSubmit(w response, r *http.Request, p []string, key strin
 		if json.Unmarshal(raw, &a) != nil || fresh.Rev != a.Rev || current.Rev != fresh.LibraryRev || cfg.Rev != fresh.SettingsRev {
 			return t, "", stalePlan
 		}
-		if fresh.Claim != "" || !fresh.Safe() {
+		if fresh.Claim != "" || !a.MetadataOnly && !fresh.Ready(a.SkipConflicts).Safe() {
 			return t, "", jobs.Conflict
 		}
 		for _, row := range fresh.Rows {
@@ -183,6 +185,7 @@ func (s *server) cinemaSubmit(w response, r *http.Request, p []string, key strin
 }
 
 type cinemaRun struct {
+	plans  map[string]c.Proposal
 	s      *server
 	ctx    context.Context
 	env    transfer.Env
@@ -208,7 +211,7 @@ func (s *server) executeCinema(ctx context.Context, env transfer.Env, t jobs.Tas
 	if err != nil {
 		return err
 	}
-	run := cinemaRun{s, ctx, env, l, cfg, t, report}
+	run := cinemaRun{s: s, ctx: ctx, env: env, l: l, cfg: cfg, task: t, report: report}
 	switch t.Job.Kind {
 	case "cinema.scan":
 		prior, err := store.All[c.Record](ctx, s.Store, titles(l))
@@ -277,16 +280,18 @@ func (s *server) executeCinema(ctx context.Context, env transfer.Env, t jobs.Tas
 			}
 		}
 		if cfg.Auto && l.Kind != "personal" && len(videos) > 0 {
-			plan, e := run.preview(videos)
+			plan, e := run.preview(videos, nil)
 			if e != nil {
 				return e
 			}
 			if plan.Safe() {
 				return run.apply(plan, c.Apply{Rev: plan.Rev, Scrape: true, Write: cfg.Write}, true)
 			}
-			if err = report("review", 0, 1, "items", &jobs.Result{ID: l.ID, Label: "需要人工确认命名冲突", Outcome: "skipped"}); err != nil {
+			run.plans = plan.Proposals
+			if err = report("review", 0, 1, "items", &jobs.Result{ID: l.ID, Label: "改名有冲突，保留文件名并更新可匹配的资料", Outcome: "skipped"}); err != nil {
 				return err
 			}
+			return run.catalog(videos, c.Scrape{Providers: cfg.Providers}, true)
 		}
 		return run.catalog(videos, c.Scrape{}, true)
 	case "cinema.plan":
@@ -307,7 +312,7 @@ func (s *server) executeCinema(ctx context.Context, env transfer.Env, t jobs.Tas
 		if err != nil {
 			return err
 		}
-		plan, e := run.preview(videos)
+		plan, e := run.preview(videos, nil)
 		if e != nil {
 			return e
 		}
@@ -398,7 +403,7 @@ func (x cinemaRun) directories(videos []store.File, refresh bool) (map[string][]
 	}
 	return dirs, nil
 }
-func (x cinemaRun) preview(videos []store.File) (c.Plan, error) {
+func (x cinemaRun) preview(videos []store.File, frozen map[string]c.Proposal) (c.Plan, error) {
 	dirs, err := x.directories(videos, true)
 	if err != nil {
 		return c.Plan{}, err
@@ -423,7 +428,11 @@ func (x cinemaRun) preview(videos []store.File) (c.Plan, error) {
 			}
 		}
 	}
-	plan := c.Preview(x.l.ID, x.l.Rev, x.cfg, videos, dirs)
+	proposals, err := x.resolve(videos, dirs, frozen)
+	if err != nil {
+		return c.Plan{}, err
+	}
+	plan := c.PreviewWith(x.l.ID, x.l.Rev, x.cfg, videos, dirs, proposals)
 	for i, r := range plan.Rows {
 		if x.l.Skip(store.File{Path: r.From.Path, Name: path.Base(r.From.Path)}) || x.l.Skip(store.File{Path: r.To.Path, Name: path.Base(r.To.Path)}) || !strings.HasPrefix(r.To.Path, strings.TrimSuffix(x.l.Root.Path, "/")+"/") {
 			plan.Rows[i].Conflict = "excluded"

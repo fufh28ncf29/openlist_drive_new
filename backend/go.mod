@@ -11,6 +11,7 @@ require (
 	github.com/gen2brain/heic v0.7.2
 	github.com/gorilla/websocket v1.5.3
 	github.com/middelink/go-parse-torrent-name v0.0.0-20190301154245-3ff4efacd4c4
+	github.com/moistari/rls v0.5.13
 	golang.org/x/image v0.30.0
 	golang.org/x/net v0.55.0
 	golang.org/x/sys v0.45.0
@@ -30,6 +31,7 @@ require (
 	github.com/tetratelabs/wazero v1.12.0 // indirect
 	github.com/tinylib/msgp v1.6.3 // indirect
 	golang.org/x/exp v0.0.0-20230315142452-642cacee5cc0 // indirect
+	golang.org/x/sync v0.20.0 // indirect
 	modernc.org/libc v1.61.13 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.8.2 // indirect

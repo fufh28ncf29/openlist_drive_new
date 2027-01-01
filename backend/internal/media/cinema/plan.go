@@ -62,7 +62,11 @@ func Fingerprint(dirs map[string][]store.File) string {
 	return fmt.Sprintf("%x", h.Sum(nil))
 }
 func Preview(library, libRev string, settings Settings, videos []store.File, dirs map[string][]store.File) Plan {
-	p := Plan{Library: library, LibraryRev: libRev, SettingsRev: settings.Rev, Snapshot: Fingerprint(dirs), Rows: []Rename{}, Files: []string{}}
+	return PreviewWith(library, libRev, settings, videos, dirs, nil)
+}
+
+func PreviewWith(library, libRev string, settings Settings, videos []store.File, dirs map[string][]store.File, proposals map[string]Proposal) Plan {
+	p := Plan{Proposals: proposals, Library: library, LibraryRev: libRev, SettingsRev: settings.Rev, Snapshot: Fingerprint(dirs), Rows: []Rename{}, Files: []string{}}
 	occupied := map[string]bool{}
 	counts := map[string]int{}
 	claims := map[string]int{}
@@ -73,10 +77,14 @@ func Preview(library, libRev string, settings Settings, videos []store.File, dir
 	}
 	for _, video := range videos {
 		p.Files = append(p.Files, video.ID)
-		parsed := Parse(video.Name)
+		hint, ok := proposals[video.ID]
+		if !ok {
+			hint = Proposal{Parsed: Parse(video.Name), Basis: "filename"}
+		}
+		parsed := hint.Parsed
 		base := parsed.Target(settings.Input)
 		conflict := ""
-		if parsed.Ambiguous || parsed.Number == 0 && parsed.Year == 0 {
+		if parsed.Ambiguous || parsed.Number == 0 && parsed.Year == 0 && hint.Basis == "filename" {
 			conflict = "ambiguous"
 		}
 		add := func(f store.File, suffix string, side bool) {
@@ -92,7 +100,7 @@ func Preview(library, libRev string, settings Settings, videos []store.File, dir
 			}
 			counts[key]++
 			claims[f.ID]++
-			p.Rows = append(p.Rows, Rename{Ref{f.ID, f.Rev}, transfer.Path{Site: f.Site, Path: f.Path}, transfer.Path{Site: f.Site, Path: target}, side, reason})
+			p.Rows = append(p.Rows, Rename{video.ID, hint.Basis, hint.Lookup, Ref{f.ID, f.Rev}, transfer.Path{Site: f.Site, Path: f.Path}, transfer.Path{Site: f.Site, Path: target}, side, reason})
 		}
 		add(video, path.Ext(video.Name), false)
 		for _, peer := range dirs[path.Dir(video.Path)] {
@@ -118,4 +126,30 @@ func (p Plan) Safe() bool {
 		}
 	}
 	return true
+}
+
+// Ready never splits a video from conflicting companions.
+func (p Plan) Ready(skip bool) Plan {
+	if !skip || p.Safe() {
+		return p
+	}
+	blocked := map[string]bool{}
+	for _, row := range p.Rows {
+		if row.Conflict != "" {
+			blocked[row.Group] = true
+		}
+	}
+	out := p
+	out.Files, out.Rows = nil, nil
+	for _, id := range p.Files {
+		if !blocked[id] {
+			out.Files = append(out.Files, id)
+		}
+	}
+	for _, row := range p.Rows {
+		if row.Group != "" && !blocked[row.Group] {
+			out.Rows = append(out.Rows, row)
+		}
+	}
+	return out
 }

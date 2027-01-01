@@ -7,6 +7,7 @@ import {
   Mic2,
   Folder,
   Play,
+  UserRound,
 } from "lucide-react";
 import { MusicStage, TrackArt, type Player } from "../Music";
 import { usePages } from "../workspace";
