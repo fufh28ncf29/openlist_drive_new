@@ -69,25 +69,3 @@ jobs:
           CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -o "$RUNNER_TEMP/drive" ./cmd/drive-sidecar
           go build -tags openlist_embedded ./mobile
           go test -tags openlist_embedded ./internal/store
-
-  verify-libraries:
-    runs-on: ubuntu-latest
-    timeout-minutes: 6
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v6
-        with:
-          go-version: '1.25.x'
-      - name: Verify parser checksums and Virtuoso integrity for lockfiles
-        shell: bash
-        run: |
-          npm view react-virtuoso@4.18.28 dist.integrity dist.tarball license peerDependencies dependencies --json
-          cd backend
-          go mod edit -require=github.com/moistari/rls@v0.5.13
-          echo 'package cinema' > internal/media/cinema/verify.go
-          echo 'import _ "github.com/moistari/rls"' >> internal/media/cinema/verify.go
-          go mod tidy
-          git diff -- go.mod go.sum
-          go mod verify

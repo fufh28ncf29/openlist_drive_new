@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  ChevronDown,
+  Music2,
   ListMusic,
   SkipBack,
   SkipForward,
@@ -13,7 +15,8 @@ import {
   Shuffle,
 } from "lucide-react";
 import { get, write, type Entry, message, mediaURL } from "./api";
-import { Modal, IconButton, usePreference } from "./ui";
+import type { Item } from "./Center";
+import { Layer, Modal, IconButton, usePreference } from "./ui";
 import { LibraryThumb } from "./Media";
 import { usePages, useResource, useWork, field, WorkForm } from "./workspace";
 import { MediaSlider, formatClock } from "./components/DesignPrimitives";
@@ -43,11 +46,13 @@ export function usePlayer(notify: (v: string) => void, stopDirect: () => void) {
     [timeMs, setTimeMs] = useState(0),
     [durationMs, setDurationMs] = useState(0);
   const audioRef = useRef<HTMLAudioElement>(null);
-  const covers = useRef(new Map<string, {coverId?: string; fileRev?: string}>());
-  function remember(songs: {id: string; coverId?: string; fileRev?: string}[]) {
-    for (const {id,coverId,fileRev} of songs) {
-      if (covers.current.size >= 2048) covers.current.delete(covers.current.keys().next().value!);
-      covers.current.set(id,{coverId,fileRev});
+  const covers = useRef(new Map<string, Item>());
+  function remember(songs: Item[]) {
+    for (const song of songs) {
+      if (covers.current.size >= 2048 && !covers.current.has(song.id)) {
+        covers.current.delete(covers.current.keys().next().value!);
+      }
+      covers.current.set(song.id, song);
     }
   }
   function artwork(id: string) { return covers.current.get(id); }
@@ -279,6 +284,140 @@ function LyricsView({
   );
 }
 
+export function MusicStage({player, item, first, onStart}: {
+  player: Player; item?: Item; first?: Item; onStart?: () => void;
+}) {
+  const currentTrackId = player.visible ? player.currentEntry?.trackId : undefined;
+  const activeItem = item ?? (currentTrackId ? player.artwork(currentTrackId) : undefined);
+  const q = player.queue;
+  const repeatMode = q?.repeat ?? "off";
+  const heroCover = activeItem?.coverId || activeItem?.posterId;
+  return (
+    <section className="music-stage" aria-label="沉浸播放与歌词">
+      {heroCover && (
+        <div className="music-stage-ambient" aria-hidden="true">
+          <LibraryThumb
+            file={{ id: heroCover, kind: "photo", name: activeItem?.name || "封面" }}
+            edge={400}
+          />
+        </div>
+      )}
+      <div className="music-stage-grid">
+        <div className="music-stage-left">
+          <div className={`music-stage-art ${player.playing ? "playing" : ""}`}>
+            {currentTrackId ? (
+              <TrackArt id={currentTrackId} cover={heroCover} rev={activeItem?.fileRev} large />
+            ) : (
+              <div className="music-stage-art-fallback" aria-hidden="true">
+                <Music2 size={64} strokeWidth={1.45} />
+              </div>
+            )}
+          </div>
+          <div className="music-stage-meta">
+            <h2>
+              {activeItem?.title || activeItem?.name || (currentTrackId ? <TrackName id={currentTrackId} /> : "从「全部歌曲」点选一首开始播放")}
+            </h2>
+            <p>
+              {[activeItem?.artist, activeItem?.album].filter(Boolean).join(" · ") || (currentTrackId ? "未知歌手" : "")}
+            </p>
+          </div>
+          <div className="music-stage-progress">
+            <MediaSlider
+              label="沉浸播放进度"
+              value={player.timeMs / 1000}
+              min={0}
+              max={player.durationMs > 0 ? player.durationMs / 1000 : 1}
+              step={0.5}
+              disabled={!currentTrackId || !player.durationMs}
+              onChange={(sec) => player.seek(sec * 1000)}
+            />
+            <div className="music-stage-times">
+              <span>{formatClock(player.timeMs / 1000)}</span>
+              <span>{formatClock(player.durationMs / 1000)}</span>
+            </div>
+          </div>
+          <div className="music-stage-controls">
+            <IconButton
+              icon={Shuffle}
+              label="随机播放"
+              className={q?.shuffle ? "stage-btn active" : "stage-btn"}
+              disabled={!currentTrackId}
+              onClick={() => q && player.send("mode", { shuffle: !q.shuffle })}
+            />
+            <IconButton
+              icon={SkipBack}
+              label="上一首曲目"
+              className="stage-btn"
+              disabled={!currentTrackId}
+              onClick={() => player.send("previous")}
+            />
+            <button
+              type="button"
+              className="stage-play-btn"
+              aria-label={player.playing ? "暂停播放" : "开始播放"}
+              onClick={() => {
+                if (currentTrackId) player.togglePlay();
+                else if (first) onStart?.();
+              }}
+            >
+              {player.playing ? (
+                <Pause size={24} fill="currentColor" aria-hidden="true" />
+              ) : (
+                <Play size={24} fill="currentColor" aria-hidden="true" />
+              )}
+            </button>
+            <IconButton
+              icon={SkipForward}
+              label="下一首曲目"
+              className="stage-btn"
+              disabled={!currentTrackId}
+              onClick={() => player.send("next")}
+            />
+            <IconButton
+              icon={repeatMode === "one" ? Repeat1 : Repeat}
+              label="切换循环模式"
+              className={repeatMode !== "off" ? "stage-btn active" : "stage-btn"}
+              disabled={!currentTrackId}
+              onClick={() =>
+                q &&
+                player.send("mode", {
+                  repeat: { off: "all", all: "one", one: "off" }[q.repeat],
+                })
+              }
+            />
+          </div>
+        </div>
+
+        <div className="music-stage-right">
+          {currentTrackId ? (
+            <LyricsPanel
+              immersive
+              id={currentTrackId}
+              timeMs={player.timeMs}
+              seek={(ms) => player.seek(ms)}
+            />
+          ) : (
+            <div className="music-stage-empty">
+              <Mic2 size={36} strokeWidth={1.5} aria-hidden="true" />
+              <p>点击左侧播放按钮或从「全部歌曲」点选曲目</p>
+              {first && (
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={() => onStart?.()}
+                >
+                  <Play size={15} fill="currentColor" aria-hidden="true" />
+                  播放第一首
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function QueueBar({ player: p }: { player: Player }) {
   const q = p.queue,
     current = p.currentEntry;
@@ -291,15 +430,17 @@ export function QueueBar({ player: p }: { player: Player }) {
       {p.visible && current && (
         <div className="audio-bar queue-player mini-player">
           <div className="mini-lead">
-            <div
+            <button type="button"
+              onClick={() => p.view("immersive")}
               className={`mini-art music ${p.playing ? "spinning" : ""}`}
-              aria-hidden="true"
+              aria-label="打开沉浸播放"
             >
               <TrackArt id={current.trackId} cover={p.artwork(current.trackId)?.coverId} rev={p.artwork(current.trackId)?.fileRev} />
-            </div>
+            </button>
             <button
               className="mini-title-btn"
-              onClick={() => p.view("queue")}
+              title="沉浸播放"
+              onClick={() => p.view("immersive")}
             >
               <TrackName id={current.trackId} />
               <small className="mini-time">
@@ -387,6 +528,16 @@ export function QueueBar({ player: p }: { player: Player }) {
           {!q.sessionId && <small role="alert">当前文件无法播放</small>}
         </div>
       )}
+      {p.visible && current && p.panel === "immersive" && (
+        <Layer className="now-playing" label="沉浸播放" close={() => p.view("")}>
+          <header className="now-playing-header">
+            <IconButton icon={ChevronDown} label="收起播放器" onClick={() => p.view("")}/>
+            <span>正在播放</span>
+            <IconButton icon={ListMusic} label="查看播放队列" onClick={() => p.view("stageQueue")}/>
+          </header>
+          <MusicStage player={p} />
+        </Layer>
+      )}
       {p.panel === "lyrics" && current && (
         <LyricsView
           id={current.trackId}
@@ -395,8 +546,8 @@ export function QueueBar({ player: p }: { player: Player }) {
           close={() => p.view("")}
         />
       )}
-      {p.panel === "queue" && (
-        <Modal label="播放队列" close={() => p.view("")}>
+      {(p.panel === "queue" || p.panel === "stageQueue") && (
+        <Modal label="播放队列" close={() => p.view(p.panel === "stageQueue" ? "immersive" : "")}>
           <div className="work-stack">
             <div className="work-actions">
               <button
@@ -431,7 +582,7 @@ export function QueueBar({ player: p }: { player: Player }) {
                     "truncate flex-1 text-left " +
                     (v.id === q.currentId ? "accent" : "")
                   }
-                  onClick={() => p.send("select", { entryId: v.id }, true)}
+                  onClick={() => p.visible && v.id === current?.id ? p.view("immersive") : p.send("select", { entryId: v.id }, true)}
                 >
                   {i + 1}　<TrackName id={v.trackId} />
                 </button>
