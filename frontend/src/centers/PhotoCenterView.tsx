@@ -12,6 +12,7 @@ import type { Item } from "../Center";
 
 export type PhotoGranularity = "day" | "month" | "year";
 
+const noPeriods: Period[] = [];
 const dayLabel = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "long", day: "numeric" });
 
 function formatBucket(raw: string | undefined, granularity: PhotoGranularity): string {
@@ -72,9 +73,10 @@ export function PhotoCenterView({
   const pinch = useRef<{ distance: number; start: number } | null>(null);
   const selected = useMemo(() => new Set(selection), [selection]);
 
+  const zone = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", []);
   // Lightweight monthly timeline index for Immich-style Scrubber Rail & Memories strip
   const timeline = useQuery({
-    queryKey: ["photos-timeline-rail", libraryId, filters],
+    queryKey: ["photos-timeline-rail", libraryId, filters, zone],
     enabled: !!libraryId,
     staleTime: 10000,
     queryFn: ({ signal }) =>
@@ -84,15 +86,14 @@ export function PhotoCenterView({
           libraryId,
           group: "month",
           limit: 120,
-          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+          timezone: zone,
         }),
         signal,
       ),
   });
-  const months = timeline.data?.items ?? [];
+  const months = timeline.data?.items ?? noPeriods;
   const today = new Date();
   const anniversary = [today.getFullYear(),String(today.getMonth()+1).padStart(2,"0"),String(today.getDate()).padStart(2,"0")].join("-");
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   const memories = useQuery({
     queryKey: ["photos-timeline-rail",libraryId,"memories",anniversary,zone],
     enabled: !!libraryId && !period && !Object.values(filters).some(Boolean),
@@ -101,13 +102,13 @@ export function PhotoCenterView({
       libraryId, anniversary, zone, timezone:zone, group:"day", limit:6,
     }), signal),
   });
-  const daysPast = Object.values(filters).some(Boolean) ? [] : memories.data?.items || [];
+  const daysPast = Object.values(filters).some(Boolean) ? noPeriods : memories.data?.items ?? noPeriods;
 
   function memoryCover(m: Period) {
     const prefix = libraryId + ".";
     if (!m.firstId?.startsWith(prefix)) return null;
     const id = m.firstId.slice(prefix.length);
-    const picture = pictures.find(v => v.id === id);
+    const picture = coverPictures.get(id);
     if (picture?.kind === "video") return null;
     return <span className="memory-cover">
       <LibraryThumb file={picture || {id, kind:"photo", name:"回忆", lite:true}} edge={target <= 90 ? 160 : target <= 170 ? 256 : 512}/>
@@ -172,6 +173,21 @@ export function PhotoCenterView({
     }
     return picture;
   }), [items, lite, previews]);
+
+  // A scrub gesture can trigger dozens of renders per second. Only look up
+  // the few visible strip covers when the page or timeline actually changes.
+  const coverPictures = useMemo(() => {
+    const ids = new Set([...daysPast, ...months.slice(0, 6)]
+      .map(p => p.firstId?.slice(libraryId.length + 1)));
+    const covers = new Map<string, Picture>();
+    if (ids.size) {
+      for (const picture of pictures) {
+        if (ids.has(picture.id)) covers.set(picture.id, picture);
+        if (covers.size === ids.size) break;
+      }
+    }
+    return covers;
+  }, [pictures, libraryId, daysPast, months]);
 
   const rows = useMemo(
     () => photoRows(items, days, width, target),
@@ -383,7 +399,7 @@ export function PhotoCenterView({
                       }}
                       onClick={() => click(pictures, i)}
                     >
-                      <LibraryThumb file={pictures[i]} edge={target <= 90 ? 160 : target <= 170 ? 256 : 512} />
+                      <LibraryThumb file={pictures[i]} scrolling={virtual.isScrolling} edge={target <= 90 ? 160 : target <= 170 ? 256 : 512} />
                       <PhotoMark v={v} active={isSelected} />
                     </button>
                   );

@@ -147,7 +147,7 @@ const CENTER_META: Record<
     unit: "本",
     subtitle: "内置 foliate-js 跨端排版引擎 · EPUB / MOBI / AZW3 / PDF / CBZ",
     emptyDesc:
-      "添加电子书与漫画目录，在四端统一享受精装书架、原版图文排版、多色批注与云端进度同步。",
+      "添加电子书或漫画目录，也可以先导入书源、搜索在线书籍。加入书架前需要选择图书目录。",
   },
 };
 const ACTIVE_SCAN_STATES = new Set(["running", "queued", "waiting", "cancelling"]);
@@ -754,7 +754,7 @@ export function Center({
           )}
 
           {panel === "sources" && (
-            <Sources library={id!} close={() => show("")} />
+            <Sources library={id} close={() => show("")} />
           )}
           {panel === "lists" && (
             <Playlists
@@ -862,6 +862,7 @@ export function Center({
                 title={`开始构建你的${title}`}
                 description={meta.emptyDesc}
                 actions={
+                  <>
                   <button
                     className="btn primary"
                     disabled={busy}
@@ -870,6 +871,10 @@ export function Center({
                     <Plus size={16} aria-hidden="true" />
                     添加第一个目录
                   </button>
+                  {kind === "books" && (
+                    <button type="button" className="btn" onClick={() => show("sources")}>书源管理</button>
+                  )}
+                  </>
                 }
               />
             ) : !items.length && !(kind === "books" && filter) ? (

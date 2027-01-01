@@ -39,7 +39,7 @@ export function Sources({
   library,
   close,
 }: {
-  library: string;
+  library?: string;
   close: () => void;
 }) {
   const sources = usePages<Source>("/book-sources");
@@ -59,6 +59,7 @@ export function Sources({
           show("");
           await sources.refresh();
         }} />
+        {!library && <p>可以先检查、导入和搜索书源。要加入书架，请先在图书中心添加目录。</p>}
         {status}
         {sources.items.map((v) => {
           const path = "/book-sources/" + v.id;
@@ -158,6 +159,7 @@ export function Sources({
                       </strong>
                       <button
                         className="btn"
+                        disabled={!library || busy}
                         onClick={() =>
                           run(async () => {
                             await submit(path + "/subscribe", {

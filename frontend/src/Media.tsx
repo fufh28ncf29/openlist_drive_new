@@ -167,16 +167,21 @@ export function LibraryThumb({
   file,
   edge = 512,
   className = "",
+  scrolling = false,
 }: {
   file: Picture;
+  scrolling?: boolean;
   edge?: number;
   className?: string;
 }) {
   const el = useRef<HTMLSpanElement>(null);
-  const [active, show] = useState(() => {
-    const key = file.poster || file;
-    return !!cache.getQueryData(["thumb", key.id, key.rev, edge, !!file.artwork, !!file.lite]);
-  });
+  const key = file.poster || file;
+  const isCached = () => !!cache.getQueryData(["thumb", key.id, key.rev, edge, !!file.artwork, !!file.lite]);
+  const [active, show] = useState(isCached);
+  // Do not start a cold fetch for every row that flashes past during a fling.
+  // An already visible image stays mounted, including while a pinch starts.
+  const moving = useRef(scrolling);
+  moving.current = scrolling;
   useEffect(() => {
     let delay = 0;
     const target = el.current!;
@@ -186,7 +191,8 @@ export function LibraryThumb({
     visibility.set(target, visible => {
       window.clearTimeout(delay);
       if (!visible) show(false);
-      else delay = window.setTimeout(() => show(true), 32);
+      else if (isCached()) show(true);
+      else delay = window.setTimeout(() => show(true), moving.current ? 110 : 32);
     });
     observer.observe(target);
     return () => {
@@ -194,7 +200,7 @@ export function LibraryThumb({
       visibility.delete(target);
       observer.unobserve(target);
     };
-  }, []);
+  }, [key.id, key.rev, edge, file.artwork, file.lite]);
   // Album pages include file identity. Do not issue an extra /files request per tile.
   const ready = file.size !== undefined || file.lite || file.artwork || file.kind === "photo";
   const { data, error } = useEntry(file, active && !ready);
