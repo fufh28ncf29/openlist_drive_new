@@ -1,1 +1,1 @@
-2027-01-01 • Windows x64 • OpenList slow startup, site URL prefixes and stage diagnostics • PR #16
+2027-01-02 • All four clients • Long music lists, full-screen playback and metadata-first cinema plans • PR #17

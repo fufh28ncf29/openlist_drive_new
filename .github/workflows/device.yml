@@ -273,11 +273,18 @@ jobs:
           cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
           实机测试版。各端校验通过后独立上传，以附件列表为准。请先备份数据。
 
+          ### 音乐中心与视界影院 · [PR #17](https://github.com/fufh28ncf29/openlist_drive_new/pull/17)
+
+          - 音乐中心用 React Virtuoso 渲染长歌单。点击正在播放的歌曲、底栏标题、封面或队列当前项即可进入全屏播放，收起时保留当前音频和播放位置。
+          - 视界影院接入 rls 解析发行文件名。整理前优先读取锁定资料和本地 NFO，预览显示命名依据、年份候选及冲突。支持只更新媒体库，或跳过存在冲突的视频及配套文件组。
+          - 自动补充在线资料可与自动改名分开启用。请先在「命名与刮削」选择来源并保存。个人视频保持本地处理。正式批量改名前请先核对预览并备份。
+          - 回归测试覆盖两页共 145 首的模拟曲库、手机宽度的播放入口与模拟影视来源。真实网盘、在线片库和四端实机表现仍需验证。
+          - Windows 上一版为 [device.17](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.17)，其余三端上一版为 [device.16](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.16)。
+
           ### 本机 OpenList 启动修复 · PR #16
 
           - Windows x64 修复站点含子路径时无法连接、慢启动时 25 秒被终止的问题。继续使用随包的官方内核，保留原配置和数据库。请完全退出旧版后覆盖安装，无需清除应用数据。
           - 启动页分别提示管理凭据、服务等待、挂载检查和进程退出。诊断只记录固定阶段名。
-          - 上一版四端安装包见 [device.16](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.16)。
 
           ### 四大中心与时光相册 · PR #15
 
