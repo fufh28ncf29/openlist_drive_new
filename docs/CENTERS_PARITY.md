@@ -1,6 +1,6 @@
 # 四个中心的操作对照与验收
 
-2027-01-01　[device.16](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.16) 的四端包均由 `e06252b` 构建，已包含 PR #15。表中“有入口”描述代码可达性，自动化与真机证据另列。
+2027-01-02　[device.18](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.18) 的四端包均由 `f728a20` 构建，包含 PR #15 至 #17 的改动。[发布任务](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/53163300017) 已核对安装包和校验文件。表中“有入口”描述代码可达性，自动化与真机证据另列。
 
 对照 [Glass 源码](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/LICENSE) 的 Windows 页面、事件处理与 [共享阅读器](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/shared/book-reader/glass-reader.html)。界面和命令在共用的 React 页面实现，业务逻辑在 Go。沿用项目已引入的 [foliate-js 副本](../frontend/public/book-reader/NOTICE.txt)，来自 Glass 的 `shared/book-reader/`，MIT，原引擎文件未改动。OpenList、FFmpeg、mpv 沿用项目既有集成。新增代码未引入第二套数据库或另一份平台专属媒体库。
 
