@@ -1,1 +1,1 @@
-2027-01-01 • All four clients • Incremental album snapshots, thumbnail cache reuse and Glass media center controls • PR #15
+2027-01-01 • Windows x64 • OpenList slow startup, site URL prefixes and stage diagnostics • PR #16

@@ -2,6 +2,12 @@
 
 2027-01-01 · [项目要求](AGENTS.md) · [四大中心 UI 对比与重构](docs/CENTERS_UI_AUDIT.md) · [成熟项目吸纳清单](docs/MATURE_COMPONENTS_SCAN.md) · [专项审计](docs/ARCHITECTURE_AUDIT.md) · [重构计划](docs/REFACTOR_PLAN.md) · [P0 到 P2 待办与验收](docs/ROADMAP.md) · [Glass 功能对照](docs/GLASS_COMPARISON.md) · [备份、恢复与故障处理](docs/P0_RECOVERY.md)
 
+## 2027-01-01 · [PR #16](https://github.com/fufh28ncf29/openlist_drive_new/pull/16) Windows 启动修复
+
+- 原诊断显示 Windows 自内核初始化至失败间隔约 25.52 秒，没有具体失败阶段或版本号。[旧代码回归](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/53154773313/job/164601808196) 用官方预编译 OpenList v4.2.10 复现了两种同类失败，子路径 25.72 秒，延迟监听 25.27 秒。两者均为合成配置，无法据此确定用户机器的唯一诱因。
+- 固定回环地址并读取站点路径，拒绝跟随重定向。令牌初始化和服务就绪各允许 90 秒，响应成功立即继续。错误按阶段显示，保留诊断和远端连接。配置不清空，未增加数据库或迁移。Windows CI 保留慢启动、子路径及重启后访问原文件的测试。
+- 回退可使用 device.16 及其原配置备份，旧版有上述限制。启动异常排查见 [恢复说明](docs/P0_RECOVERY.md)。
+
 ## 2027-01-01 发布前性能优化
 
 - 相册扫描过程中保留有序快照，仅合并已提交的增量。同库筛选不再反复读取全部记录。测试先后阻塞第 2、3 页，检查已查数量 1,000 和 2,000、搜索、游标和可见记录。
@@ -13,9 +19,9 @@
 
 本轮基于 `d7421df`。通过共享文件索引分批交付相册，默认扫描不逐张读取元数据，增加按需预览和省流开关。音乐分组、书架格式筛选和影片跨库分类改为分页前查询。补齐封面、联网补词、沉浸翻页和继续观看等操作。旧版的“已验”只涵盖当时的脚本，不代表四端已与 Glass 等效。
 
-[后端 2 万项模拟测试](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52992794173) 与 [OpenList 联调及 32 项浏览器样本](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52992794191) 已通过，提交 `f9b687c`。详细数字与限制见[验收记录](docs/CENTERS_PARITY.md)。本轮未打包。
+[后端 2 万项模拟测试](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52992794173) 与 [OpenList 联调及 32 项浏览器样本](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52992794191) 已通过，提交 `f9b687c`。详细数字与限制见[验收记录](docs/CENTERS_PARITY.md)。合并提交 `e06252b` 已触发[四端打包](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/53150808196)。
 
-**最新四端测试版**　[v0.3.0-device.15](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.15) · [发布任务](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52931470290) · [Android](https://github.com/fufh28ncf29/openlist_drive_new/releases/download/v0.3.0-device.15/OpenListDrive-Android-arm64-temporary.apk) · [iOS](https://github.com/fufh28ncf29/openlist_drive_new/releases/download/v0.3.0-device.15/OpenListDrive-iOS-arm64-unsigned.ipa) · [macOS](https://github.com/fufh28ncf29/openlist_drive_new/releases/download/v0.3.0-device.15/OpenListDrive-macOS-universal.dmg) · [Windows](https://github.com/fufh28ncf29/openlist_drive_new/releases/download/v0.3.0-device.15/OpenListDrive-Windows-x64-setup.exe)
+**上期四端测试版**　[v0.3.0-device.15](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.15) · [发布任务](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52931470290) · [Android](https://github.com/fufh28ncf29/openlist_drive_new/releases/download/v0.3.0-device.15/OpenListDrive-Android-arm64-temporary.apk) · [iOS](https://github.com/fufh28ncf29/openlist_drive_new/releases/download/v0.3.0-device.15/OpenListDrive-iOS-arm64-unsigned.ipa) · [macOS](https://github.com/fufh28ncf29/openlist_drive_new/releases/download/v0.3.0-device.15/OpenListDrive-macOS-universal.dmg) · [Windows](https://github.com/fufh28ncf29/openlist_drive_new/releases/download/v0.3.0-device.15/OpenListDrive-Windows-x64-setup.exe)
 
 PR #14 合并至 `d55da74`，四端均从 `d1f22a8` 构建。[主线原生检查](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52931389378)、[后端](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52931389390)、[平台适配](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52931389429) 和 [OpenList 联调](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52931389337) 均通过。四份安装包各附 SHA-256 和 SOURCE 文件，发布作业逐端核对通过。Android 临时签名不保证覆盖安装，iOS 为未签名 IPA。Windows 按需文件的实机菜单和真实站点仍待验收。
 

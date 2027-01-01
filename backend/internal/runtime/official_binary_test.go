@@ -220,6 +220,22 @@ func TestOfficialBinaryKernel(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Older desktop profiles can carry a server site_url with a path prefix.
+	// Keep the original database, existing mounts and file across this restart.
+	cfgFile := filepath.Join(dir, "OpenList", "config.json")
+	cfgRaw, err := os.ReadFile(cfgFile)
+	var cfg map[string]json.RawMessage
+	if err != nil || json.Unmarshal(cfgRaw, &cfg) != nil {
+		t.Fatal("cannot read official profile")
+	}
+	cfg["site_url"] = json.RawMessage(`"https://external.invalid/drive/"`)
+	cfgRaw, err = json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfgFile, cfgRaw, 0600); err != nil {
+		t.Fatal(err)
+	}
 	r2 := boot()
 	defer r2.Stop()
 	rq, _ := http.NewRequest("GET", r2.Info.BaseURL+"/files?siteId=local&path=/本机文件", nil)

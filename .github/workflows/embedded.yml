@@ -76,3 +76,23 @@ jobs:
       - name: Browser flows against isolated media fixtures
         working-directory: frontend
         run: npm test
+
+  windows-official:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.25.x'
+          cache-dependency-path: backend/go.sum
+      - name: Test prebuilt Windows OpenList on existing and slow profiles
+        shell: pwsh
+        run: |
+          $env:DRIVE_OPENLIST = Join-Path $env:RUNNER_TEMP 'openlist.exe'
+          python -c "import sys, pathlib, os; sys.path.insert(0, 'packaging'); import media_bundle; media_bundle.stage_openlist('openlist-v4.2.10-windows-amd64.zip', pathlib.Path(os.environ['DRIVE_OPENLIST']))"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Set-Location backend
+          go test -tags openlist_real -timeout 6m -v -run 'TestOfficialBinaryKernel|TestOfficialProfileStartup' ./internal/kernel ./internal/runtime
