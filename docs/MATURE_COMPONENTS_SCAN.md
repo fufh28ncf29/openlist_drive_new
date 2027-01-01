@@ -86,4 +86,4 @@
 4. **移动端进阶播放与抽帧**：评估 iOS `MPVKit` `Libmpv-GPL` + FFmpeg 抽帧与 Android SDK 36 + `mpv-android-lib`。
 
 ### Wave 4（增强与收口）
-1. Legado 安全声明式正则/JSONPath/XPath 书源增强、相册「那年今日」与地图/EXIF 详情（P2-02）、四端性能基准与包体治理（P2-03）。
+1. Legado 已支持受限正则和基础 JSON 路径，后续评估 XPath 与授权样本。相册已有「那年今日」、地图与 EXIF 详情，待补重复项辅助检查（P2-02）、四端性能基准与包体治理（P2-03）。

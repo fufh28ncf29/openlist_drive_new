@@ -1,5 +1,14 @@
 # 第三方组件专项核查与替代方案
 
+## 四中心增量复用记录 · 2027-01-02
+
+| 来源与许可 | 使用范围 | 修改与回退 |
+| --- | --- | --- |
+| [tidwall/gjson v1.20.1](https://github.com/tidwall/gjson/blob/v1.20.1/gjson.go)、[match v1.1.1](https://github.com/tidwall/match/tree/v1.1.1)、[pretty v1.2.0](https://github.com/tidwall/pretty/tree/v1.2.0)，均为 MIT | [rules.go](../backend/internal/media/books/rules.go) 直接调用 GJSON 校验、路径取值和数组迭代。match 与 pretty 是传递依赖，go.sum 锁定摘要。 | 未改上游。项目限制可传入的路径语法，独立处理 Go 正则清理。先撤回预检页面，再撤回 Go 提交，保留旧 CSS 与同源检查。 |
+| [Aminark/legado-ios d5d876d](https://github.com/Aminark/legado-ios/tree/d5d876d91aa058e99134e1ee2f5884db732ea51d/Sources/LegadoCore)，GPL-3.0 | 对照 Import/BookSourceImporter.swift、RuleEngine/RuleExpression.swift、JSONPathEvaluator.swift、RegexEvaluator.swift 的预检、路径和替换语义。 | 仅参考行为，未复制 Swift 源码，也未打包其脚本引擎。只支持 [API 规范](../backend/API_SPEC.md) 中列明的子集。 |
+| [React Virtuoso 4.18.28](https://github.com/petyosi/react-virtuoso/tree/react-virtuoso%404.18.28/packages/react-virtuoso)，MIT | [书源预检](../frontend/src/centers/SourceImport.tsx) 与 [播放队列](../frontend/src/Music.tsx) 直接使用原包，按可见范围渲染。 | 保留原依赖和单音频会话。还原两个视图即可回退。 |
+| [Glass 5c914e6](https://github.com/fufh28ncf29/OpenListDrive-Glass/tree/5c914e6d1530fe77a739ac232c4418fc31abea41/windows/src/OpenListDrive.App/Views)，MIT | 对照 PhotosPage、MusicPage、CinemaPage 和 BooksPage 的 XAML 事件处理。 | 参考可见项加载与播放交互。沿用 React、TanStack Virtual 和同一套 Go 服务，无第二套原生界面。 |
+
 ## PR #17 直接复用的依赖
 
 | 依赖与许可 | 使用位置 | 边界 |
@@ -45,7 +54,7 @@
 | **远程下载（qBittorrent / aria2 / OpenList 离线）** | `backend/internal/nas/download.go` + `openlist/offline.go:22`（硬编码 `tool: "aria2"`） | OpenList v4 内置 11 种离线下载工具（`/api/public/offline_download_tools`）+ qBittorrent WebAPI v2 | **是**（OpenList 内核内置） | **部分**（因未导入 `internal/offline_download` 导致本机不可用，且写死 aria2） | 丢失本机离线下载及 Transmission/115/123/PikPak/迅雷等全部官方离线渠道 | **恢复 OpenList `internal/offline_download` 并动态读取 `/api/public/offline_download_tools`，取消 `aria2` 硬编码** | **P1** |
 | **影院刮削与媒体库** | `backend/internal/media/cinema/providers.go` 手写豆瓣/IMDb 网页建议接口爬虫；禁止自摄视频补全 | TMDB v3 API、Bangumi API（旧版 Glass 已落地）；**同时 OpenList v4 本身已内置媒体库刮削（TMDB/豆瓣/Google Books）与 `/@emby` 端点** | **是**（官方开放 API + OpenList 内核自带） | **部分**（脆弱网页爬虫替代官方 API；未评估与 OpenList 原生媒体库互通） | 豆瓣/IMDb 建议接口易触发 403/429，无 TMDB/Bangumi、无分季选集完整元数据、自摄缺项不能补齐 | **补齐 TMDB + Bangumi 官方 API 接入与自摄本地 NFO/封面补齐，并评估与 OpenList 原生媒体库数据互通** | **P1** |
 | **音乐中心与歌词** | WebView `<audio>` 播放 + `backend/internal/media/music/music.go` 仅查 LRCLIB + `dhowden/tag` | 原生后台音频会话（Windows SMTC / macOS+iOS `MPNowPlayingInfoCenter` / Android Media3 `MediaSessionService`）+ 多源歌词（本地 LRC / LRCLIB / 网易云 / QQ） | **是**（各平台原生媒体会话 SDK + `dhowden/tag`） | **否**（基础功能缺口而非造轮子） | 无后台播放、无锁屏/耳机线控、无跨分页连续播放、仅单歌词源 | **在原生宿主层补齐四端媒体会话与音频焦点，在 Go 层补齐跨页队列与可选多源歌词** | **P1** |
-| **书源引擎（Legado）** | `backend/internal/media/books/source.go` 手写受限 CSS 声明式子集（禁 JS / 禁正则替换 `##` / 禁登录头） | Legado 规则生态极度依赖正则净化与 JS 脚本（无官方 Go 引擎） | **无直接可用的官方 Go 预编译引擎** | **否**（属于客观缺失，需合理定界） | 现实中绝大多数 Legado 社区书源因含 `##` 正则净化或 `js:` 而被直接停用 | **先补齐安全的声明式正则替换/JSONPath/XPath 兼容并逐类透明报告支持率；保持“绝不直接执行不受信任脚本”的安全底线** | **P2** |
+| **书源引擎（Legado）** | CSS、基础 JSON 路径、受限正则清理 | 使用 GJSON 与 Go regexp | 无完整 Swift 运行时 | 部分 | 不支持 XPath、脚本、登录头与复杂过滤 | 预检逐条报告不支持的字段，后续以授权样本增加覆盖 | P1-08 |
 | **数据库与本地索引** | `backend/internal/store/store.go` + `migrations/003.sql`（单一 `records` KV 表 + `modernc.org/sqlite` / iOS CGO `libsqlite3`） | 结构化 SQLite 关系表 + SQLite **FTS5** 全文检索 + Keyset 游标分页（旧版 Glass `glass-engine.db` 已验证）；OpenList 内核自带 **Bleve** 全站索引 | **是**（SQLite 原生 FTS5 + OpenList 内置索引） | **是**（用 KV 全表扫自实现内存过滤） | 万项相册/影视/音乐全量 JSON 反序列化内存高、延迟大；未开放本机 OpenList 索引构建 | **将高频媒体表（photos/media/progress/bookmarks/jobs）迁出 `records` KV 桶改为结构化索引表 + FTS5，并暴露 OpenList 索引管理入口** | **P1** |
 
 ---
