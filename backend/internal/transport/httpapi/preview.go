@@ -141,8 +141,24 @@ func (s *server) visiblePreview(w response, r *http.Request, f store.File, edge 
 			p.locks[i] = make(chan struct{}, 1)
 		}
 	})
-	sum := sha256.Sum256([]byte(f.Site + "\x00" + owners[f.Site] + "\x00" + thumbKey(f, edge)))
-	name := filepath.Join(s.work.temp, fmt.Sprintf("preview-%x.jpg", sum))
+	prefix := f.Site + "\x00" + owners[f.Site] + "\x00"
+	pathFor := func(size int) string {
+		sum := sha256.Sum256([]byte(prefix + thumbKey(f, size)))
+		return filepath.Join(s.work.temp, fmt.Sprintf("preview-%x.jpg", sum))
+	}
+	name := pathFor(edge)
+	serve := func(data []byte) {
+		if ctx.Err() == nil {
+			w.Header().Set("Content-Type", "image/jpeg")
+			http.ServeContent(w, r, "preview.jpg", time.Time{}, bytes.NewReader(data))
+		}
+	}
+	// A cached tile need not queue behind a slow remote fetch on the same stripe.
+	if data, err := os.ReadFile(name); err == nil {
+		serve(data)
+		return
+	}
+	sum := sha256.Sum256([]byte(prefix + f.ID + ":" + f.Rev))
 	lock := p.locks[int(sum[0])%len(p.locks)]
 	select {
 	case lock <- struct{}{}:
@@ -157,7 +173,22 @@ func (s *server) visiblePreview(w response, r *http.Request, f store.File, edge 
 		case <-ctx.Done():
 			return
 		}
-		data, err = s.loadPreview(ctx, env.Clients[f.Site], f, edge, r.URL.Query().Get("load") == "lite")
+		// Zooming out reuses an existing larger JPEG for this exact owner
+		// and revision. Never upscale an undersized tile for a larger request.
+		for _, size := range [...]int{160, 256, 320, 512} {
+			if size <= edge {
+				continue
+			}
+			if raw, readErr := os.ReadFile(pathFor(size)); readErr == nil {
+				data, err = tools.Thumbnail(raw, edge)
+				if err == nil {
+					break
+				}
+			}
+		}
+		if err != nil && ctx.Err() == nil {
+			data, err = s.loadPreview(ctx, env.Clients[f.Site], f, edge, r.URL.Query().Get("load") == "lite")
+		}
 		<-p.slots
 		if err != nil || ctx.Err() != nil {
 			w.fail(404, "not_found")
@@ -172,8 +203,5 @@ func (s *server) visiblePreview(w response, r *http.Request, f store.File, edge 
 		}
 		p.trim(s.work.temp)
 	}
-	if ctx.Err() == nil {
-		w.Header().Set("Content-Type", "image/jpeg")
-		http.ServeContent(w, r, "preview.jpg", time.Time{}, bytes.NewReader(data))
-	}
+	serve(data)
 }

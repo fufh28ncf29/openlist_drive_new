@@ -21,15 +21,32 @@ import (
 type albumWindow struct {
 	sync.Mutex
 	id, key, generation string
-	rows                []photos.Photo
+	base, rows          []photos.Photo
+	pending             map[string]photos.Photo
 }
 
 func (a *albumWindow) invalidate(id string) {
 	a.Lock()
 	defer a.Unlock()
 	if a.id == id {
-		a.rows = nil
+		a.base, a.rows, a.pending = nil, nil, nil
 		a.generation = ""
+	}
+}
+
+// Queue only committed rows for the open album. Multiple scan batches
+// between UI refreshes are merged once, by ID, on the next read.
+func (a *albumWindow) stage(id string, batch []photos.Asset) {
+	a.Lock()
+	defer a.Unlock()
+	if a.id != id || a.base == nil {
+		return
+	}
+	if a.pending == nil {
+		a.pending = make(map[string]photos.Photo)
+	}
+	for _, v := range batch {
+		a.pending[v.ID] = v.Photo
 	}
 }
 
@@ -39,17 +56,21 @@ func (s *server) photoWindow(ctx context.Context, l photos.Library, filter photo
 	key := string(raw)
 	a.Lock()
 	defer a.Unlock()
-	if a.id != l.ID || a.generation == "" {
-		a.generation = events.ID()
-		a.id = l.ID
-		a.rows = nil
-	}
-	if a.rows == nil || a.key != key {
+	if a.id != l.ID || a.base == nil {
 		values, err := store.All[photos.Asset](ctx, s.Store, assets(l))
 		if err != nil {
 			return nil, "", err
 		}
-		a.rows = filter.Select(values)
+		a.base = photos.Snapshot(values)
+		a.id, a.generation = l.ID, events.ID()
+		a.pending, a.rows = nil, nil
+	} else if len(a.pending) > 0 {
+		a.base = photos.Merge(a.base, a.pending)
+		a.generation = events.ID()
+		a.pending, a.rows = nil, nil
+	}
+	if a.rows == nil || a.key != key {
+		a.rows = filter.SelectSorted(a.base)
 		a.key = key
 	}
 	return a.rows, a.generation, nil

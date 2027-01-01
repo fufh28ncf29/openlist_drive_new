@@ -1,6 +1,11 @@
 # OpenList Drive New · 项目交接
 
-2026-12-31 · [项目要求](AGENTS.md) · [四大中心 UI 对比与重构](docs/CENTERS_UI_AUDIT.md) · [成熟项目吸纳清单](docs/MATURE_COMPONENTS_SCAN.md) · [专项审计](docs/ARCHITECTURE_AUDIT.md) · [重构计划](docs/REFACTOR_PLAN.md) · [P0 到 P2 待办与验收](docs/ROADMAP.md) · [Glass 功能对照](docs/GLASS_COMPARISON.md) · [备份、恢复与故障处理](docs/P0_RECOVERY.md)
+2027-01-01 · [项目要求](AGENTS.md) · [四大中心 UI 对比与重构](docs/CENTERS_UI_AUDIT.md) · [成熟项目吸纳清单](docs/MATURE_COMPONENTS_SCAN.md) · [专项审计](docs/ARCHITECTURE_AUDIT.md) · [重构计划](docs/REFACTOR_PLAN.md) · [P0 到 P2 待办与验收](docs/ROADMAP.md) · [Glass 功能对照](docs/GLASS_COMPARISON.md) · [备份、恢复与故障处理](docs/P0_RECOVERY.md)
+
+## 2027-01-01 发布前性能优化
+
+- 相册扫描过程中保留有序快照，仅合并已提交的增量。同库筛选不再反复读取全部记录。测试先后阻塞第 2、3 页，检查已查数量 1,000 和 2,000、搜索、游标和可见记录。
+- 预览命中磁盘直接返回，缩小已有 JPEG 不再重复下载。前端共用可见性观察器并复用未变化条目的日期和预览信息。继续沿用临时 Android 签名和未签名 IPA。无数据库迁移。
 
 ## [PR #15](https://github.com/fufh28ncf29/openlist_drive_new/pull/15) 四中心改进分支
 

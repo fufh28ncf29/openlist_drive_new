@@ -125,21 +125,36 @@ export function PhotoCenterView({
     return out;
   }, [months]);
 
-  const { days, pictures } = useMemo(() => {
-    const days = items.map((v) => formatBucket(v.takenAt, granularity));
-    const pictures: Picture[] = items.map((v) => ({
-      id: v.fileId!,
-      lite,
-      kind: v.kind === "video" ? "video" : "photo",
-      rev: v.fileRev ?? v.rev,
-      size: v.fileSize,
-      name: v.fileName ?? (v.takenAt ? dayLabel.format(new Date(v.takenAt)) : "照片"),
-      exif: v.exif,
-      takenAt: v.takenAt,
-      motionFileId: v.motionFileId,
-    }));
-    return { days, pictures };
-  }, [items, granularity, lite]);
+  // React Query structurally shares unchanged records across page appends.
+  // Reuse their formatted labels and preview props without retaining evicted pages.
+  const labels = useMemo(() => new WeakMap<Item, string>(), [granularity]);
+  const days = useMemo(() => items.map(v => {
+    let label = labels.get(v);
+    if (label === undefined) {
+      label = formatBucket(v.takenAt, granularity);
+      labels.set(v, label);
+    }
+    return label;
+  }), [items, granularity, labels]);
+  const previews = useMemo(() => new WeakMap<Item, Picture>(), [lite]);
+  const pictures = useMemo(() => items.map(v => {
+    let picture = previews.get(v);
+    if (!picture) {
+      picture = {
+        id: v.fileId!,
+        lite,
+        kind: v.kind === "video" ? "video" : "photo",
+        rev: v.fileRev ?? v.rev,
+        size: v.fileSize,
+        name: v.fileName ?? formatBucket(v.takenAt, "day"),
+        exif: v.exif,
+        takenAt: v.takenAt,
+        motionFileId: v.motionFileId,
+      };
+      previews.set(v, picture);
+    }
+    return picture;
+  }), [items, lite, previews]);
 
   const rows = useMemo(
     () => photoRows(items, days, width, target),

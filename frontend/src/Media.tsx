@@ -158,6 +158,11 @@ function useEntry(file: Picture, visible: boolean) {
     queryFn: ({ signal }) => get<Entry>("/files/" + file.id, signal),
   });
 }
+// Share visibility tracking across rows. Unmounts and offscreen transitions
+// cancel cold starts, and hot cache hits can render on the first paint.
+const visibility = new WeakMap<Element, (visible: boolean) => void>();
+let tileObserver: IntersectionObserver | undefined;
+
 export function LibraryThumb({
   file,
   edge = 512,
@@ -174,13 +179,21 @@ export function LibraryThumb({
   });
   useEffect(() => {
     let delay = 0;
-    const observer = new IntersectionObserver(([entry]) => {
-      window.clearTimeout(delay);
-      if (!entry.isIntersecting) show(false);
-      else delay = window.setTimeout(() => show(true), 42);
+    const target = el.current!;
+    const observer = tileObserver ??= new IntersectionObserver(entries => {
+      for (const entry of entries) visibility.get(entry.target)?.(entry.isIntersecting);
     }, { rootMargin: "96px" });
-    observer.observe(el.current!);
-    return () => { window.clearTimeout(delay); observer.disconnect(); };
+    visibility.set(target, visible => {
+      window.clearTimeout(delay);
+      if (!visible) show(false);
+      else delay = window.setTimeout(() => show(true), 32);
+    });
+    observer.observe(target);
+    return () => {
+      window.clearTimeout(delay);
+      visibility.delete(target);
+      observer.unobserve(target);
+    };
   }, []);
   // Album pages include file identity. Do not issue an extra /files request per tile.
   const ready = file.size !== undefined || file.lite || file.artwork || file.kind === "photo";

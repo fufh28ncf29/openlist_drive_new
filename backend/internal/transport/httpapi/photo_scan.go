@@ -52,6 +52,9 @@ func (s *server) flushPhotoStream(ctx context.Context, l photos.Library, jobID s
 		changes = append(changes, store.Change{Bucket: libBucket(l.Root.Site), ID: current.ID, Value: current})
 	}
 	err = s.Store.Batch(ctx, changes...)
+	if err == nil {
+		s.work.album.stage(l.ID, batch)
+	}
 	s.work.mu.Unlock()
 	if err != nil {
 		return err
@@ -59,7 +62,7 @@ func (s *server) flushPhotoStream(ctx context.Context, l photos.Library, jobID s
 	if totalCount > 0 {
 		s.libraryChanged(jobID, current, "upsert")
 	}
-	s.photosChanged(jobID, current)
+	s.notifyPhotos(jobID, current)
 	return nil
 }
 

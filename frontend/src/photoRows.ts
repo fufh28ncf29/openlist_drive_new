@@ -30,9 +30,13 @@ export function photoRows(items: Aspect[], days: string[], width: number, target
 
 export function uniqueItems<T extends { id: string }>(pages: { items: T[] }[]) {
   const seen = new Set<string>();
-  return pages.flatMap((p) => p.items.filter((v) => {
-    if (seen.has(v.id)) return false;
-    seen.add(v.id);
-    return true;
-  }));
+  const result: T[] = [];
+  for (const page of pages) {
+    for (const item of page.items) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      result.push(item);
+    }
+  }
+  return result;
 }

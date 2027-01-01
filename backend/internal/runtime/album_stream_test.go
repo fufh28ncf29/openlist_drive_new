@@ -10,6 +10,7 @@ import (
 	"image/jpeg"
 	"net/http"
 	"os"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -24,7 +25,9 @@ func TestLargeAlbumBeforeLastPage(t *testing.T) {
 	blocked, resume := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	var reads atomic.Int32
-	count := 2000
+	third, finish := make(chan struct{}), make(chan struct{})
+	var thirdOnce sync.Once
+	count := 3000
 	if os.Getenv("DRIVE_LARGE_ALBUM") == "1" {
 		count = 20000
 	}
@@ -43,6 +46,14 @@ func TestLargeAlbumBeforeLastPage(t *testing.T) {
 					return true
 				}
 			}
+			if q.Page == 3 {
+				thirdOnce.Do(func() { close(third) })
+				select {
+				case <-finish:
+				case <-r.Context().Done():
+					return true
+				}
+			}
 			items := []any{}
 			for i := (q.Page - 1) * 1000; i < q.Page*1000; i++ {
 				items = append(items, map[string]any{"name": fmt.Sprintf("IMG_%05d.jpg", i), "size": 8000000, "modified": "2025-08-15T12:00:00Z"})
@@ -55,6 +66,11 @@ func TestLargeAlbumBeforeLastPage(t *testing.T) {
 		return true
 	})
 	defer func() {
+		select {
+		case <-finish:
+		default:
+			close(finish)
+		}
 		select {
 		case <-resume:
 		default:
@@ -101,6 +117,27 @@ func TestLargeAlbumBeforeLastPage(t *testing.T) {
 		t.Fatal("current year is not a memory")
 	}
 	close(resume)
+	select {
+	case <-third:
+	case <-time.After(15 * time.Second):
+		t.Fatal("third page was never requested")
+	}
+	progressStart := time.Now()
+	f.call("GET", url, "", 200, &page)
+	if page.Total != 2000 || len(page.Items) != 100 {
+		t.Fatal("missing second batch in warm window", page.Total)
+	}
+	t.Logf("while page three blocked: %d visible, warm merge and first page %s", page.Total, time.Since(progressStart))
+	cursor := page.Next
+	f.call("GET", url+"&q=IMG_015", "", 200, &page)
+	if page.Total != 100 {
+		t.Fatal("filter on merged album", page.Total)
+	}
+	f.call("GET", url+"&cursor="+cursor, "", 200, &page)
+	if page.Total != 2000 || len(page.Items) != 100 {
+		t.Fatal("filter switch invalidated an unchanged cursor")
+	}
+	close(finish)
 	deadline := time.Now().Add(90 * time.Second)
 	for time.Now().Before(deadline) {
 		f.call("GET", "/jobs/"+job.ID, "", 200, &job)
@@ -164,17 +201,17 @@ func TestVisiblePreviewUsesProviderAndDisk(t *testing.T) {
 	if len(items.Items) != 1 {
 		t.Fatal("missing fixture")
 	}
-	for i := 0; i < 3; i++ {
+	for i, edge := range []int{320, 320, 160, 160} {
 		if i == 2 {
 			f.restart()
 		}
-		res, err := client.Do(req(f.app.Info, "GET", "/files/"+items.Items[0].ID+"/thumbnail?edge=160&load=visible", ""))
+		res, err := client.Do(req(f.app.Info, "GET", "/files/"+items.Items[0].ID+"/thumbnail?edge="+strconv.Itoa(edge)+"&load=visible", ""))
 		if err != nil {
 			t.Fatal(err)
 		}
 		info, err := jpeg.DecodeConfig(res.Body)
 		res.Body.Close()
-		if err != nil || info.Width != 160 || info.Height != 64 {
+		if err != nil || info.Width != edge || info.Height != edge*2/5 {
 			t.Fatal("invalid preview", res.StatusCode, err)
 		}
 	}
