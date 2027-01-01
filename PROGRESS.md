@@ -2,6 +2,25 @@
 
 2027-01-02 · [项目要求](AGENTS.md) · [四大中心 UI 对比与重构](docs/CENTERS_UI_AUDIT.md) · [成熟项目吸纳清单](docs/MATURE_COMPONENTS_SCAN.md) · [专项审计](docs/ARCHITECTURE_AUDIT.md) · [重构计划](docs/REFACTOR_PLAN.md) · [P0 到 P2 待办与验收](docs/ROADMAP.md) · [Glass 功能对照](docs/GLASS_COMPARISON.md) · [备份、恢复与故障处理](docs/P0_RECOVERY.md)
 
+## 2027-01-02 · 阅读中心续作（P1-08）
+
+[PR #18](https://github.com/fufh28ncf29/openlist_drive_new/pull/18) 共用 React 和 Go 实现，未合并、未发版。以下新增内容取代首轮对应描述。
+
+- 搜书可选择启用的源，并发上限 4，逐源显示结果，按书名与作者分组。可停止、重试，换源比较首章、目录数量和末章后再入架。试读通过已保存的搜索结果标识取文，不接受客户端传入任意网址。
+- 书架增加在读、追更、列表和封面视图。展示上次读到的章节和最近一次获取的末章。在线书目录可手动检查更新，目录缺旧章时保留原目录。文本阅读支持目录搜索和倒序、行距与首行缩进，翻页与滚动保存进度。
+- 参照 Legado-iOS 样例增加 class、id、tag 链式选择，索引与倒序范围、ownText 和正文标题清理。解析依赖见[复用清单](docs/THIRD_PARTY_COMPONENTS.md)。未移植 Swift 阅读器，尚无 JS、XPath、登录、已入架跨源迁移、批量自动追更或整书离线缓存。
+- [0bdcf56 前端联调](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/53199728089) 通过官方主机 3 项和隔离浏览器 40 项，含模拟多源试读、目录跳转与恢复。后续 HTML 选择器改动用 TestLegadoSelectorsAndChapterTitle 覆盖。尚未验证真实外部书站或 iOS 实机。回退按提交逆序撤销，先停用依赖新增规则的书源，无需迁移数据库。
+
+## 2027-01-02 · 四中心开发分支
+
+基于 `main b7720b7`。[四中心对照](docs/CENTERS_PARITY.md) · [复用清单](docs/THIRD_PARTY_COMPONENTS.md) · [任务状态](docs/ROADMAP.md)。本次未打包，device.18 不含本次改动。
+
+- 阅读（P1-08）支持空书架打开书源管理、文件或粘贴、本机预检、重复提示和勾选导入。新增 GJSON 基础路径及 Go 正则清理。参考 Legado-iOS 规则语义，未引入 Swift 运行时。旧版停用的书源不会自动启用，需要用原 JSON 重新检查。脚本、XPath、登录头及复杂 JSONPath 暂不支持。
+- 音乐（P1-07）从曲库或分组续载后续页，队列可定位当前项和重试。影院（P1-06）精选优先继续观看，选集支持按季、集名和季集编号过滤。相册可按日期批选已加载项，保存时间粒度，滚动期间推迟冷缩略图请求。
+- 后端 [7790059](https://github.com/fufh28ncf29/openlist_drive_new/commit/7790059797d86aa87902c3f396b560cbb03ea6d9) 的 [单元、竞态与入口](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/53196843297)、[媒体](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/53196843208)、[平台适配](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/53196843276) 通过。后续仅修改共享前端、样本和文档。
+- 首轮新用例位于临时 WebDAV 测试之后，3 项在准备站点时超时。将其移到建库后并增加空书架用例。[69f9c09 联调](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/53198041008) 通过 TypeScript、Windows 官方内核、官方主机 3 项和隔离浏览器 38 项。254 张合成照片首次解码 653 ms，回到热缓存 86 ms，仅为该次运行数据。
+- 真实书源、万张云相册流量、四端 WebView 与锁屏续播待验。回退时先撤销页面提交，再撤销后端。没有数据库迁移，回退前停用仅新版本可解析的书源。已有订阅和新加入的书源数据不会随代码回退自动恢复。
+
 ## 2027-01-02 · [四端测试版 device.18](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.18)
 
 [Windows x64](https://github.com/fufh28ncf29/openlist_drive_new/releases/download/v0.3.0-device.18/OpenListDrive-Windows-x64-setup.exe) · [macOS 通用版](https://github.com/fufh28ncf29/openlist_drive_new/releases/download/v0.3.0-device.18/OpenListDrive-macOS-universal.dmg) · [Android 临时签名](https://github.com/fufh28ncf29/openlist_drive_new/releases/download/v0.3.0-device.18/OpenListDrive-Android-arm64-temporary.apk) · [iOS 未签名](https://github.com/fufh28ncf29/openlist_drive_new/releases/download/v0.3.0-device.18/OpenListDrive-iOS-arm64-unsigned.ipa)

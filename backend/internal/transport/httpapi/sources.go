@@ -2,7 +2,9 @@ package httpapi
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -41,6 +43,38 @@ func (s *server) sourceRequest(w response, r *http.Request, p []string, key stri
 			return
 		}
 		pageOf(w, r, items)
+		return
+	}
+	if p[1] == "preview" {
+		var in struct {
+			Content json.RawMessage `json:"content"`
+		}
+		if _, ok := decodeBody(w, r, &in); !ok {
+			return
+		}
+		sources, err := b.Import(in.Content)
+		if err != nil {
+			workError(w, os.ErrInvalid)
+			return
+		}
+		prior, err := store.All[b.Source](ctx, s.Store, "book-sources")
+		if err != nil {
+			workError(w, err)
+			return
+		}
+		known := map[string]bool{}
+		for _, src := range prior {
+			known[src.Base] = true
+		}
+		rows := make([]map[string]any, 0, len(sources))
+		for _, src := range sources {
+			rows = append(rows, map[string]any{
+				"name": src.Name, "baseUrl": src.Base, "enabled": src.Enabled,
+				"unsupported": src.Unsupported, "duplicate": known[src.Base],
+			})
+			known[src.Base] = true
+		}
+		w.send(200, "data", rows)
 		return
 	}
 	if p[1] == "import" {
@@ -144,6 +178,38 @@ func (s *server) sourceRequest(w response, r *http.Request, p []string, key stri
 			return
 		}
 		pageOf(w, r, out)
+	case "sample":
+		var in struct {
+			Key string `json:"key"`
+		}
+		if _, ok := decodeBody(w, r, &in); !ok {
+			return
+		}
+		if !src.Enabled || in.Key == "" {
+			workError(w, os.ErrInvalid)
+			return
+		}
+		var link b.Link
+		if err := s.Store.Load(ctx, "source-links:"+src.ID, in.Key, &link); err != nil {
+			workError(w, err)
+			return
+		}
+		if link.Rev != src.Rev {
+			workError(w, store.ErrRevision)
+			return
+		}
+		parts, err := src.Chapters(ctx, link)
+		if err != nil || len(parts) == 0 {
+			w.fail(502, "upstream_failed")
+			return
+		}
+		text, err := src.Content(ctx, parts[0].URL, parts[0].Title)
+		if err != nil {
+			w.fail(502, "upstream_failed")
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.send(200, "data", sampleChapter(parts, text))
 	case "subscribe":
 		var in subscribe
 		raw, ok := decodeBody(w, r, &in)
@@ -175,6 +241,14 @@ func (s *server) sourceRequest(w response, r *http.Request, p []string, key stri
 		w.send(202, "data", j)
 	}
 }
+func sampleChapter(parts []b.Part, text string) map[string]any {
+	chars := []rune(text)
+	return map[string]any{
+		"chapter": parts[0].Title, "latest": parts[len(parts)-1].Title,
+		"count": len(parts), "excerpt": string(chars[:min(1800, len(chars))]),
+	}
+}
+
 func (s *server) executeSource(ctx context.Context, env transfer.Env, t jobs.Task, report jobs.Report) error {
 	if t.Job.Kind == "source.import" {
 		var in sourceImport
@@ -279,9 +353,17 @@ func (s *server) executeSource(ctx context.Context, env transfer.Env, t jobs.Tas
 	id := l.ID + "." + link.Key
 	bucket := subscriptionBucket(l)
 	var previous b.Record
-	if e = s.Store.Load(ctx, bucket, id, &previous); e != nil {
+	loadErr := s.Store.Load(ctx, bucket, id, &previous)
+	switch {
+	case errors.Is(loadErr, sql.ErrNoRows):
 		n, _ := strconv.Atoi(l.Count)
 		l.Count = strconv.Itoa(n + 1)
+	case loadErr != nil:
+		return loadErr
+	default:
+		if !includesChapters(previous.Parts, parts) {
+			return jobs.Conflict
+		}
 	}
 	v := b.Record{Book: b.Book{ID: id, Title: link.Title, Author: link.Author, Source: src.ID, Format: "online", Rev: photos.Next(previous.Rev)}, Parts: parts, Library: l.ID, Key: link.Key, SourceRev: src.Rev}
 	l.Rev = photos.Next(l.Rev)
@@ -291,4 +373,21 @@ func (s *server) executeSource(ctx context.Context, env transfer.Env, t jobs.Tas
 	s.libraryChanged(t.Job.ID, l, "upsert")
 	s.publishChange("books.changed", t.Job.ID, l.Root.Site, v.ID, v.Rev, "upsert")
 	return nil
+}
+
+// A failed, truncated or redirected catalogue must not orphan saved positions.
+func includesChapters(prior, next []b.Part) bool {
+	seen := make(map[string]bool, len(next))
+	for _, part := range next {
+		if seen[part.ID] {
+			return false
+		}
+		seen[part.ID] = true
+	}
+	for _, part := range prior {
+		if !seen[part.ID] {
+			return false
+		}
+	}
+	return true
 }

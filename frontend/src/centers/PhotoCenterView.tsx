@@ -7,10 +7,12 @@ import { LibraryThumb, type Picture } from "../Media";
 import { PhotoMark, periodName, type Period } from "../LibraryTools";
 import { photoRatio, photoRows } from "../photoRows";
 import { SegmentedControl, scrollOffsetIn } from "../components/DesignPrimitives";
+import { usePreference } from "../ui";
 import type { Item } from "../Center";
 
 export type PhotoGranularity = "day" | "month" | "year";
 
+const noPeriods: Period[] = [];
 const dayLabel = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "long", day: "numeric" });
 
 function formatBucket(raw: string | undefined, granularity: PhotoGranularity): string {
@@ -43,6 +45,7 @@ export function PhotoCenterView({
   choosePeriod,
   click,
   toggle,
+  toggleGroup,
   more,
   next,
 }: {
@@ -57,10 +60,11 @@ export function PhotoCenterView({
   choosePeriod: (p?: Period) => void;
   click: (pictures: Picture[], index: number) => void;
   toggle: (id: string) => void;
+  toggleGroup: (ids: string[]) => void;
   more: boolean;
   next: () => void;
 }) {
-  const [granularity, setGranularity] = useState<PhotoGranularity>("day");
+  const [granularity, setGranularity] = usePreference<PhotoGranularity>("photos.granularity", "day");
   const [scrubberActive, setScrubberActive] = useState<Period | null>(null);
   const [scrubberY, setScrubberY] = useState(0);
   const root = useRef<HTMLDivElement>(null);
@@ -69,9 +73,10 @@ export function PhotoCenterView({
   const pinch = useRef<{ distance: number; start: number } | null>(null);
   const selected = useMemo(() => new Set(selection), [selection]);
 
+  const zone = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", []);
   // Lightweight monthly timeline index for Immich-style Scrubber Rail & Memories strip
   const timeline = useQuery({
-    queryKey: ["photos-timeline-rail", libraryId, filters],
+    queryKey: ["photos-timeline-rail", libraryId, filters, zone],
     enabled: !!libraryId,
     staleTime: 10000,
     queryFn: ({ signal }) =>
@@ -81,15 +86,14 @@ export function PhotoCenterView({
           libraryId,
           group: "month",
           limit: 120,
-          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+          timezone: zone,
         }),
         signal,
       ),
   });
-  const months = timeline.data?.items ?? [];
+  const months = timeline.data?.items ?? noPeriods;
   const today = new Date();
   const anniversary = [today.getFullYear(),String(today.getMonth()+1).padStart(2,"0"),String(today.getDate()).padStart(2,"0")].join("-");
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   const memories = useQuery({
     queryKey: ["photos-timeline-rail",libraryId,"memories",anniversary,zone],
     enabled: !!libraryId && !period && !Object.values(filters).some(Boolean),
@@ -98,13 +102,13 @@ export function PhotoCenterView({
       libraryId, anniversary, zone, timezone:zone, group:"day", limit:6,
     }), signal),
   });
-  const daysPast = Object.values(filters).some(Boolean) ? [] : memories.data?.items || [];
+  const daysPast = Object.values(filters).some(Boolean) ? noPeriods : memories.data?.items ?? noPeriods;
 
   function memoryCover(m: Period) {
     const prefix = libraryId + ".";
     if (!m.firstId?.startsWith(prefix)) return null;
     const id = m.firstId.slice(prefix.length);
-    const picture = pictures.find(v => v.id === id);
+    const picture = coverPictures.get(id);
     if (picture?.kind === "video") return null;
     return <span className="memory-cover">
       <LibraryThumb file={picture || {id, kind:"photo", name:"回忆", lite:true}} edge={target <= 90 ? 160 : target <= 170 ? 256 : 512}/>
@@ -136,6 +140,20 @@ export function PhotoCenterView({
     }
     return label;
   }), [items, granularity, labels]);
+  const buckets = useMemo(() => {
+    const result = new Map<number, {end: number; checked: boolean}>();
+    for (let start = 0; start < days.length;) {
+      let end = start;
+      let checked = true;
+      while (end < days.length && days[end] === days[start]) {
+        if (!selected.has(items[end].id)) checked = false;
+        end++;
+      }
+      result.set(start, {end, checked});
+      start = end;
+    }
+    return result;
+  }, [days, items, selected]);
   const previews = useMemo(() => new WeakMap<Item, Picture>(), [lite]);
   const pictures = useMemo(() => items.map(v => {
     let picture = previews.get(v);
@@ -155,6 +173,21 @@ export function PhotoCenterView({
     }
     return picture;
   }), [items, lite, previews]);
+
+  // A scrub gesture can trigger dozens of renders per second. Only look up
+  // the few visible strip covers when the page or timeline actually changes.
+  const coverPictures = useMemo(() => {
+    const ids = new Set([...daysPast, ...months.slice(0, 6)]
+      .map(p => p.firstId?.slice(libraryId.length + 1)));
+    const covers = new Map<string, Picture>();
+    if (ids.size) {
+      for (const picture of pictures) {
+        if (ids.has(picture.id)) covers.set(picture.id, picture);
+        if (covers.size === ids.size) break;
+      }
+    }
+    return covers;
+  }, [pictures, libraryId, daysPast, months]);
 
   const rows = useMemo(
     () => photoRows(items, days, width, target),
@@ -324,6 +357,7 @@ export function PhotoCenterView({
         }}
       >
         {visible.map((slot) => {
+          const group = buckets.get(rows[slot.index].start);
           const r = rows[slot.index],
             h = r.height - r.header - 3;
           return (
@@ -339,6 +373,12 @@ export function PhotoCenterView({
               {!!r.header && (
                 <div className="photo-date-row" style={{ height: r.header }}>
                   <h2 className="photo-date">{days[r.start]}</h2>
+                  {group && <button type="button" className="photo-pick-group"
+                    aria-pressed={group.checked}
+                    aria-label={(group.checked ? "取消选择 " : "选择 ") + days[r.start] + " 已加载的 " + (group.end - r.start) + " 项"}
+                    onClick={() => toggleGroup(items.slice(r.start, group.end).map(v => v.id))}>
+                    {group.checked ? "取消选择" : "选择"} · {group.end - r.start}{more && group.end === items.length ? "+" : ""}
+                  </button>}
                 </div>
               )}
               <div style={{ display: "flex", gap: 3, height: h }}>
@@ -359,7 +399,7 @@ export function PhotoCenterView({
                       }}
                       onClick={() => click(pictures, i)}
                     >
-                      <LibraryThumb file={pictures[i]} edge={target <= 90 ? 160 : target <= 170 ? 256 : 512} />
+                      <LibraryThumb file={pictures[i]} scrolling={virtual.isScrolling} edge={target <= 90 ? 160 : target <= 170 ? 256 : 512} />
                       <PhotoMark v={v} active={isSelected} />
                     </button>
                   );
@@ -377,15 +417,21 @@ export function PhotoCenterView({
           className="photo-scrubber"
           aria-label="时间轴快速定位"
           onPointerDown={(e) => {
+            if ((e.target as Element).closest("button")) return;
             e.currentTarget.setPointerCapture(e.pointerId);
             const hit = pickScrubberAt(e.clientY);
             if (hit) setScrubberActive(hit);
           }}
           onPointerMove={(e) => {
+            if (!e.currentTarget.hasPointerCapture(e.pointerId) && (e.target as Element).closest("button")) {
+              setScrubberActive(null);
+              return;
+            }
             const hit = pickScrubberAt(e.clientY);
             if (hit) setScrubberActive(hit);
           }}
           onPointerUp={(e) => {
+            if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
             const hit = pickScrubberAt(e.clientY);
             setScrubberActive(null);
             if (hit) choosePeriod(hit);
@@ -401,6 +447,7 @@ export function PhotoCenterView({
                 className="photo-scrubber-year"
                 onClick={(e) => {
                   e.stopPropagation();
+                  setScrubberActive(null);
                   choosePeriod(ym.period);
                 }}
               >

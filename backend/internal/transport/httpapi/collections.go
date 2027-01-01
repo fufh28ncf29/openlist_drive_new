@@ -37,7 +37,7 @@ func collectionMethods(p []string) string {
 		return "GET"
 	case "music/playlists":
 		return "GET, POST"
-	case "music/queue/actions", "music/queue/events", "book-sources/import":
+	case "music/queue/actions", "music/queue/events", "book-sources/import", "book-sources/preview":
 		return "POST"
 	}
 	if len(p) < 2 {
@@ -79,7 +79,7 @@ func collectionMethods(p []string) string {
 		}
 		if len(p) == 3 {
 			switch p[2] {
-			case "test", "subscribe":
+			case "test", "subscribe", "sample":
 				return "POST"
 			case "search":
 				return "GET"

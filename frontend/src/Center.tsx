@@ -1,4 +1,5 @@
 import { IndexedShelf, PhotoFolders, PickDirectory } from "./centers/SourceTools";
+import { BookSearch } from "./centers/BookSearch";
 import { Reader, Sources } from "./Books";
 import { Playlists, type Player } from "./Music";
 import {
@@ -98,6 +99,10 @@ export type Item = {
   motionFileId?: string;
   artist?: string;
   author?: string;
+  sourceId?: string;
+  latestChapter?: string;
+  chapterCount?: number;
+  reading?: { chapterId?: string; page?: number; completed: boolean; updatedAt: string };
   format?: string;
   coverId?: string;
   posterId?: string;
@@ -147,7 +152,7 @@ const CENTER_META: Record<
     unit: "本",
     subtitle: "内置 foliate-js 跨端排版引擎 · EPUB / MOBI / AZW3 / PDF / CBZ",
     emptyDesc:
-      "添加电子书与漫画目录，在四端统一享受精装书架、原版图文排版、多色批注与云端进度同步。",
+      "添加电子书或漫画目录，也可以先导入书源、搜索在线书籍。加入书架前需要选择图书目录。",
   },
 };
 const ACTIVE_SCAN_STATES = new Set(["running", "queued", "waiting", "cancelling"]);
@@ -311,14 +316,22 @@ export function Center({
     mark([]);
     pick(false);
   };
-  const toggle = (itemId: string) => {
+  const selected = useMemo(() => new Set(selection), [selection]);
+  function toggleGroup(ids: string[]) {
+    const next = new Set(selected);
+    const remove = ids.every(id => next.has(id));
+    for (const id of ids) {
+      if (remove) next.delete(id);
+      else next.add(id);
+    }
+    if (next.size > 1000) {
+      notify("一次最多选择 1000 项，请切换到按日或分批选择。");
+      return;
+    }
     pick(true);
-    mark((prev) =>
-      prev.includes(itemId)
-        ? prev.filter((k) => k !== itemId)
-        : [...prev, itemId],
-    );
-  };
+    mark([...next]);
+  }
+  const toggle = (itemId: string) => toggleGroup([itemId]);
 
   const feed = useInfiniteQuery<Page<Item>, Error, { pages: Page<Item>[] }, readonly unknown[], string>({
     queryKey: ["center", kind, site, id, filters, period?.start],
@@ -391,7 +404,9 @@ export function Center({
   async function play(v: Item) {
     if (kind === "music") {
       const idx = items.indexOf(v);
-      player.play(items.slice(Math.max(0, idx)).map((t) => t.id));
+      const cursor = feed.data?.pages.at(-1)?.next;
+      player.play(items.slice(Math.max(0, idx)).map((t) => t.id),
+        cursor ? { path: url(feeds.music, { libraryId: id, ...filters, limit: 100 }), cursor } : undefined);
       return;
     }
     if (
@@ -619,7 +634,7 @@ export function Center({
             <div className="filters center-filters">
               {picking && selection.length ? (
                 <PhotoActions
-                  items={items.filter((v) => selection.includes(v.id))}
+                  items={items.filter((v) => selected.has(v.id))}
                   clear={clear}
                 />
               ) : (
@@ -666,9 +681,10 @@ export function Center({
                     </>
                   )}
                   {kind === "books" && (
-                    <button className="btn" onClick={() => show("sources")}>
-                      书源管理
-                    </button>
+                    <>
+                      <button className="btn primary" onClick={() => show("searchBooks")}>搜书</button>
+                      <button className="btn" onClick={() => show("sources")}>书源管理</button>
+                    </>
                   )}
                   {kind === "music" && (
                     <>
@@ -743,8 +759,11 @@ export function Center({
             </div>
           )}
 
+          {panel === "searchBooks" && (
+            <BookSearch library={id} close={() => show("")} manage={() => show("sources")} />
+          )}
           {panel === "sources" && (
-            <Sources library={id!} close={() => show("")} />
+            <Sources library={id} close={() => show("")} />
           )}
           {panel === "lists" && (
             <Playlists
@@ -772,6 +791,7 @@ export function Center({
               filters={filters}
               close={() => show("")}
               choose={(v) => {
+                clear();
                 choose(v);
                 show("");
               }}
@@ -851,6 +871,7 @@ export function Center({
                 title={`开始构建你的${title}`}
                 description={meta.emptyDesc}
                 actions={
+                  <>
                   <button
                     className="btn primary"
                     disabled={busy}
@@ -859,6 +880,13 @@ export function Center({
                     <Plus size={16} aria-hidden="true" />
                     添加第一个目录
                   </button>
+                  {kind === "books" && (
+                    <>
+                      <button type="button" className="btn" onClick={() => show("searchBooks")}>搜书</button>
+                      <button type="button" className="btn" onClick={() => show("sources")}>书源管理</button>
+                    </>
+                  )}
+                  </>
                 }
               />
             ) : !items.length && !(kind === "books" && filter) ? (
@@ -883,7 +911,8 @@ export function Center({
                     zoom={change}
                     selection={selection}
                     period={period}
-                    choosePeriod={choose}
+                    choosePeriod={v => { clear(); choose(v); }}
+                    toggleGroup={toggleGroup}
                     click={(pictures, index) =>
                       picking
                         ? toggle(items[index].id)

@@ -381,12 +381,14 @@ Writeback = {fileIds:ID[],kinds:str[],overwrite:bool}
 |PUT /books/{id}/highlights/{markId}|HighlightInput|Highlight|修改批注|
 |DELETE /books/{id}/highlights/{markId}|-|Ok|删除批注|
 |GET /book-sources|PageQ|Page<BookSource>|书源库|
+|POST /book-sources/preview|{content:JSON}|200 SourcePreview[]|按输入顺序返回兼容性、启用状态和同地址重复提示。只在本机解析，不访问书源，不创建任务或写库|
 |POST /book-sources/import|SourceImport|202 Job|导入书源 JSON 并报告不支持的规则|
 |PUT /book-sources/{id}|SourceInput|BookSource|更改源配置|
 |DELETE /book-sources/{id}|-|Ok|移除书源|
 |POST /book-sources/{id}/test|-|SourceCheck|验证可用性|
 |GET /book-sources/{id}/search|SourceQ|Page<RemoteBook>|书源检索|
-|POST /book-sources/{id}/subscribe|Subscription|202 Job|加入书架、更新章节|
+|POST /book-sources/{id}/sample|{key:ID}|200 {chapter:str,latest:str,count:int,excerpt:str}|按本源已检索的键读取目录和首章，返回最多 1800 个 Unicode 字符，不订阅或写入进度|
+|POST /book-sources/{id}/subscribe|Subscription|202 Job|加入书架、更新章节。更新时若缺原章节或存在重复章节 ID，作业冲突，保留原目录|
 
 ```text
 TrackQ = PageQ & {libraryId:ID,q?:str,artist?:str,album?:str,folderId?:ID,group?:"albums/artists/folders",groupKey?:str}
@@ -401,12 +403,13 @@ Queue = {rev:Rev,entries:Entry[],currentId:ID?,repeat:"off/one/all",shuffle:bool
 Entry = {id:ID,trackId:ID}
 QueueAction = {rev:Rev,action:"replace/append/appendFolder/select/remove/next/previous/mode/clear",trackIds?:ID[],folderId?:ID,entryId?:ID,repeat?:"off/one/all",shuffle?:bool}
 PlaybackEvent = {sessionId:ID,entryId:ID,seq:U,state:"playing/paused/ended/error",positionMs:int}
-BookQ = PageQ & {libraryId:ID,q?:str,author?:str,category?:"ebook/pdf/comic/text"}
-Book = Ref & {title:str,author?:str,format:str,fileId?:ID,sourceId?:ID,coverId?:ID}
+BookQ = PageQ & {libraryId:ID,q?:str,author?:str,category?:"ebook/pdf/comic/text/reading/online"}
+Book = Ref & {title:str,author?:str,format:str,fileId?:ID,sourceId?:ID,coverId?:ID,reading?:{chapterId?:ID,page?:int,updatedAt:str,completed:bool},latestChapter?:str,chapterCount?:int}
 Chapter = {id:ID,title:str,ordinal:int}
 ChapterText = {chapterId:ID,text:str}
 HighlightInput = {chapterId?:ID,page?:int,start:int,end:int,quote?:str,note?:str,color?:str,cfi?:str}
 Highlight = Ref & HighlightInput
+SourcePreview = {name:str,baseUrl:str,enabled:bool,unsupported:str[],duplicate:bool}
 SourceImport = {source:Local,replace:bool} or {content:JSON,replace:bool} (JSON object or array, 1 MiB request limit)
 SourceInput = {name:str,baseUrl:str,enabled:bool,rules:Map<str>}
 BookSource = Ref & SourceInput & {unsupported:str[]}
@@ -427,6 +430,10 @@ Subscription = {key:ID,libraryId:ID}
 PDF 阅读沿用文件内容单段 Range。大于 4 MiB 的文档要求 206 和匹配的 Content-Range，每次至多 256 KiB，响应长度或版本标识不一致即停止。超过 512 MiB 或分段不可用时提示下载原件。
 
 replace/append 传 trackIds，appendFolder 传 folderId，select/remove 传 entryId，mode 至少传一个模式字段。切曲生成新 sessionId，旧会话和重复序号忽略。Go 只维护逻辑状态。文件书籍原文经文件内容接口获取，PDF 可直接 inline。线上书籍进度和批注使用 bookId，文件书籍 bookId 与 fileId 一致，两种进度路由共用同一记录。书源仅接受声明式安全子集，禁用脚本、文件访问与未授权内网地址，逐跳检查目标。仅使用经授权的书源内容。
+
+书架列表按库批读进度，reading 在分页前筛出未读完的进度并按时间倒序，online 仅列出订阅。最新章节与数量来自上次保存的目录，打开书架不访问书站。试读仅接受同书源同版本的搜索结果键，不接收外部 URL。
+
+书源预检和导入共用 Go 校验。最多 500 条，重复地址包括已保存项和本批前面的项，正式导入仍按 replace 和当前库判定。支持 CSS 和常见的 class.、id.、tag. 级联选择器、数字下标、闭区间及排除下标。正文 @html 按纯文本净化，replaceRegex 仅支持 ## 清理和按字面转义的 {{book.durChapterTitle}}。支持 @json: 或 $ 开头的简单 JSON 子路径、非负数组下标和列表末尾 [*]。搜索与目录各自的字段和列表必须同类型。标量支持 ##正则 或 ##正则##替换（Go regexp，$1 至 $9），最多 10000 次匹配。列表不做正则替换。正文上限 2 MiB，其他字段 4096 字节。忽略未展示的封面和简介等辅助字段。脚本、登录头、跨站链接、递归或过滤表达式不执行。预检不验证网站在线状态。
 
 ## 8. NAS、远程下载、工具与诊断
 

@@ -40,6 +40,7 @@ export function usePages<T>(path: string) {
     error: q.error,
     ready: q.isSuccess,
     more: q.hasNextPage,
+    cursor: q.data?.pages.at(-1)?.next,
     footer: q.error ? (
       <Empty error={q.error} retry={() => q.refetch()} />
     ) : q.isFetching ? (

@@ -192,6 +192,15 @@ test.describe("touch", () => {
     expect(a.y + a.height).toBeLessThanOrEqual(tabs.y + 1);
   });
 });
+test("open source management before adding a book directory", async ({page:p}) => {
+  await button(p, "图书中心").click();
+  await p.locator(".center-empty-actions").getByRole("button", {name:"书源管理"}).click();
+  await expect(p.getByText(/加入书架，请先在图书中心添加目录/)).toBeVisible();
+  await expect(button(p,"检查书源")).toBeVisible();
+  await p.keyboard.press("Escape");
+  await expect(button(p,"添加第一个目录")).toBeVisible();
+});
+
 for (const [title, path] of [
   ["时光相册", "/我的照片"],
   ["视界影院", "/旅行影像"],
@@ -208,7 +217,7 @@ for (const [title, path] of [
       await p.locator("select[name=kind]").selectOption("movies");
     const started = Date.now();
     await button(p, "添加并扫描").click();
-    const first = p.locator(".collection button").first();
+    const first = p.locator(title === "时光相册" ? ".collection [data-photo]" : ".collection button").first();
     await expect(first).toBeVisible({ timeout: 16000 });
     if (title === "时光相册") {
       await expect(first.locator("img")).toBeVisible();
@@ -219,7 +228,7 @@ for (const [title, path] of [
       const grid = p.locator(".collection.photos");
       await expect(grid).toHaveAttribute("data-count", "100");
       const initial = await first.getAttribute("data-photo");
-      expect(await grid.locator("button").count()).toBeLessThan(100);
+      expect(await grid.locator("[data-photo]").count()).toBeLessThan(100);
       await grid.evaluate(el => el.parentElement!.scrollTop = el.scrollHeight);
       await expect(grid).toHaveAttribute("data-count", "200");
       await expect(first).not.toHaveAttribute("data-photo", initial!);
@@ -232,10 +241,16 @@ for (const [title, path] of [
       console.log("fixture warm return to decoded tile ms", Date.now()-returning);
       expect(reads.filter(u=>u===initialURL)).toHaveLength(before);
       expect(
-        (await p.locator(".collection button").nth(4).boundingBox())!.y,
+        (await p.locator(".collection [data-photo]").nth(4).boundingBox())!.y,
       ).toEqual((await first.boundingBox())!.y);
     }
     if (title === "时光相册") {
+      const group = p.locator(".photo-pick-group").first();
+      await group.click();
+      await expect(group).toHaveAttribute("aria-pressed", "true");
+      await expect(first).toHaveAttribute("aria-pressed", "true");
+      await button(p, "取消选择").click();
+      await expect(first).toHaveAttribute("aria-pressed", "false");
       await button(p, "按月查看").click();
       await p.locator("dialog .action").nth(1).click();
       await button(p, "选择照片").click();
@@ -243,7 +258,7 @@ for (const [title, path] of [
       await button(p, "收藏").click();
       await expect(button(p, "选择照片")).toBeVisible();
       await p.getByLabel("内容筛选").selectOption("favorite");
-      await expect(p.locator(".collection.photos button")).toHaveCount(1);
+      await expect(p.locator(".collection.photos [data-photo]")).toHaveCount(1);
     }
     if (title === "视界影院") {
       await expect(first.locator("img")).toBeVisible();
@@ -298,7 +313,11 @@ for (const [title, path] of [
           ]),
         ),
       });
+      await button(p, "检查书源").click();
+      await expect(button(p, "导入书源")).toBeDisabled();
+      await p.getByLabel("选择书源 不完整示例").check();
       await button(p, "导入书源").click();
+      await expect(p.locator(".source-inspections")).toHaveCount(0);
       await expect(p.getByText(/不支持的规则 ·/)).toBeVisible();
       await p.keyboard.press("Escape");
       await p.getByText("旅行笔记", { exact: true }).click();
@@ -357,6 +376,142 @@ for (const [title, path] of [
     }
   });
 }
+
+test("source preview handles mixed Legado input without writing or requesting a site", async ({page:p}) => {
+  const calls: string[] = [];
+  p.on("request", req => {
+    if (/example\.org|book-sources\/import/.test(req.url())) calls.push(req.url());
+  });
+  await button(p, "图书中心").click();
+  await button(p, "书源管理").click();
+  await button(p, "粘贴 JSON").click();
+  const source = {
+    bookSourceName: "示例甲", bookSourceUrl: "https://books.example.org", enabled: true,
+    searchUrl: "/search?q={{key}}",
+    ruleSearch: { bookList: "$.items[*]", name: "$.title##前缀", bookUrl: "$.url" },
+    ruleToc: { chapterList: "$.rows", chapterName: "$.name", chapterUrl: "$.url" },
+    ruleContent: { content: "$.body" },
+  };
+  await p.getByLabel("书源 JSON 内容").fill(JSON.stringify([source,
+    {...source, bookSourceName: "示例乙"},
+    {...source, bookSourceName: "脚本示例", bookSourceUrl: "https://other.example.org", jsLib: "blocked"},
+  ]));
+  await button(p,"检查书源").click();
+  await expect(p.getByText("共 3 个 · 规则兼容 2 个")).toBeVisible();
+  await expect(p.getByLabel("选择书源 示例甲")).toBeChecked();
+  await expect(p.getByLabel("选择书源 示例乙")).toBeDisabled();
+  await expect(p.getByLabel("选择书源 脚本示例")).not.toBeChecked();
+  await p.setViewportSize({width: 390, height: 844});
+  await fits(p);
+  await p.getByLabel("书源 JSON 内容").fill("[]");
+  await expect(button(p,"导入书源")).toHaveCount(0);
+  expect(calls).toHaveLength(0);
+});
+
+test("choose an edition after comparing source samples without subscribing", async ({page:p}) => {
+  const sources = ["a","b"].map(id => ({
+    id, rev:"1", name:"书站" + id, enabled:true, unsupported:[], baseUrl:"https://"+id+".example.org",
+  }));
+  let samples = 0, subscriptions = 0;
+  p.on("request",r=>{ if (r.url().endsWith("/subscribe")) subscriptions++; });
+  await p.route("**/book-sources?*", route=>route.fulfill({json:{data:{items:sources}}}));
+  await p.route("**/book-sources/*/search?*", route=>{
+    const id = new URL(route.request().url()).pathname.split("/").at(-2);
+    return route.fulfill({json:{data:{items:[{key:id,title:"样书",author:"示例作者"}]}}});
+  });
+  await p.route("**/book-sources/*/sample", route=>{
+    samples++;
+    const id = route.request().postDataJSON().key;
+    return route.fulfill({json:{data:{chapter:"开篇",count:2,latest:"尾声",excerpt:"试读段落"+id}}});
+  });
+  await button(p,"图书中心").click();
+  await button(p,"搜书").click();
+  const search = p.getByRole("dialog",{name:"搜书"});
+  await search.getByLabel("搜书关键词").fill("样书");
+  await search.getByRole("button",{name:"搜书",exact:true}).click();
+  await expect(p.locator(".novel-hit")).toHaveCount(1);
+  await expect(p.locator(".novel-hit")).toContainText("2 源");
+  await p.locator(".novel-hit").click();
+  const choice = p.getByLabel("切换试读书源");
+  const first = await choice.locator("option").first().innerText();
+  await button(p,"试读首章").click();
+  await expect(p.locator(".novel-excerpt")).toContainText(first.includes("书站a") ? "试读段落a" : "试读段落b");
+  await choice.selectOption("1");
+  await expect(p.locator(".novel-excerpt")).toHaveCount(0);
+  await button(p,"试读首章").click();
+  await expect(p.locator(".novel-excerpt")).toContainText(first.includes("书站a") ? "试读段落b" : "试读段落a");
+  await p.setViewportSize({width:390,height:844});
+  await fits(p);
+  expect(samples).toBe(2);
+  expect(subscriptions).toBe(0);
+});
+
+test("reading shelf opens saved text and jumps through a filtered chapter list", async ({page:p}) => {
+  await button(p,"图书中心").click();
+  await button(p,"在读").click();
+  await button(p,"切换列表书架").click();
+  await p.locator(".shelf-line").filter({hasText:"旅行笔记"}).click();
+  await expect(p.locator("article.reader")).toContainText("山谷");
+  await button(p,"目录").click();
+  await p.getByLabel("搜索已加载章节").fill("湖畔");
+  await expect(p.locator(".toc-jump")).toHaveCount(1);
+  const saved = p.waitForResponse(r=>r.request().method()==="PUT" && r.url().endsWith("/progress") &&
+    r.request().postDataJSON()?.chapterId==="2", {timeout:8000});
+  await p.locator(".toc-jump").click();
+  await expect(p.locator("article.reader")).toContainText("帆船");
+  expect((await saved).status()).toBe(200);
+  await p.keyboard.press("Escape");
+  await p.locator(".shelf-line").filter({hasText:"旅行笔记"}).click();
+  await expect(p.locator("article.reader")).toContainText("帆船");
+});
+
+test("play a folder beyond the loaded group without scrolling", async ({page:p}) => {
+  await p.route("**/music/tracks?*", async route => {
+    const path = new URL(route.request().url());
+    if (!path.searchParams.has("groupKey")) return route.continue();
+    path.searchParams.set("limit","1");
+    await route.fulfill({response: await route.fetch({url: path.href})});
+  });
+  await button(p, "音乐中心").click();
+  await p.getByRole("tab", { name: /按文件夹/ }).click();
+  await p.locator(".music-center-wrap .indexed-row").first().click();
+  await expect(p.getByRole("dialog").getByText("加载更多")).toBeVisible();
+  const appended = p.waitForResponse(r => r.url().endsWith("/music/queue/actions") &&
+    r.request().postDataJSON()?.action === "append");
+  await button(p,"播放全部").click();
+  expect((await appended).status()).toBe(200);
+  await button(p,"当前播放队列").click();
+  await expect(p.locator(".playback-queue .work-row")).toHaveCount(2);
+  await button(p,"定位当前曲目").click();
+  await expect(p.locator(".playback-queue [data-current=true]")).toContainText("静音测试");
+  await p.keyboard.press("Escape");
+  await expect(p.locator("audio")).toHaveCount(1);
+});
+
+test("cinema filters seasons and titles without changing the selected file", async ({page:p}) => {
+  await p.route("**/cinema/titles/*/episodes?*", async route => {
+    const path = new URL(route.request().url());
+    const id = path.pathname.split("/").at(-2);
+    const response = await route.fetch();
+    const body = await response.json();
+    body.data.items = [
+      {fileId:id,season:1,number:1,title:"序章",watched:false},
+      {fileId:"fixture-b",season:2,number:1,title:"山路",watched:false},
+      {fileId:"fixture-c",season:2,number:2,title:"日落",watched:true},
+    ];
+    await route.fulfill({response,json:body});
+  });
+  await button(p,"视界影院").click();
+  await button(p,"影片详情").click();
+  await p.getByLabel("按季筛选").selectOption("2");
+  await expect(p.locator(".film-ep-chip")).toHaveCount(2);
+  await p.getByLabel("搜索已加载剧集").fill("日落");
+  await expect(p.locator(".film-ep-chip")).toHaveCount(1);
+  await expect(p.locator(".film-ep-chip")).toHaveAttribute("title",/日落/);
+  await expect(p.locator(".film-ep-chip")).toHaveAttribute("aria-pressed","false");
+  await p.setViewportSize({width:390,height:844});
+  await fits(p);
+});
 
 test("music list paints rows past 17 and across cursor pages", async ({ page: p }) => {
   await p.route("**/music/tracks?*", async route => {

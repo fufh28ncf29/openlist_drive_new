@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, Film, Play } from "lucide-react";
+import { Check, Film, Play, Search } from "lucide-react";
 import { type Entry, get, url, write } from "./api";
 import { LibraryThumb } from "./Media";
 import { Modal } from "./ui";
@@ -332,7 +332,9 @@ export function FilmDetails({
 }) {
   const path = "/cinema/titles/" + item.id;
   const episodes = usePages<Episode>(path + "/episodes");
-  const [id, pick] = useState(item.fileIds?.[0] ?? "");
+  const [id, pick] = useState(item.resume?.fileId || item.fileIds?.[0] || "");
+  const [season, setSeason] = useState("");
+  const [search, setSearch] = useState("");
   const [edit, editing] = useState(false);
   const info = useResource<Entry>(id ? "/files/" + id : "");
   const watched = useResource<{ watched: boolean; rev: string }>(
@@ -343,16 +345,25 @@ export function FilmDetails({
   const list = episodes.items.length
     ? episodes.items.map((v) => ({
         id: v.fileId,
+        season: String(v.season),
         short: `S${v.season}E${v.number}`,
         label: `第 ${v.season} 季 · 第 ${v.number} 集  ${v.title}`,
-        watched: v.watched,
+        watched: v.fileId === id && seen ? seen.watched : v.watched,
       }))
     : item.fileIds?.map((fileId, i) => ({
         id: fileId,
+        season: "",
         short: `P${i + 1}`,
         label: "视频 " + (i + 1),
-        watched: false,
+        watched: fileId === id && !!seen?.watched,
       }));
+  const seasons = Array.from(new Set(list?.map(v => v.season).filter(Boolean)));
+  const needle = search.trim().toLowerCase();
+  const filtered = (list ?? []).filter(v =>
+    (!season || season === v.season) &&
+    (v.short + " " + v.label).toLowerCase().includes(needle));
+  const current = list?.find(v => v.id === id);
+  const nextUnseen = filtered.find(v => !v.watched && v.id !== id);
   const poster = item.posterId || item.coverId;
   return (
     <Modal label={item.name || "影片详情"} className="wide film-modal" close={close}>
@@ -414,6 +425,7 @@ export function FilmDetails({
                         seen.rev,
                       );
                       await watched.refetch();
+                      if (episodes.items.length) await episodes.refresh();
                       refresh("center");
                     })
                   }
@@ -466,15 +478,16 @@ export function FilmDetails({
           </div>
         </div>
 
-        {!!list && list.length > 1 && (
+        {!!list && (list.length > 1 || episodes.more) && (
           <div className="film-episodes-box">
             <div className="film-episodes-head">
-              <strong>剧集与分片（{list.length}）</strong>
+              <strong>剧集与分片 · {list.filter(v => v.watched).length}/{list.length} 已看{episodes.more ? "（已加载）" : ""}</strong>
               <select
                 aria-label="选集"
                 value={id}
                 onChange={(e) => pick(e.target.value)}
               >
+                {!current && <option value={id}>当前播放文件</option>}
                 {list.map((v) => (
                   <option key={v.id} value={v.id}>
                     {v.label}
@@ -482,13 +495,37 @@ export function FilmDetails({
                 ))}
               </select>
             </div>
-            <div className="film-episodes-grid">
-              {list.map((v) => (
+            <div className="episode-tools">
+              {seasons.length > 1 && <select aria-label="按季筛选" value={season}
+                onChange={e => setSeason(e.target.value)}>
+                <option value="">全部季</option>
+                {seasons.map(s => <option key={s} value={s}>{s === "0" ? "特别篇" : "第 " + s + " 季"}</option>)}
+              </select>}
+              <label>
+                <Search size={16} aria-hidden="true"/>
+                <input type="search" value={search} aria-label="搜索已加载剧集"
+                  placeholder="集名或 S2E3" onChange={e => setSearch(e.target.value)}/>
+              </label>
+              <button className="btn" disabled={!nextUnseen} onClick={() => {
+                if (nextUnseen) pick(nextUnseen.id);
+              }}>选中未看集</button>
+            </div>
+            <div className="episode-selection" role="status">
+              {current && <span>已选 {current.label}{current.id === item.resume?.fileId ? " · 上次观看" : ""}</span>}
+              <small>{filtered.length} 项{episodes.more && " · 仅搜索已加载剧集"}</small>
+            </div>
+            {!filtered.length && <button className="btn" onClick={() => {
+              setSeason(""); setSearch("");
+            }}>没有匹配剧集，清除筛选</button>}
+            <div className="film-episodes-grid" key={season + ":" + search}>
+              {filtered.map((v) => (
                 <button
                   key={v.id}
                   type="button"
                   className={`film-ep-chip ${v.id === id ? "active" : ""} ${v.watched ? "seen" : ""}`}
                   title={v.label}
+                  aria-label={v.label + (v.watched ? " 已看" : "")}
+                  aria-pressed={id === v.id}
                   onClick={() => pick(v.id)}
                 >
                   <span>{v.short}</span>
