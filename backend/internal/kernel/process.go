@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -57,6 +58,44 @@ func ResolveBinary() string {
 	return ""
 }
 
+// Only package-defined stages are safe to expose. Never forward CLI output,
+// response bodies, command arguments or local paths to diagnostics.
+type startupFailure string
+
+func (s startupFailure) Error() string { return string(s) }
+
+func FailureStage(err error) string {
+	var failure startupFailure
+	switch {
+	case errors.Is(err, ios.ErrPrepare):
+		return "profile_preflight"
+	case errors.As(err, &failure):
+		return string(failure)
+	default:
+		return "initialization_failed"
+	}
+}
+
+const startupTimeout = 90 * time.Second
+
+// OpenList mounts all API routes under site_url's path. Never send the admin
+// credential to the origin in a profile, even if the URL is absolute.
+func localEndpoint(dir string, port int) (string, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, "config.json"))
+	var cfg struct {
+		SiteURL string `json:"site_url"`
+	}
+	if err != nil || json.Unmarshal(raw, &cfg) != nil {
+		return "", startupFailure("profile_preflight")
+	}
+	u, err := url.Parse(cfg.SiteURL)
+	if err != nil || strings.Contains(u.Path, "\\") {
+		return "", startupFailure("site_path_invalid")
+	}
+	base := fmt.Sprintf("http://127.0.0.1:%d", port)
+	return strings.TrimRight(base+(&url.URL{Path: "/" + strings.TrimLeft(u.Path, "/")}).EscapedPath(), "/"), nil
+}
+
 // ProcessHost supervises an unmodified official OpenList binary on 127.0.0.1.
 type ProcessHost struct {
 	binary   string
@@ -85,10 +124,10 @@ func (p *ProcessHost) Start(ctx context.Context, dir string, report func(Health)
 		bin = ResolveBinary()
 	}
 	if bin == "" {
-		return errors.New("official openlist binary not found")
+		return startupFailure("binary_missing")
 	}
 	if info, err := os.Stat(bin); err != nil || !info.Mode().IsRegular() {
-		return errors.New("invalid openlist binary path")
+		return startupFailure("binary_missing")
 	}
 	report(Health{State: "starting", Stage: "profile_preflight"})
 	if err := ios.PrepareDir(dir); err != nil {
@@ -103,24 +142,29 @@ func (p *ProcessHost) Start(ctx context.Context, dir string, report func(Health)
 		return err
 	}
 
-	report(Health{State: "starting", Stage: "kernel_init"})
+	report(Health{State: "starting", Stage: "admin_token"})
 	token, err := ensureAdminToken(ctx, bin, dir)
 	if err != nil {
 		return err
 	}
+	endpoint, err := localEndpoint(dir, port)
+	if err != nil {
+		return err
+	}
+	report(Health{State: "starting", Stage: "server_start"})
 	version := probeVersion(ctx, bin)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	cmd := exec.Command(bin, "server", "--data", dir)
 	configureSubprocess(cmd)
 	cmd.Env = cleanChildEnv()
-	cmd.Stdout = io.Discard
-	cmd.Stderr = io.Discard
 	if err := cmd.Start(); err != nil {
-		return err
+		return startupFailure("server_start_failed")
 	}
 
 	done := make(chan struct{})
-	endpoint := fmt.Sprintf("http://127.0.0.1:%d", port)
 	p.mu.Lock()
 	p.stopping.Store(false)
 	p.cmd = cmd
@@ -129,25 +173,42 @@ func (p *ProcessHost) Start(ctx context.Context, dir string, report func(Health)
 	p.token = token
 	p.mu.Unlock()
 
+	// Serialize process-exit reporting after the final startup callback.
+	bootComplete := make(chan struct{})
+	defer close(bootComplete)
 	go func() {
 		_ = cmd.Wait()
 		close(done)
+		<-bootComplete
 		if !p.stopping.Load() {
 			report(Health{State: "failed", Stage: "process_exit"})
 		}
 	}()
 
 	client := &http.Client{
-		Timeout:   5 * time.Second,
-		Transport: &http.Transport{Proxy: nil},
+		Timeout:       5 * time.Second,
+		Transport:     &http.Transport{Proxy: nil},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	if err := waitUntilAuthenticated(ctx, client, endpoint, token, done); err != nil {
+	defer client.CloseIdleConnections()
+	report(Health{State: "starting", Stage: "server_wait"})
+	wait, cancel := context.WithTimeout(ctx, startupTimeout)
+	defer cancel()
+	if err := waitUntilAuthenticated(wait, client, endpoint, token, done); err != nil {
 		_ = p.Stop(context.Background())
 		return err
 	}
+	report(Health{State: "starting", Stage: "storage_check"})
+	client.Timeout = 20 * time.Second
 	if err := ensurePrivateStorageHTTP(ctx, client, endpoint, token, dir); err != nil {
+		select {
+		case <-done:
+			_ = p.Stop(context.Background())
+			return startupFailure("process_exit")
+		default:
+		}
 		_ = p.Stop(context.Background())
-		return err
+		return startupFailure("storage_failed")
 	}
 	report(Health{State: "ready", Stage: "authenticated", Version: version})
 	return nil
@@ -279,20 +340,24 @@ func ensureAdminToken(ctx context.Context, bin, dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	tctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	tctx, cancel := context.WithTimeout(ctx, startupTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(tctx, bin, "admin", "token", "--data", dir)
 	configureSubprocess(cmd)
 	// Pass random initial password strictly via child env, never argv or logs.
 	// Existing databases ignore OPENLIST_ADMIN_PASSWORD and keep existing users.
 	cmd.Env = append(cleanChildEnv(), "OPENLIST_ADMIN_PASSWORD="+pass)
+	cmd.WaitDelay = 2 * time.Second
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return "", errors.New("openlist admin token init failed")
+		if errors.Is(tctx.Err(), context.DeadlineExceeded) {
+			return "", startupFailure("admin_token_timeout")
+		}
+		return "", startupFailure("admin_token_failed")
 	}
 	token := parseAdminToken(out)
 	if token == "" {
-		return "", errors.New("openlist admin token missing")
+		return "", startupFailure("admin_token_missing")
 	}
 	return token, nil
 }
@@ -325,6 +390,7 @@ func probeVersion(ctx context.Context, bin string) string {
 	defer cancel()
 	cmd := exec.CommandContext(tctx, bin, "version")
 	configureSubprocess(cmd)
+	cmd.WaitDelay = 2 * time.Second
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "official"
@@ -341,18 +407,23 @@ func probeVersion(ctx context.Context, bin string) string {
 }
 
 func waitUntilAuthenticated(ctx context.Context, client *http.Client, endpoint, token string, done <-chan struct{}) error {
-	deadline := time.Now().Add(25 * time.Second)
-	for time.Now().Before(deadline) {
+	retry := time.NewTimer(0)
+	defer retry.Stop()
+	interval := 150 * time.Millisecond
+	for {
 		select {
 		case <-ctx.Done():
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return startupFailure("server_timeout")
+			}
 			return ctx.Err()
 		case <-done:
-			return errors.New("openlist process exited before ready")
-		default:
+			return startupFailure("process_exit")
+		case <-retry.C:
 		}
 		req, err := http.NewRequestWithContext(ctx, "GET", endpoint+"/api/me", nil)
 		if err != nil {
-			return err
+			return startupFailure("site_path_invalid")
 		}
 		req.Header.Set("Authorization", token)
 		resp, err := client.Do(req)
@@ -360,21 +431,20 @@ func waitUntilAuthenticated(ctx context.Context, client *http.Client, endpoint, 
 			var res struct {
 				Code int `json:"code"`
 			}
-			_ = json.NewDecoder(resp.Body).Decode(&res)
+			decodeErr := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&res)
 			_ = resp.Body.Close()
-			if resp.StatusCode == 200 && res.Code == 200 {
+			switch {
+			case resp.StatusCode == 200 && decodeErr == nil && res.Code == 200:
 				return nil
+			case resp.StatusCode == 401 || resp.StatusCode == 403 || res.Code == 401 || res.Code == 403:
+				return startupFailure("admin_auth_failed")
+			case resp.StatusCode == 404 || resp.StatusCode/100 == 3:
+				return startupFailure("site_path_invalid")
 			}
 		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-done:
-			return errors.New("openlist process exited before ready")
-		case <-time.After(150 * time.Millisecond):
-		}
+		retry.Reset(interval)
+		interval = min(2*interval, time.Second)
 	}
-	return errors.New("openlist kernel not ready")
 }
 
 func openlistAPICall(ctx context.Context, client *http.Client, endpoint, token, method, path string, body any, out any) error {

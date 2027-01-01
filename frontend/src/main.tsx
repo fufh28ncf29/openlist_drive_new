@@ -515,13 +515,34 @@ function Drive({
     </div>
   );
 }
+const startStages: Record<string, string> = {
+  profile_preflight: "正在检查本机配置",
+  kernel_init: "正在初始化内核",
+  admin_token: "正在初始化本机管理凭据",
+  server_start: "正在启动官方内核",
+  server_wait: "正在等待本机服务响应，旧配置或延迟启动可能需要更长时间",
+  storage_check: "正在检查本机文件目录",
+};
+const startErrors: Record<string, string> = {
+  profile_preflight: "本机目录或数据库检查失败，已保留原配置。请检查容器数据目录和写权限。",
+  binary_missing: "未找到随应用安装的 OpenList。请检查安装目录是否完整。",
+  server_start_failed: "无法启动 OpenList 进程，请检查程序运行权限。",
+  admin_token_timeout: "本机管理凭据初始化超时，请检查原有 OpenList 是否仍在使用同一数据目录。",
+  admin_token_failed: "官方内核初始化管理凭据失败，请检查数据目录权限。",
+  admin_token_missing: "官方内核未返回管理凭据，请保留原配置并导出诊断。",
+  server_timeout: "本机服务未在 90 秒内就绪，请检查延迟启动设置和本机回环连接。",
+  site_path_invalid: "本机接口路径无效，请检查 OpenList 的站点路径设置。",
+  admin_auth_failed: "本机 OpenList 拒绝了管理员认证，请保留原数据库并导出诊断。",
+  local_auth_failed: "本机服务已响应，但客户端未能建立登录会话。",
+  process_exit: "本机 OpenList 进程意外退出，请导出诊断。",
+  storage_failed: "本机服务已响应，但文件目录检查失败，请检查本机文件目录权限。",
+};
+
 function StartupReport({ stage }: { stage?: string }) {
   const work = useWork();
   return (
     <div role="alert" className="toast" style={{ pointerEvents: "auto" }}>
-      <p>{stage === "profile_preflight"
-        ? "本机目录或数据库检查失败，已保留原配置。请检查容器数据目录和写权限。"
-        : "本机内核启动失败，请重启应用或连接远程站点"}</p>
+      <p>{startErrors[stage ?? ""] ?? "本机内核启动失败，请重启应用或连接远程站点"}</p>
       <button className="underline" disabled={work.busy} onClick={() => work.run(async () => {
         const job = await submit("/diagnostics/export", { includeLogs: true, includeAudit: false });
         if (!job.artifact) throw Error("诊断暂不可用");
@@ -572,6 +593,11 @@ function App() {
   useEffect(() => {
     if (boot.isSuccess) return subscribe(connect);
   }, [boot.isSuccess]);
+  useEffect(() => {
+    if (skipLocal && kernel.data?.state === "ready") {
+      void cache.invalidateQueries({ queryKey: ["sites"] });
+    }
+  }, [skipLocal, kernel.data?.state]);
   const problem = boot.error ?? sites.error;
   function switchSite(id: string) {
     cache.removeQueries({
@@ -588,7 +614,7 @@ function App() {
       <div className="empty" role="status">
         <Spinner />
         <h2>正在启动本机 OpenList</h2>
-        <small>本地接口已连接 · {kernel.data?.stage || "正在检查配置"}</small>
+        <small>本地接口已连接 · {startStages[kernel.data?.stage ?? ""] ?? "正在检查配置"}</small>
         <Action icon={Cloud} onClick={() => skip(true)}>
           先连接远程站点
         </Action>

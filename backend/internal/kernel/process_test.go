@@ -3,12 +3,15 @@ package kernel
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestParseAdminTokenAndLoopbackConfig(t *testing.T) {
@@ -119,5 +122,74 @@ func TestEnsurePrivateStorageHTTP(t *testing.T) {
 	}
 	if !updated {
 		t.Fatal("expected relocated /本机文件 update")
+	}
+}
+
+func TestLocalEndpointConfinesProfileURL(t *testing.T) {
+	dir := t.TempDir()
+	for _, tc := range []struct{ raw, path string }{
+		{"", ""},
+		{"/", ""},
+		{"https://external.invalid/drive/?id=secret", "/drive"},
+		{"//external.invalid/prefix", "/prefix"},
+		{"drive/", "/drive"},
+	} {
+		body, _ := json.Marshal(map[string]string{"site_url": tc.raw})
+		if err := os.WriteFile(filepath.Join(dir, "config.json"), body, 0600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := localEndpoint(dir, 4567)
+		if err != nil || got != "http://127.0.0.1:4567"+tc.path {
+			t.Fatal("unexpected route or non-local credential destination")
+		}
+	}
+}
+
+func TestReadinessFailureStages(t *testing.T) {
+	if FailureStage(errors.New("private detail")) != "initialization_failed" {
+		t.Fatal("unclassified details must stay private")
+	}
+	for _, tc := range []struct {
+		body  string
+		stage string
+	}{
+		{`{"code":401,"message":"private detail"}`, "admin_auth_failed"},
+		{`{"code":503}`, "server_timeout"},
+	} {
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(tc.body))
+		}))
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		err := waitUntilAuthenticated(ctx, s.Client(), s.URL, "fake", nil)
+		cancel()
+		s.Close()
+		if FailureStage(err) != tc.stage {
+			t.Fatalf("expected %s, got %v", tc.stage, err)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := waitUntilAuthenticated(ctx, http.DefaultClient, "http://127.0.0.1", "", nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled boot: %v", err)
+	}
+}
+
+func TestReadinessRetriesTransientResponse(t *testing.T) {
+	var calls atomic.Int32
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/drive/api/me" || r.Header.Get("Authorization") != "fake" {
+			t.Error("wrong request")
+		}
+		if calls.Add(1) == 1 {
+			w.WriteHeader(503)
+			return
+		}
+		_, _ = w.Write([]byte(`{"code":200}`))
+	}))
+	defer s.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	if err := waitUntilAuthenticated(ctx, s.Client(), s.URL+"/drive", "fake", nil); err != nil || calls.Load() != 2 {
+		t.Fatalf("transient failure not recovered: %v", err)
 	}
 }

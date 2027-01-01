@@ -19,7 +19,6 @@ import (
 
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/diagnostics"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/kernel"
-	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/kernel/ios"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/store"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/transport/events"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/transport/httpapi"
@@ -188,11 +187,7 @@ func StartWith(dir string, e kernel.Engine) (*Runtime, error) {
 			_ = r.bus.Publish("kernel.changed", "", h)
 		}
 		if err := e.Start(ctx, coreDir, report); err != nil {
-			stage := "initialization_failed"
-			if errors.Is(err, ios.ErrPrepare) {
-				stage = "profile_preflight"
-			}
-			report(kernel.Health{State: "failed", Stage: stage})
+			report(kernel.Health{State: "failed", Stage: kernel.FailureStage(err)})
 		}
 	}()
 	go func() {

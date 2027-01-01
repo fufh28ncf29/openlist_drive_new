@@ -271,7 +271,13 @@ jobs:
           [[ ${#files[@]} -eq 1 ]]
           mv SHA256SUMS.txt "SHA256SUMS-$PLATFORM.txt"
           cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
-          四端实机测试版。各端校验通过后独立上传，以附件列表为准。请先备份数据。
+          实机测试版。各端校验通过后独立上传，以附件列表为准。请先备份数据。
+
+          ### 本机 OpenList 启动修复 · PR #16
+
+          - Windows x64 修复站点含子路径时无法连接、慢启动时 25 秒被终止的问题。继续使用随包的官方内核，保留原配置和数据库。请完全退出旧版后覆盖安装，无需清除应用数据。
+          - 启动页分别提示管理凭据、服务等待、挂载检查和进程退出。诊断只记录固定阶段名。
+          - 上一版四端安装包见 [device.16](https://github.com/fufh28ncf29/openlist_drive_new/releases/tag/v0.3.0-device.16)。
 
           ### 四大中心与时光相册 · PR #15
 
