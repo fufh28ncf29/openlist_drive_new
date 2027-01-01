@@ -11,11 +11,20 @@
 | 所有中心 | [添加目录、浏览云端、上级、选择此目录、管理、移除、重新扫描、取消、搜索、临时全盘索引](../frontend/src/centers/SourceTools.tsx) | 全盘来自文件管理已索引内容。移除库仅移除该库及其关联记录，保留云端原件。分组或范围变化时重新查询。 |
 | [时光相册](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/windows/src/OpenListDrive.App/Views/PhotosPage.xaml) | [目录库与群晖来源、文件夹与全部照片、日/月/年、拖动时间轴、跳到年月、回忆与月份精选、密度及双指缩放](../frontend/src/centers/PhotoCenterView.tsx) | 当年照片不计入往年今日。默认用已有拍摄时间，缺失时暂用修改时间。群晖来源走 DSM 接口，独立于 OpenList 目录扫描。 |
 | [相册操作](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/windows/src/OpenListDrive.App/Views/PhotosPage.xaml.cs) | [按名称、相机或目录搜索，照片、视频、收藏、实况、位置及隐藏筛选，多选、收藏、隐藏、读取 EXIF](../frontend/src/LibraryTools.tsx)。[前后切换、播放、放大、缩小、适应、重置、旋转、下载原件、EXIF、坐标和地图](../frontend/src/Media.tsx) | 地图需明确确认后才将坐标交给 OpenStreetMap。缺 EXIF 需先按需读取。不同系统的外链、实况和 HEIC 解码需逐端验证。 |
-| [音乐](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/windows/src/OpenListDrive.App/Views/MusicPage.xaml) | [歌曲、专辑、歌手、文件夹、分组曲目、沉浸歌词、队列、歌单](../frontend/src/centers/MusicCenterView.tsx)。[上/下一首、暂停、定位、随机、顺序、列表循环、单曲循环、歌词源、逐行定位和 250 ms 偏移](../frontend/src/Music.tsx) | 分组先查完整库再分页。组内歌曲未载完时按钮标注“播放已加载歌曲”。封面优先同名图片及 cover、folder、front 等邻图，再按需读内嵌封面。没有封面资源时显示占位。 |
+| [音乐](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/windows/src/OpenListDrive.App/Views/MusicPage.xaml) | [歌曲、专辑、歌手、文件夹、分组曲目、沉浸歌词、队列、歌单](../frontend/src/centers/MusicCenterView.tsx)。[上/下一首、暂停、定位、随机、顺序、列表循环、单曲循环、歌词源、逐行定位和 250 ms 偏移](../frontend/src/Music.tsx) | 全屏入口覆盖当前曲目、迷你播放器标题和封面及队列当前项。分组先查完整库再分页。组内歌曲未载完时按钮标注“播放已加载歌曲”。封面优先同名图片及 cover、folder、front 等邻图，再按需读内嵌封面。没有封面资源时显示占位。 |
 | [图书](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/windows/src/OpenListDrive.App/Views/BooksPage.xaml) | [全部、电子书、PDF、漫画、文本、书名及作者、书源](../frontend/src/centers/BooksCenterView.tsx)。[文本和在线书的分页、滚动、章节、沉浸、滑动、点击两侧、方向键、书签、进度、章内检索](../frontend/src/Books.tsx) | PDF 沿用专用阅读器。CBR 可归类，当前引擎只直接解码 CBZ 漫画。文本没有跨章全文搜索。 |
 | [原版排版](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/shared/book-reader/glass-reader.html) | [目录、全文搜索、沉浸、单栏、双栏、滚动、字体、字号、行距、主题、选区批注、书签、进度](../frontend/src/FoliateReader.tsx)。[本地朗读、复制和导出 Markdown](../frontend/src/ReaderTools.tsx) | 朗读要求设备提供本地语音，笔记导出范围为已加载项。嵌入式 WebView 的文件保存、语音和选区事件需实测。 |
 | [影院](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/windows/src/OpenListDrive.App/Views/CinemaPage.xaml) | [全部已选目录、电影、剧集、动漫、个人视频、片名及原文件名、精选、立即播放、详情、选集、继续观看、未看、已看、收藏筛选](../frontend/src/centers/CinemaCenterView.tsx) | 跨目录浏览时回到具体目录执行扫描与写回。继续观看只显示未完成且未标为已看的记录。 |
-| [影片管理](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/windows/src/OpenListDrive.App/Views/CinemaPage.xaml.cs) | [命名与刮削、TMDB/Bangumi 等来源设置、手动匹配片名/年份/外部 ID、编辑锁定、标记已看、补齐 NFO 和海报](../frontend/src/Cinema.tsx) | 个人视频不开放在线匹配，已有海报无需探测视频。写回需明确点击。手动候选依赖在线服务，未验证真实密钥。 |
+| [影片管理](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/windows/src/OpenListDrive.App/Views/CinemaPage.xaml.cs) | [命名与刮削、TMDB/Bangumi 等来源设置、手动匹配片名/年份/外部 ID、编辑锁定、标记已看、补齐 NFO 和海报](../frontend/src/Cinema.tsx) | 命名预演显示来源与冲突，可单独补资料或整组跳过。个人视频不开放在线匹配，已有海报无需探测视频。写回需明确点击。手动候选依赖在线服务，未验证真实密钥。 |
+
+## 音乐及影院回归 · PR #17
+
+| 场景 | 自动化覆盖 | 尚未验证 |
+| --- | --- | --- |
+| 长曲库 | [浏览器测试](../frontend/tests/drive.spec.ts) 通过接口样本构造 100 + 45 条，核对第 18、77、98、145 首。切至 390 px 后查看第 104 首和首行，同时检查渲染的行数低于 55 | 用户设备上第 17 首以后的空白未在旧版真机复现。样本没有 145 个真实音频文件 |
+| 沉浸播放 | 以静音 WAV 暂停在第 3 秒，点击当前行、标题、封面和队列当前项，检查单音频元素、位置与窄屏溢出 | 各平台系统媒体会话、锁屏和蓝牙 |
+| 影片命名 | [目录测试](../backend/internal/runtime/cinema_test.go) 验证锁定值和 NFO 命名，保留字幕后缀。目标字幕重名时整组跳过，其他组照常处理。仅更新资料不会改名 | 真实站点权限、限速和重命名失败的补偿结果 |
+| 匹配决策 | [模拟 TMDB](../backend/internal/transport/httpapi/cinema_resolve_test.go) 区分电影、剧集，隔离缺年份候选，检查简介、海报地址与外部 ID | 真实密钥、提供方响应和地区差异 |
 
 ## 数据、流量和界面
 

@@ -2,6 +2,15 @@
 
 2027-01-01 · [项目要求](AGENTS.md) · [四大中心 UI 对比与重构](docs/CENTERS_UI_AUDIT.md) · [成熟项目吸纳清单](docs/MATURE_COMPONENTS_SCAN.md) · [专项审计](docs/ARCHITECTURE_AUDIT.md) · [重构计划](docs/REFACTOR_PLAN.md) · [P0 到 P2 待办与验收](docs/ROADMAP.md) · [Glass 功能对照](docs/GLASS_COMPARISON.md) · [备份、恢复与故障处理](docs/P0_RECOVERY.md)
 
+## [PR #17](https://github.com/fufh28ncf29/openlist_drive_new/pull/17) · 音乐中心与视界影院
+
+已合入 [主线 9a13f9f](https://github.com/fufh28ncf29/openlist_drive_new/commit/9a13f9f47f505c9b82ef9f908260c3944c8981f2)。尚未发布安装包。编号相同的 device.17 只包含之前的 Windows 启动修复。
+
+- 音乐中心使用 React Virtuoso 管理长列表。点击正在播放的曲目、底栏标题或封面、队列当前项都可打开同一个全屏播放器。收起或切换队列时保留播放会话、歌词时间与暂停位置。
+- 影院命名优先采用手动锁定资料和本地 NFO。接入 rls 解析发行名。预演展示命名依据、缺少年份的候选和冲突原因。可只更新媒体库，或明确跳过冲突组。个人视频保持本地处理。默认不开启联网查询和写回。
+- [分支浏览器与内核回归](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/53160233458) 包含 3 项官方内核浏览器测试与 34 项隔离样本。[后端及竞态](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/53160233510)、[平台适配](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/53160233482) 和 [媒体工具](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/53160233435) 通过。[主线复测](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/53160823832) 同样通过。分支 `669a473` 与合并提交的 Git 文件树相同。
+- [复用清单](docs/THIRD_PARTY_COMPONENTS.md) 和 [测试边界](docs/CENTERS_PARITY.md) 已更新。四端真实曲库、云盘及真实影视站点仍待验收。回退代码可撤销上述合并提交，已确认的远端改名需根据任务记录另行恢复。
+
 ## 2027-01-01 已发布测试包
 
 [Windows x64 修复版](https://github.com/fufh28ncf29/openlist_drive_new/releases/download/v0.3.0-device.17/OpenListDrive-Windows-x64-setup.exe) · [macOS 通用版](https://github.com/fufh28ncf29/openlist_drive_new/releases/download/v0.3.0-device.16/OpenListDrive-macOS-universal.dmg) · [iOS 未签名](https://github.com/fufh28ncf29/openlist_drive_new/releases/download/v0.3.0-device.16/OpenListDrive-iOS-arm64-unsigned.ipa) · [Android 临时签名](https://github.com/fufh28ncf29/openlist_drive_new/releases/download/v0.3.0-device.16/OpenListDrive-Android-arm64-temporary.apk)

@@ -1,5 +1,16 @@
 # 第三方组件专项核查与替代方案
 
+## PR #17 直接复用的依赖
+
+| 依赖与许可 | 使用位置 | 边界 |
+| --- | --- | --- |
+| [React Virtuoso 4.18.28](https://github.com/petyosi/react-virtuoso/tree/react-virtuoso%404.18.28/packages/react-virtuoso) · MIT | [MusicCenterView.tsx](../frontend/src/centers/MusicCenterView.tsx) 用 Virtuoso 对接外部滚动容器，固定行高并按可见范围触发下一页 | 直接使用 npm 发行包，锁定完整性摘要。音频仍复用共享 HTMLAudioElement。全屏界面、播放队列和歌词交互由项目维护 |
+| [moistari/rls v0.5.13](https://github.com/moistari/rls/blob/v0.5.13/rls.go) · MIT | [model.go](../backend/internal/media/cinema/model.go) 调用 ParseString 识别发行标签、片名、年份和季集 | Go 模块依赖，保留 [go-parse-torrent-name](https://github.com/middelink/go-parse-torrent-name/blob/3ff4efacd4c4/parser.go) 的 MIT 兼容逻辑与中文季集处理。在线匹配和文件写入仍由本项目负责 |
+
+两项依赖均未修改上游。对照了 Glass 的 [MusicPage](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/windows/src/OpenListDrive.App/Views/MusicPage.xaml.cs)、[CinemaPage](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/windows/src/OpenListDrive.App/Views/CinemaPage.xaml.cs) 和 [scraper](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/engine-go/internal/scraper/scraper.go)。本次仅参考其行为，沿用仓库已有资料源适配器。回退时同时撤销 PR #17 的源码与依赖锁文件。
+
+## 历史核查
+
 - **审计日期**：2026-12-29
 - **审计基线**：`fufh28ncf29/openlist_drive_new` 主分支 `844bc6d`（`v0.3.0-device.8`）
 - **核心选型铁律（社区/官方已有成熟预编译包的绝不自行重写）**：

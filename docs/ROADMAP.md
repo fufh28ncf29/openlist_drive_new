@@ -8,6 +8,9 @@
 
 ### 四中心对齐与流量回归
 
+- [x] [PR #17](https://github.com/fufh28ncf29/openlist_drive_new/pull/17) 引入 React Virtuoso 与 rls，补充全屏音乐入口和影院资料优先的整理预演。仅源码，未随 device.17 发布。
+- [ ] 在实际设备上连续滑过数百首并跳回首行，切换横竖屏。核对真实片库在已有 NFO、无年份、同名不同年、季集混排和字幕冲突场景下的预演结果。
+
 - [x] [相册阻塞第二页场景](../backend/internal/runtime/album_stream_test.go) 检查首批可见、目录分组、往年今日、增量枚举原件请求数、缓存重启和拒绝 Range 时的省流行为。
 - [ ] [四中心操作清单](CENTERS_PARITY.md) 对照真实 NAS、群晖、四个设备 WebView 和旧版 Glass 完成同样本对比。不要把浏览器结果标成真机结果。
 - [ ] 补齐 RAR 格式 CBR 解码、纯文本跨章查找、手机系统级后台音频和缺失的实机导出验证。核对章节重新排版、旧库增量迁移、多站点相册交替滚动。
