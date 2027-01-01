@@ -77,6 +77,56 @@ func (c Catalog) publishState(ctx context.Context, siteID, dir, request, next st
 	return err
 }
 
+// ScanPages makes each validated page usable by every center. Only the
+// complete listing may prune missing catalog entries.
+func (c Catalog) ScanPages(ctx context.Context, site store.Site, client openlist.Client, dir, request string, visit func([]store.File) error) error {
+	old, err := c.DB.Directory(ctx, site.ID, dir)
+	if err != nil {
+		return err
+	}
+	prev := ""
+	if old.Snapshot != nil {
+		prev = *old.Snapshot
+	}
+	generation := events.ID()
+	count := 0
+	seen := map[string]bool{}
+	_, err = client.ListPages(ctx, dir, true, func(page int, items []openlist.Item, total int) error {
+		if count+len(items) > total {
+			return openlist.ErrUpstream
+		}
+		batch, err := mapItems(dir, items, seen)
+		if err != nil {
+			return err
+		}
+		for start := 0; start < len(batch); {
+			end := min(len(batch), start+512)
+			if start == 0 && page == 1 {
+				end = min(len(batch), 96)
+			}
+			part := batch[start:end]
+			next := events.ID()
+			if err = c.DB.PublishScanPage(ctx, site, dir, prev, next, generation, part, total); err != nil {
+				return err
+			}
+			prev = next
+			count += len(part)
+			if err = visit(part); err != nil {
+				return err
+			}
+			start = end
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if err = c.DB.FinishScan(ctx, site, dir, prev, generation, count); err != nil {
+		return err
+	}
+	return c.publishState(ctx, site.ID, dir, request, generation)
+}
+
 func (c Catalog) Refresh(ctx context.Context, site store.Site, client openlist.Client, dir, request string, force bool) error {
 	old, err := c.DB.Directory(ctx, site.ID, dir)
 	if err != nil {

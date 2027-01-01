@@ -199,16 +199,23 @@ for (const [title, path] of [
   ["音乐中心", "/音乐收藏"],
 ]) {
   test("scan and open " + title, async ({ page: p }) => {
+    const reads: string[] = [];
+    p.on("request", r => { if (r.method() === "GET") reads.push(r.url()); });
     await button(p, title).click();
     await button(p, "添加目录").click();
     await p.getByPlaceholder("/我的照片").fill(path);
     if (title === "视界影院")
       await p.locator("select[name=kind]").selectOption("movies");
+    const started = Date.now();
     await button(p, "添加并扫描").click();
     const first = p.locator(".collection button").first();
     await expect(first).toBeVisible({ timeout: 16000 });
     if (title === "时光相册") {
       await expect(first.locator("img")).toBeVisible();
+      await first.locator("img").evaluate((img:HTMLImageElement) => img.decode());
+      console.log("fixture photo add to first tile decoded ms", Date.now() - started);
+      expect(reads.some(u => u.includes("/thumbnail?") && u.includes("load=visible"))).toBeTruthy();
+      expect(reads.filter(u => /\/files\/[^/?]+$/.test(u))).toHaveLength(0);
       const grid = p.locator(".collection.photos");
       await expect(grid).toHaveAttribute("data-count", "100");
       const initial = await first.getAttribute("data-photo");
@@ -216,8 +223,14 @@ for (const [title, path] of [
       await grid.evaluate(el => el.parentElement!.scrollTop = el.scrollHeight);
       await expect(grid).toHaveAttribute("data-count", "200");
       await expect(first).not.toHaveAttribute("data-photo", initial!);
+      const initialURL = reads.find(u=>u.includes("/thumbnail?"));
+      const before = reads.filter(u=>u===initialURL).length;
+      const returning = Date.now();
       await grid.evaluate(el => el.parentElement!.scrollTop = 0);
       await expect(first).toHaveAttribute("data-photo", initial!);
+      await first.locator("img").evaluate((img:HTMLImageElement) => img.decode());
+      console.log("fixture warm return to decoded tile ms", Date.now()-returning);
+      expect(reads.filter(u=>u===initialURL)).toHaveLength(before);
       expect(
         (await p.locator(".collection button").nth(4).boundingBox())!.y,
       ).toEqual((await first.boundingBox())!.y);
@@ -246,7 +259,22 @@ for (const [title, path] of [
     if (title === "图书中心") {
       await p.getByText("旅行笔记", { exact: true }).click();
       await expect(p.locator(".reader")).toContainText("山谷");
+      const reader = p.locator(".reader");
+      await button(p, "沉浸阅读").click();
+      await expect(reader).toHaveClass(/is-focus/);
+      await button(p, "下一页").click();
+      await expect.poll(() => reader.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+      await p.keyboard.press("ArrowLeft");
+      await expect.poll(() => reader.evaluate(el => el.scrollLeft)).toBe(0);
+      await p.keyboard.press("ArrowRight");
+      await button(p, "退出沉浸").click();
+      await button(p, "切换滚动").click();
+      await expect.poll(() => reader.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+      await button(p, "切换分页").click();
+      await expect.poll(() => reader.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+      const saving = p.waitForRequest(r => r.method() === "PUT" && r.url().endsWith("/progress"));
       await button(p, "保存进度").click();
+      expect((await saving).postDataJSON().offset).toBeGreaterThan(0);
       await expect(p.getByText("已保存进度")).toBeVisible();
       await button(p, "书签").click();
       await p.getByPlaceholder("备注（可选）").fill("沿途记录");
@@ -272,19 +300,38 @@ for (const [title, path] of [
       await expect(p.getByText(/不支持的规则 ·/)).toBeVisible();
       await p.keyboard.press("Escape");
       await p.getByText("旅行笔记", { exact: true }).click();
-    } else await first.click();
+      await expect.poll(() => reader.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+    } else {
+      if (title === "音乐中心") await expect(first.locator(".music-cover img")).toBeVisible();
+      await first.click();
+    }
     if (title === "时光相册")
       await expect(p.locator(".preview img")).toBeVisible();
     if (title === "图书中心")
       await expect(p.locator(".reader,.pdf canvas").first()).toBeVisible();
     if (title === "音乐中心") {
       await expect(p.locator(".audio-bar")).toBeVisible();
+      await expect(p.locator(".mini-art img")).toBeVisible();
       await button(p, "当前播放队列").click();
       await button(p, "顺序播放").click();
       await expect(button(p, "列表循环")).toBeVisible();
       await p.keyboard.press("Escape");
       await button(p, "歌词").click();
       await expect(p.getByText("暂无歌词")).toBeVisible();
+      expect(reads.some(u => u.includes("lyrics?source=online"))).toBeFalsy();
+      await p.route("**/lyrics?source=online", route => route.fulfill({json:{data:{
+        source:"lrclib", lines:[{startMs:0,text:"湖面"},{startMs:5000,text:"远山"}]
+      }}}));
+      p.once("dialog", d => d.accept());
+      await p.getByLabel("自动联网补词").check();
+      await expect(button(p,"湖面")).toBeVisible();
+      await p.locator(".audio-bar audio").evaluate((audio:HTMLAudioElement) => {
+        audio.pause();
+        Object.defineProperty(audio,"currentTime",{value:6,configurable:true});
+        audio.dispatchEvent(new Event("timeupdate"));
+      });
+      await expect(button(p,"远山")).toHaveAttribute("aria-current","true");
+      await p.getByLabel("自动联网补词").uncheck();
       await p.keyboard.press("Escape");
       await p.locator(".library-card>.icon").first().click();
       await p.getByPlaceholder("歌单名称").fill("旅行");
@@ -1325,6 +1372,11 @@ test("unified 4-platform media centers UI, command palette & responsive layouts"
   await p.getByRole("tab", { name: /全部歌曲/ }).click();
   await expect(p.locator(".collection.music .music-row").first()).toBeVisible();
 
+  await p.getByRole("tab", { name: /按文件夹/ }).click();
+  await p.locator(".music-center-wrap .indexed-row").first().click();
+  await expect(button(p,"播放全部")).toBeVisible();
+  await p.keyboard.press("Escape");
+
   // 3. Cinema Center: Spotlight hero, virtualized poster wall & poster-hero details sheet
   await button(p, "视界影院").click();
   await expect(p.locator(".cinema-hero")).toBeVisible();
@@ -1332,6 +1384,8 @@ test("unified 4-platform media centers UI, command palette & responsive layouts"
   await button(p, "影片详情").click();
   await expect(p.locator(".film-detail-hero")).toBeVisible();
   await p.keyboard.press("Escape");
+  await p.getByLabel("媒体目录").selectOption("category:all");
+  await expect(p.locator(".collection.movies .library-card").first()).toBeVisible();
 
   // 4. Photos Center: granularity segmented control (Day / Month / Year) + Radix density slider
   await button(p, "时光相册").click();
@@ -1344,6 +1398,13 @@ test("unified 4-platform media centers UI, command palette & responsive layouts"
   await button(p, "按日").click();
   await expect(button(p, "按日")).toHaveAttribute("aria-pressed", "true");
 
+  await button(p, "相册文件夹").click();
+  await expect(p.getByRole("dialog").locator(".indexed-row").first()).toBeVisible();
+  await p.keyboard.press("Escape");
+  await button(p,"管理目录").click();
+  await expect(p.getByLabel(/相册省流浏览/)).toBeVisible();
+  await p.keyboard.press("Escape");
+
   // 5. Books Center: virtualized cloth hardcover spines & 3-theme PlainReader
   await button(p, "图书中心").click();
   const docsLib = p
@@ -1354,6 +1415,8 @@ test("unified 4-platform media centers UI, command palette & responsive layouts"
   await expect(docsLib).toBeAttached();
   const docsVal = await docsLib.getAttribute("value");
   if (docsVal) await p.getByLabel("媒体目录").selectOption(docsVal);
+  await button(p,"文本").click();
+  await expect(button(p,"文本")).toHaveAttribute("aria-pressed","true");
   await expect(p.locator(".collection.books .book-cover").first()).toBeVisible();
   await p.getByText("旅行笔记", { exact: true }).click();
   await expect(p.locator(".reader")).toBeVisible();

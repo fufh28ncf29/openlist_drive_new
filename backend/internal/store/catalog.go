@@ -53,7 +53,26 @@ func (s *Store) Directory(ctx context.Context, site, dir string) (Directory, err
 // initial items immediately while remaining pages continue loading in the background.
 // It marks complete=0 and never deletes existing entries until a full Publish completes.
 func (s *Store) PublishPartial(ctx context.Context, site Site, dir, next string, entries []File, estimatedTotal int) error {
+	return s.publishBatch(ctx, site, dir, nil, next, next, entries, estimatedTotal)
+}
+
+// PublishScanPage preserves the catalog IDs on conflict. Do not invalidate a
+// newer directory generation or delete missing rows on a partial response.
+func (s *Store) PublishScanPage(ctx context.Context, site Site, dir, prev, next, generation string, entries []File, total int) error {
+	return s.publishBatch(ctx, site, dir, &prev, next, generation, entries, total)
+}
+
+func (s *Store) publishBatch(ctx context.Context, site Site, dir string, prev *string, next, generation string, entries []File, estimatedTotal int) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
+		if prev != nil {
+			var current string
+			if err := tx.QueryRow("SELECT COALESCE((SELECT snapshot FROM directories WHERE site=? AND path=?),'')", site.ID, dir).Scan(&current); err != nil {
+				return err
+			}
+			if current != *prev {
+				return ErrRevision
+			}
+		}
 		s.art = nil
 		var exists int
 		if err := tx.QueryRow("SELECT 1 FROM sites WHERE id=? AND rev=?", site.ID, site.Rev).Scan(&exists); err != nil {
@@ -72,13 +91,15 @@ func (s *Store) PublishPartial(ctx context.Context, site Site, dir, next string,
 		stmt, err := tx.Prepare(`INSERT INTO files(id,site,parent,path,name,kind,size,modified,snapshot) VALUES(?,?,?,?,?,?,?,?,?)
  ON CONFLICT(site,path) DO UPDATE SET
  rev=files.rev+(files.kind<>excluded.kind OR files.size IS NOT excluded.size OR files.modified IS NOT excluded.modified),
- kind=excluded.kind,size=excluded.size,modified=excluded.modified,snapshot=excluded.snapshot`)
+ kind=excluded.kind,size=excluded.size,modified=excluded.modified,snapshot=excluded.snapshot RETURNING id,rev`)
 		if err != nil {
 			return err
 		}
 		defer stmt.Close()
-		for _, f := range entries {
-			if _, err = stmt.Exec(f.ID, site.ID, dir, f.Path, f.Name, f.Kind, f.Size, f.Modified, next); err != nil {
+		for i := range entries {
+			f := &entries[i]
+			f.Site = site.ID
+			if err = stmt.QueryRow(f.ID, site.ID, dir, f.Path, f.Name, f.Kind, f.Size, f.Modified, generation).Scan(&f.ID, &f.Rev); err != nil {
 				return err
 			}
 		}
@@ -90,6 +111,16 @@ func (s *Store) PublishPartial(ctx context.Context, site Site, dir, next string,
 // Compare both the account revision and the previous directory generation.
 // A late scan can never overwrite a newer successful publication.
 func (s *Store) Publish(ctx context.Context, site Site, dir, previous, next string, entries []File) error {
+	return s.publish(ctx, site, dir, previous, next, entries, len(entries), false)
+}
+
+// FinishScan only closes an uninterrupted generation. Its pages already
+// contain the final rows, so no second upsert pass is necessary.
+func (s *Store) FinishScan(ctx context.Context, site Site, dir, previous, next string, count int) error {
+	return s.publish(ctx, site, dir, previous, next, nil, count, true)
+}
+
+func (s *Store) publish(ctx context.Context, site Site, dir, previous, next string, entries []File, count int, strict bool) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		s.art = nil
 		var current string
@@ -98,11 +129,11 @@ func (s *Store) Publish(ctx context.Context, site Site, dir, previous, next stri
 		if err != nil {
 			return err
 		}
-		if wasComplete != 0 && current != previous {
+		if (strict || wasComplete != 0) && current != previous {
 			return ErrRevision
 		}
 		_, err = tx.Exec(`INSERT INTO directories(site,path,snapshot,updated,count,complete) VALUES(?,?,?,?,?,1)
- ON CONFLICT(site,path) DO UPDATE SET snapshot=excluded.snapshot,updated=excluded.updated,count=excluded.count,complete=1`, site.ID, dir, next, time.Now().UTC().Format(time.RFC3339Nano), len(entries))
+ ON CONFLICT(site,path) DO UPDATE SET snapshot=excluded.snapshot,updated=excluded.updated,count=excluded.count,complete=1`, site.ID, dir, next, time.Now().UTC().Format(time.RFC3339Nano), count)
 		if err != nil {
 			return err
 		}
@@ -174,7 +205,9 @@ func (s *Store) Query(ctx context.Context, q Query) ([]File, string, error) {
 		}
 		where = "WHERE site=? AND instr(path,?)=1 AND instr(lower(name),lower(?))>0"
 		args = []any{q.Site, strings.TrimSuffix(q.Dir, "/") + "/", q.Text}
-		if q.Kind != "" {
+		if q.Kind == "reading" {
+			where += " AND (kind='book' OR (kind='document' AND lower(substr(name,-4)) IN ('.pdf','.txt')) OR (kind='document' AND lower(substr(name,-3))='.md'))"
+		} else if q.Kind != "" {
 			where += " AND kind=?"
 			args = append(args, q.Kind)
 		}
@@ -288,4 +321,27 @@ func (s *Store) ForgetMount(ctx context.Context, site, mount string) error {
 		_, err := tx.Exec("UPDATE sites SET catalog_rev=catalog_rev+1 WHERE id=?", site)
 		return err
 	})
+}
+
+// VideoLabels resolves original names and favorite status once for a filtered
+// cinema query, even if a series has hundreds of individual files.
+func (s *Store) VideoLabels(ctx context.Context, site string) (map[string]File, error) {
+	if err := s.acquire(ctx); err != nil {
+		return nil, err
+	}
+	defer func() { <-s.gate }()
+	rows, err := s.query(columns+"WHERE site=? AND kind='video'", site)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]File{}
+	for rows.Next() {
+		f, err := readFile(rows)
+		if err != nil {
+			return nil, err
+		}
+		out[f.ID] = f
+	}
+	return out, rows.Err()
 }

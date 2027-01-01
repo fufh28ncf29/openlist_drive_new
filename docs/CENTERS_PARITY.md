@@ -1,0 +1,52 @@
+# 四个中心的操作对照与验收
+
+2026-12-31　New 基线 `d7421df`，本轮工作分支 `feat/glass-centers-streaming`。已发布的 device.15 不含这些改动。表中“有入口”描述代码可达性，自动化与真机证据另列。
+
+对照 [Glass 源码](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/LICENSE) 的 Windows 页面、事件处理与 [共享阅读器](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/shared/book-reader/glass-reader.html)。界面和命令在共用的 React 页面实现，业务逻辑在 Go。沿用项目已引入的 [foliate-js 副本](../frontend/public/book-reader/NOTICE.txt)，来自 Glass 的 `shared/book-reader/`，MIT，原引擎文件未改动。OpenList、FFmpeg、mpv 沿用项目既有集成。新增代码未引入第二套数据库或另一份平台专属媒体库。
+
+## 操作入口
+
+| Glass 页面 | New 可执行的操作 | 仍需注意 |
+| --- | --- | --- |
+| 所有中心 | [添加目录、浏览云端、上级、选择此目录、管理、移除、重新扫描、取消、搜索、临时全盘索引](../frontend/src/centers/SourceTools.tsx) | 全盘来自文件管理已索引内容。移除库仅移除该库及其关联记录，保留云端原件。分组或范围变化时重新查询。 |
+| [时光相册](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/windows/src/OpenListDrive.App/Views/PhotosPage.xaml) | [目录库与群晖来源、文件夹与全部照片、日/月/年、拖动时间轴、跳到年月、回忆与月份精选、密度及双指缩放](../frontend/src/centers/PhotoCenterView.tsx) | 当年照片不计入往年今日。默认用已有拍摄时间，缺失时暂用修改时间。群晖来源走 DSM 接口，独立于 OpenList 目录扫描。 |
+| [相册操作](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/windows/src/OpenListDrive.App/Views/PhotosPage.xaml.cs) | [按名称、相机或目录搜索，照片、视频、收藏、实况、位置及隐藏筛选，多选、收藏、隐藏、读取 EXIF](../frontend/src/LibraryTools.tsx)。[前后切换、播放、放大、缩小、适应、重置、旋转、下载原件、EXIF、坐标和地图](../frontend/src/Media.tsx) | 地图需明确确认后才将坐标交给 OpenStreetMap。缺 EXIF 需先按需读取。不同系统的外链、实况和 HEIC 解码需逐端验证。 |
+| [音乐](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/windows/src/OpenListDrive.App/Views/MusicPage.xaml) | [歌曲、专辑、歌手、文件夹、分组曲目、沉浸歌词、队列、歌单](../frontend/src/centers/MusicCenterView.tsx)。[上/下一首、暂停、定位、随机、顺序、列表循环、单曲循环、歌词源、逐行定位和 250 ms 偏移](../frontend/src/Music.tsx) | 分组先查完整库再分页。组内歌曲未载完时按钮标注“播放已加载歌曲”。封面优先同名图片及 cover、folder、front 等邻图，再按需读内嵌封面。没有封面资源时显示占位。 |
+| [图书](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/windows/src/OpenListDrive.App/Views/BooksPage.xaml) | [全部、电子书、PDF、漫画、文本、书名及作者、书源](../frontend/src/centers/BooksCenterView.tsx)。[文本和在线书的分页、滚动、章节、沉浸、滑动、点击两侧、方向键、书签、进度、章内检索](../frontend/src/Books.tsx) | PDF 沿用专用阅读器。CBR 可归类，当前引擎只直接解码 CBZ 漫画。文本没有跨章全文搜索。 |
+| [原版排版](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/shared/book-reader/glass-reader.html) | [目录、全文搜索、沉浸、单栏、双栏、滚动、字体、字号、行距、主题、选区批注、书签、进度](../frontend/src/FoliateReader.tsx)。[本地朗读、复制和导出 Markdown](../frontend/src/ReaderTools.tsx) | 朗读要求设备提供本地语音，笔记导出范围为已加载项。嵌入式 WebView 的文件保存、语音和选区事件需实测。 |
+| [影院](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/windows/src/OpenListDrive.App/Views/CinemaPage.xaml) | [全部已选目录、电影、剧集、动漫、个人视频、片名及原文件名、精选、立即播放、详情、选集、继续观看、未看、已看、收藏筛选](../frontend/src/centers/CinemaCenterView.tsx) | 跨目录浏览时回到具体目录执行扫描与写回。继续观看只显示未完成且未标为已看的记录。 |
+| [影片管理](https://github.com/fufh28ncf29/OpenListDrive-Glass/blob/5c914e6d1530fe77a739ac232c4418fc31abea41/windows/src/OpenListDrive.App/Views/CinemaPage.xaml.cs) | [命名与刮削、TMDB/Bangumi 等来源设置、手动匹配片名/年份/外部 ID、编辑锁定、标记已看、补齐 NFO 和海报](../frontend/src/Cinema.tsx) | 个人视频不开放在线匹配，已有海报无需探测视频。写回需明确点击。手动候选依赖在线服务，未验证真实密钥。 |
+
+## 数据、流量和界面
+
+- [文件目录表](../backend/internal/store/catalog.go) 与 [扩展记录](../backend/internal/store/records.go) 都在同一个 `drive.db`。文件 ID、版本、目录索引为共享基础。相册、书签、影片和播放进度仍有各自的扩展记录。按站点与库隔离，缩略图 JPEG 是能清理的缓存文件。
+- [目录扫描](../backend/internal/index/index.go) 逐页发布，完整枚举成功后才清理过期记录。[相册增量扫描](../backend/internal/transport/httpapi/photo_scan.go) 不逐张下载原图。首批照片不等到固定数量。选择照片读 EXIF，或在“管理目录”明确启动完整元数据任务。音乐标签、EPUB 资料与电影侧车仍需独立读取。
+- [预览请求](../backend/internal/transport/httpapi/preview.go) 随可见范围发起和取消，缓存键含身份、版本和像素边长。动态生成最多两项，定期检查磁盘用量，超过 256 MiB 时清到约 224 MiB。普通模式可能按需读取可见原图。管理目录里的“相册省流浏览”限制单次照片预览读取为 128 KiB，关闭自动视频截帧，代价是部分文件没有小图。
+- [相册查询](../backend/internal/transport/httpapi/photo_window.go) 复用一个已排序快照。同一相册切换筛选时直接使用内存中的有序记录。扫描中将已提交的增量按 ID 合并，首读、换库、扫描收尾和手动更改后重新读取。缩小网格可复用同一身份和版本下较大的 JPEG，命中缓存的请求不用排队等待远端读取。重排时用文件对应的相册条目 ID 找回滚动位置。内存命中的缩略图跳过冷请求延时。
+- 联网补词默认关闭。歌词面板明确确认后，优先本地歌词，无结果再向 LRCLIB、网易云或 QQ 音乐发送歌曲查询信息。未用真实曲库向外部服务发请求。
+- 四端复用一套页面。主操作保留添加目录，低频操作归入来源管理。触控按钮增大，焦点环和减少动态效果生效。是否比 Glass 更顺手需保留同设备对照，不能用构建成功代替。
+
+## 可重复验收
+
+在 backend 运行 `DRIVE_LARGE_ALBUM=1 go test -v -run 'TestLargeAlbumBeforeLastPage|TestVisiblePreviewUsesProviderAndDisk|TestLitePreviewNeverRetriesFullOriginal' ./internal/runtime`。在 frontend 按 [联调工作流](../.github/workflows/embedded.yml) 安装依赖，执行 `npm run typecheck` 和 `npm test`。浏览器样本由 [fixture.mjs](../frontend/dev/fixture.mjs) 提供。
+
+### [PR #15](https://github.com/fufh28ncf29/openlist_drive_new/pull/15) 的自动化结果
+
+测试提交 [f9b687c](https://github.com/fufh28ncf29/openlist_drive_new/commit/f9b687c37c5ee322de9b94edd3f02db1b937338f)，以下时间是一次 CI 样本，不代表 NAS 网速或四端设备承诺。
+
+| 测量 | 观测值 | 边界 |
+| --- | --- | --- |
+| [后端模拟站点](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52992794173) | 故意卡住第 2 页，约 330 ms 时已可查询 1,000 项，首屏取 100 条 | 从发起扫描算起，测的是接口，不含图像解码 |
+| 增量枚举与热查询 | 共 20,000 条，原图读取 0 次。热查询 20 页共 2,000 条约 38 ms | 只统计枚举，浏览所需的预览请求另计。连续分页复用排序快照 |
+| [Chromium 实际解码](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52992794191) | 测试目录 254 张，从点击添加到首个可见图解码 840 ms。滚回顶部到缓存图解码 201 ms | 本地模拟文件，含浏览器自动化等待。不是两万张真实照片滑动帧率 |
+| 端到端回归 | 官方 OpenList 主机 3 项、隔离样本 32 项通过 | 包括海报不探测视频、真实多页 TXT 重开非首页、列表与播放条封面、模拟在线歌词随时间切换、来源及分组入口、390 px 横向溢出检查 |
+| [平台适配](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52992794199) 与 [媒体集成](https://github.com/fufh28ncf29/openlist_drive_new/actions/runs/52992794172) | Windows、macOS Intel、Ubuntu 的适配检查和媒体工作流通过 | 无四端签名、构建、安装或真实账号测试 |
+
+本轮曾复现目录收尾长事务超时、封面层截获队列按钮、已有海报仍请求缩略图、模式切换后读书进度回首页。对应测试和修复保留在工作分支中。
+
+## 实机验收和回退
+
+1. 低带宽 NAS 放入至少两万张混合媒体，记录首个可用目录、首张解码、持续快滑和回滚的请求字节、缓存命中率与掉帧。用空缓存和热缓存各跑一遍。普通与省流模式分别测量。
+2. 依次阻塞相册第 2 页和第 3 页，添加另外三个中心并播放、阅读，取消相册后重启。确认已发现的内容仍可用，原文件无变化。覆盖同站点重叠目录、多站点、断网和登出。
+3. 用设备上的真实文件核对封面变更、时间偏移、歌词服务失败、CBZ 和 EPUB 批注、离线语音、后台锁屏、播放器及触控手势。保留四端截图和测量记录。
+4. 保留旧客户端与数据备份。回退本组提交即可撤销页面和路由，未新增数据库迁移。清理预览缓存不需要删除 drive.db，已写回云端的操作需按原文件备份恢复。

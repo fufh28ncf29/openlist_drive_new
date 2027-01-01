@@ -6,6 +6,7 @@ import (
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/store"
 	"strconv"
 	"testing"
+	"time"
 )
 
 func TestPairScope(t *testing.T) {
@@ -59,5 +60,25 @@ func TestLargeAlbumAcrossPages(t *testing.T) {
 	}
 	if len(out) != 10000 || live != 1 {
 		t.Fatal(len(out), live)
+	}
+}
+
+func TestSnapshotMergeReordersAndKeepsOldReader(t *testing.T) {
+	old := Snapshot([]Asset{
+		{Photo: Photo{ID: "a", Taken: time.Unix(2, 0)}, Name: "legacy.jpg"},
+		{Photo: Photo{ID: "b", Taken: time.Unix(3, 0)}},
+	})
+	next := Merge(old, map[string]Photo{
+		"b": {ID: "b", Taken: time.Unix(1, 0), Hidden: true},
+		"c": {ID: "c", Taken: time.Unix(2, 0)},
+	})
+	if len(next) != 3 || next[0].ID != "c" || next[1].ID != "a" || next[2].ID != "b" {
+		t.Fatal("incorrect ordering or duplicate on update")
+	}
+	if old[0].ID != "b" || old[0].Hidden || len((Filter{}).SelectSorted(next)) != 2 {
+		t.Fatal("previous response mutated or hidden item leaked")
+	}
+	if hits := (Filter{Query: "LEGACY"}).SelectSorted(next); len(hits) != 1 || hits[0].ID != "a" {
+		t.Fatal("legacy asset name not searchable")
 	}
 }

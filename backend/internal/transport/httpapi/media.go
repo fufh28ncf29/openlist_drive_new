@@ -141,12 +141,20 @@ func (s *server) mediaRequest(w response, r *http.Request, p []string, key strin
 	}
 	if p[0] == "files" {
 		edge, err := strconv.Atoi(q.Get("edge"))
-		if err != nil || edge < 64 || edge > 2048 || !queryOK(q, "edge, format") {
+		if err != nil || edge < 64 || edge > 2048 || !queryOK(q, "edge, format, load") {
 			w.fail(400, "invalid_request")
 			return
 		}
 		if q.Has("format") && q.Get("format") != "jpeg" {
 			workError(w, tools.ErrUnavailable)
+			return
+		}
+		if q.Has("load") && !allowed("visible, lite", q.Get("load")) {
+			w.fail(400, "invalid_request")
+			return
+		}
+		if q.Get("load") == "visible" && (f.Kind == "photo" || f.Kind == "audio") || q.Get("load") == "lite" && f.Kind == "photo" {
+			s.visiblePreview(w, r, f, edge)
 			return
 		}
 		var id string

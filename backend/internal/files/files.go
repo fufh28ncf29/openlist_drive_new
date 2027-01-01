@@ -29,7 +29,7 @@ func Kind(name string) string {
 		return "video"
 	case ".flac", ".mp3", ".wav", ".aac", ".m4a", ".ogg":
 		return "audio"
-	case ".epub", ".mobi", ".azw3":
+	case ".epub", ".mobi", ".azw3", ".azw", ".kf8", ".fb2", ".cbz", ".cbr", ".markdown":
 		return "book"
 	case ".pdf", ".txt", ".md", ".docx", ".xlsx":
 		return "document"

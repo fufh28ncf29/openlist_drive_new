@@ -84,6 +84,10 @@ type Library struct {
 	Last  *time.Time `json:"lastScanAt,omitempty"`
 }
 type Photo struct {
+	FileName string      `json:"fileName,omitempty"`
+	FileRev  string      `json:"fileRev,omitempty"`
+	FileSize *string     `json:"fileSize,omitempty"`
+	Folder   string      `json:"folder,omitempty"`
 	ID       string      `json:"id"`
 	Rev      string      `json:"rev"`
 	Library  string      `json:"libraryId"`
@@ -157,6 +161,7 @@ func Pair(lib string, items []Source, old map[string]Asset) []Asset {
 		}
 		f, m := item.File, item.Metadata
 		p := Photo{ID: lib + "." + f.ID, Library: lib, File: f.ID, Kind: "still", Width: m.Width, Height: m.Height, Duration: m.Duration, Tags: []string{}, Rev: "1"}
+		p.FileName, p.FileRev, p.FileSize, p.Folder = f.Name, f.Rev, f.Size, path.Dir(f.Path)
 		if f.Kind == "video" {
 			p.Kind = "video"
 		}
@@ -192,23 +197,92 @@ func Pair(lib string, items []Source, old map[string]Asset) []Asset {
 type Filter struct {
 	From, To    time.Time
 	Kind, Query string
+	Folder      string
+	Located     bool
 	Hidden      bool
 	Favorite    *bool
 	Tags        []string
 }
 
+// Snapshot includes hidden items so a filter change needs no database read.
+func Snapshot(all []Asset) []Photo {
+	rows := make([]Photo, len(all))
+	for i, a := range all {
+		rows[i] = a.Photo
+		if rows[i].FileName == "" {
+			rows[i].FileName = a.Name
+		}
+	}
+	sort.Slice(rows, func(i, j int) bool { return newer(rows[i], rows[j]) })
+	return rows
+}
+
+func newer(a, b Photo) bool {
+	if a.Taken.Equal(b.Taken) {
+		return a.ID > b.ID
+	}
+	return a.Taken.After(b.Taken)
+}
+
+// Merge only sorts the changes. Do not reuse the old slice's backing array:
+// an earlier HTTP response may still be encoding it.
+func Merge(rows []Photo, changes map[string]Photo) []Photo {
+	if len(changes) == 0 {
+		return rows
+	}
+	delta := make([]Photo, 0, len(changes))
+	for _, p := range changes {
+		delta = append(delta, p)
+	}
+	sort.Slice(delta, func(i, j int) bool { return newer(delta[i], delta[j]) })
+	out := make([]Photo, 0, len(rows)+len(delta))
+	for _, p := range rows {
+		if _, replaced := changes[p.ID]; replaced {
+			continue
+		}
+		for len(delta) > 0 && newer(delta[0], p) {
+			out = append(out, delta[0])
+			delta = delta[1:]
+		}
+		out = append(out, p)
+	}
+	return append(out, delta...)
+}
+
 func (q Filter) Select(all []Asset) []Photo {
+	return q.SelectSorted(Snapshot(all))
+}
+
+func (q Filter) SelectSorted(all []Photo) []Photo {
+	if q.From.IsZero() && q.To.IsZero() && q.Kind == "" && q.Folder == "" && !q.Located && q.Favorite == nil && q.Query == "" && len(q.Tags) == 0 {
+		same := true
+		for i := range all {
+			if all[i].Hidden != q.Hidden {
+				same = false
+				break
+			}
+		}
+		if same {
+			return all
+		}
+	}
+	needle := strings.ToLower(q.Query)
 	out := []Photo{}
 	for _, a := range all {
 		if a.Hidden != q.Hidden || q.Favorite != nil && a.Favorite != *q.Favorite || q.Kind != "" && q.Kind != a.Kind || a.Taken.Before(q.From) || !q.To.IsZero() && !a.Taken.Before(q.To) {
 			continue
 		}
-		text := a.Name + " " + strings.Join(a.Tags, " ")
-		if a.Exif != nil {
-			text += " " + a.Exif.Model + " " + a.Exif.Lens
-		}
-		if q.Query != "" && !strings.Contains(strings.ToLower(text), strings.ToLower(q.Query)) {
+		if q.Folder != "" && a.Folder != q.Folder || q.Located && (a.Exif == nil || a.Exif.Latitude == nil || a.Exif.Longitude == nil) {
 			continue
+		}
+		if needle != "" {
+			text := a.FileName + " " + a.Folder + " " + strings.Join(a.Tags, " ")
+			if a.Exif != nil {
+				text += " " + a.Exif.Model + " " + a.Exif.Lens
+			}
+			if !strings.Contains(strings.ToLower(text), needle) {
+				continue
+			}
 		}
 		ok := true
 		for _, tag := range q.Tags {
@@ -225,16 +299,9 @@ func (q Filter) Select(all []Asset) []Photo {
 			}
 		}
 		if ok {
-			out = append(out, a.Photo)
+			out = append(out, a)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool {
-		a, b := out[i], out[j]
-		if a.Taken.Equal(b.Taken) {
-			return a.ID > b.ID
-		}
-		return a.Taken.After(b.Taken)
-	})
 	return out
 }
 

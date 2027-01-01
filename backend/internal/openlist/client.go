@@ -69,6 +69,7 @@ type Item struct {
 	Directory bool       `json:"is_dir"`
 	Modified  *time.Time `json:"modified"`
 	Sign      string     `json:"sign"`
+	Thumb     string     `json:"thumb"`
 }
 
 func (c Client) call(ctx context.Context, path string, body, target any) error {
@@ -258,6 +259,20 @@ func (c Client) ListPages(ctx context.Context, dir string, refresh bool, onPage 
 // Force OpenList's same-origin proxy. Never fetch an arbitrary raw_url or
 // forward credentials to a redirect target.
 func (c Client) Stream(ctx context.Context, path, span string) (*http.Response, error) {
+	return c.stream(ctx, path, span, false)
+}
+
+// Preview prefers a provider thumbnail on this exact origin. Never expose
+// signed paths to the WebView or send a token to a supplied URL.
+func (c Client) Preview(ctx context.Context, path string, lite bool) (*http.Response, error) {
+	span := ""
+	if lite {
+		span = "bytes=0-131071"
+	}
+	return c.stream(ctx, path, span, true)
+}
+
+func (c Client) stream(ctx context.Context, path, span string, preview bool) (*http.Response, error) {
 	if c.DAV {
 		return c.davStream(ctx, path, span)
 	}
@@ -271,6 +286,20 @@ func (c Client) Stream(ctx context.Context, path, span string) (*http.Response, 
 	target, err := url.Parse(c.Base)
 	if err != nil {
 		return nil, ErrUpstream
+	}
+	if preview && info.Thumb != "" {
+		u, err := target.Parse(info.Thumb)
+		if err == nil && u.Scheme == target.Scheme && u.Host == target.Host && u.User == nil && !strings.Contains(u.Path, "..") {
+			req, err := http.NewRequestWithContext(ctx, "GET", u.String(), nil)
+			if err == nil {
+				if res, err := upstream.Do(req); err == nil {
+					if res.StatusCode == http.StatusOK && res.ContentLength <= 2<<20 && strings.HasPrefix(res.Header.Get("Content-Type"), "image/") {
+						return res, nil
+					}
+					res.Body.Close()
+				}
+			}
+		}
 	}
 	target.Path += "/p" + path
 	q := url.Values{"force": {"1"}, "d": {"1"}}

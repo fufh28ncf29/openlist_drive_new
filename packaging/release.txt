@@ -1,1 +1,1 @@
-2026-12-31 • All four clients • Windows x64 on-demand files, verified space release, local edit protection and multi-root restart • PR #14
+2027-01-01 • All four clients • Incremental album snapshots, thumbnail cache reuse and Glass media center controls • PR #15

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { CalendarDays, Search, Heart, EyeOff, Check, X } from "lucide-react";
 import { IconButton, Modal } from "./ui";
-import { url, write } from "./api";
+import { url, write, waitJob, type Job } from "./api";
 import { usePages, useWork, refresh } from "./workspace";
 import type { Item, Kind } from "./Center";
 export type Period = {
@@ -14,6 +14,7 @@ export const periodName = (p: Period) =>
   new Date(p.start).toLocaleDateString("zh-CN", {
     year: "numeric",
     month: "long",
+    day: Date.parse(p.end) - Date.parse(p.start) < 2*86400000 ? "numeric" : undefined,
   });
 export function Timeline({
   library,
@@ -81,14 +82,17 @@ export function Filters({
   const options =
     kind === "photos"
       ? [
+          ["anniversary", "那年今日"],
           ["still", "照片"],
           ["live", "实况"],
+          ["located", "有位置信息"],
           ["video", "视频"],
           ["favorite", "已收藏"],
           ["hidden", "已隐藏"],
         ]
       : kind === "movies"
         ? [
+            ["resume", "继续观看"],
             ["seen", "已看"],
             ["new", "未看"],
             ["favorite", "已收藏"],
@@ -104,7 +108,7 @@ export function Filters({
       >
         <input
           type="search"
-          placeholder="搜媒体"
+          placeholder={{ photos: "照片、相机或目录", music: "歌名、歌手或专辑", books: "书名或作者", movies: "片名或文件名" }[kind]}
           aria-label="搜索当前媒体库"
           value={text}
           onChange={(e) => {
@@ -171,6 +175,12 @@ export function PhotoActions({
         <EyeOff size={16} />
         {hidden ? "恢复显示" : "隐藏"}
       </button>
+      <button className="btn" disabled={busy} onClick={() => void run(async () => {
+        const task = await write<Job>("/photos/metadata", { mode: "exif", photoIds: items.map(item => item.id) });
+        await waitJob(task);
+        refresh("center", "pages");
+        clear();
+      })}>读取 EXIF</button>
       <IconButton icon={X} label="取消选择" onClick={clear} />
       {status}
     </>

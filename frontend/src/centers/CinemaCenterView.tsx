@@ -51,6 +51,8 @@ export function CinemaCenterView({
     );
   }, [items, searching]);
 
+  const resume = useMemo(() => items.filter(v => v.resume)
+    .sort((a, b) => b.resume!.updatedAt.localeCompare(a.resume!.updatedAt)).slice(0, 12), [items]);
   // Continue / Unwatched quick shelf (only when > 3 items and not filtering)
   const unwatched = useMemo(() => {
     if (searching || items.length < 4) return [];
@@ -71,7 +73,7 @@ export function CinemaCenterView({
     observer.observe(el);
     sync();
     return () => observer.disconnect();
-  }, [hero?.id, unwatched.length]);
+  }, [hero?.id, unwatched.length, resume.length]);
 
   const gap = width < 600 ? 12 : 18;
   const minCard = width < 480 ? 132 : width < 900 ? 154 : 172;
@@ -179,6 +181,22 @@ export function CinemaCenterView({
         </section>
       )}
 
+      {resume.length > 0 && (
+        <section className="cinema-shelf" aria-label="继续观看">
+          <div className="cinema-shelf-head"><h3>继续观看</h3></div>
+          <div className="cinema-shelf-row">
+            {resume.map(v => <button key={v.id} className="cinema-shelf-card"
+              onClick={() => play({ ...v, fileId: v.resume!.fileId })}>
+              <span className="cinema-shelf-art">
+                {v.posterId ? <LibraryThumb file={{ id:v.posterId, kind:"photo", name:v.name || "海报" }} edge={256} /> : <Clapperboard size={24} />}
+              </span>
+              <strong className="truncate block">{v.name}</strong>
+              <small>播放至 {Math.floor(v.resume!.positionMs/60000)} 分 {Math.floor(v.resume!.positionMs/1000)%60} 秒</small>
+              {!!v.resume!.durationMs && <progress max={v.resume!.durationMs} value={v.resume!.positionMs} />}
+            </button>)}
+          </div>
+        </section>
+      )}
       {unwatched.length > 0 && (
         <section className="cinema-shelf" aria-label="待看片单">
           <div className="cinema-shelf-head">

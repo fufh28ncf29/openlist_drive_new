@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/index"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/jobs"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/media"
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/media/photos"
@@ -18,9 +19,9 @@ import (
 )
 
 const (
-	scanWorkers      = 4
+	scanWorkers      = 2
 	streamBatchSize  = 32
-	streamFlushEvery = 1200 * time.Millisecond
+	streamFlushEvery = 450 * time.Millisecond
 )
 
 type libraryScan struct {
@@ -51,6 +52,9 @@ func (s *server) flushPhotoStream(ctx context.Context, l photos.Library, jobID s
 		changes = append(changes, store.Change{Bucket: libBucket(l.Root.Site), ID: current.ID, Value: current})
 	}
 	err = s.Store.Batch(ctx, changes...)
+	if err == nil {
+		s.work.album.stage(l.ID, batch)
+	}
 	s.work.mu.Unlock()
 	if err != nil {
 		return err
@@ -58,7 +62,7 @@ func (s *server) flushPhotoStream(ctx context.Context, l photos.Library, jobID s
 	if totalCount > 0 {
 		s.libraryChanged(jobID, current, "upsert")
 	}
-	s.photosChanged(jobID, current)
+	s.notifyPhotos(jobID, current)
 	return nil
 }
 
@@ -95,6 +99,7 @@ func (s *server) executePhotos(ctx context.Context, env transfer.Env, t jobs.Tas
 		return err
 	}
 	initialEmpty := len(initialExisting) == 0
+	streamNew := initialEmpty || scan.Mode == "incremental"
 	oldMap := make(map[string]photos.Asset, len(initialExisting))
 	for _, a := range initialExisting {
 		oldMap[a.ID] = a
@@ -102,22 +107,26 @@ func (s *server) executePhotos(ctx context.Context, env transfer.Env, t jobs.Tas
 
 	var items []photos.Source
 	var unflushed []photos.Source
-	streamedCount := 0
+	streamedCount := len(initialExisting)
+	streamed := make(map[string]string)
 	lastFlush := time.Now()
 	err = s.walkLibraryDirs(ctx, env, l, t.Job.ID, report, func(_ string, dirFiles []store.File) error {
 		for _, f := range dirFiles {
 			if f.Kind == "photo" || f.Kind == "video" {
 				src := photos.Source{File: f}
 				items = append(items, src)
-				if initialEmpty {
+				if _, exists := oldMap[l.ID+"."+f.ID]; streamNew && !exists {
 					unflushed = append(unflushed, src)
 				}
 			}
 		}
-		// Only publish mid-walk when the library was empty so a failed re-scan
-		// directory walk preserves the previously committed album snapshot.
-		if initialEmpty && len(unflushed) > 0 && (len(unflushed) >= streamBatchSize || time.Since(lastFlush) >= streamFlushEvery) {
+		// Never replace an existing asset during enumeration. Only a successful
+		// full walk may remove rows or reconcile a cross-page Live Photo pair.
+		if streamNew && len(unflushed) > 0 && (streamedCount == len(initialExisting) || len(unflushed) >= streamBatchSize || time.Since(lastFlush) >= streamFlushEvery) {
 			paired := photos.Pair(l.ID, unflushed, nil)
+			for _, a := range paired {
+				streamed[a.ID] = a.Kind
+			}
 			streamedCount += len(paired)
 			if e := s.flushPhotoStream(ctx, l, t.Job.ID, paired, streamedCount); e != nil {
 				return e
@@ -136,19 +145,24 @@ func (s *server) executePhotos(ctx context.Context, env transfer.Env, t jobs.Tas
 	for i := range items {
 		a := &items[i]
 		f := a.File
+		if !scan.Refresh && scan.Mode == "incremental" {
+			if prior, ok := oldMap[l.ID+"."+f.ID]; !ok || prior.FileRev == f.Rev {
+				continue
+			}
+		}
 		k := f.ID + ":" + f.Rev
 		e := s.Store.Load(ctx, "probe", k, &a.Metadata)
 		if e != nil && !errors.Is(e, sql.ErrNoRows) {
 			return e
 		}
-		if e != nil || scan.Refresh || scan.Mode == "full" {
+		if scan.Refresh || scan.Mode == "full" {
 			toRead = append(toRead, i)
 		}
 	}
 
 	// Publish discovered items immediately after enumeration succeeds so the UI
 	// shows photos right away while EXIF/ffprobe reads continue in the background.
-	if len(items) > 0 && (initialEmpty && len(unflushed) > 0 || !initialEmpty && len(toRead) > 0) {
+	if len(toRead) > 0 && (len(unflushed) > 0 || !initialEmpty) {
 		preview := photos.Pair(l.ID, items, oldMap)
 		if e := s.flushPhotoStream(ctx, l, t.Job.ID, preview, len(preview)); e != nil {
 			return e
@@ -293,20 +307,37 @@ func (s *server) executePhotos(ctx context.Context, env transfer.Env, t jobs.Tas
 	if current.Rev != l.Rev {
 		return jobs.Conflict
 	}
-	existing, err := store.All[photos.Asset](ctx, s.Store, assets(l))
-	if err != nil {
-		return err
-	}
-	old := make(map[string]photos.Asset, len(existing))
-	for _, a := range existing {
-		old[a.ID] = a
+	fast := !scan.Refresh && scan.Mode == "incremental"
+	old := oldMap
+	if !fast || !initialEmpty {
+		existing, e := store.All[photos.Asset](ctx, s.Store, assets(l))
+		if e != nil {
+			return e
+		}
+		old = make(map[string]photos.Asset, len(existing))
+		for _, a := range existing {
+			old[a.ID] = a
+		}
 	}
 	out := photos.Pair(l.ID, items, old)
 	for _, a := range out {
+		prev, found := old[a.ID]
 		delete(old, a.ID)
+		kind, published := streamed[a.ID]
+		delete(streamed, a.ID)
+		if fast && (published && kind == a.Kind || found && prev.FileRev == a.FileRev && prev.Kind == a.Kind && prev.Folder == a.Folder && prev.FileName == a.FileName && prev.Motion == nil && a.Motion == nil) {
+			continue
+		}
+		if fast && found && prev.FileRev == a.FileRev && prev.Kind == a.Kind {
+			a.Taken, a.Exif, a.Width, a.Height, a.Duration = prev.Taken, prev.Exif, prev.Width, prev.Height, prev.Duration
+		}
 		pending = append(pending, store.Change{Bucket: assets(l), ID: a.ID, Value: a})
 	}
 	for id := range old {
+		delete(streamed, id)
+		pending = append(pending, store.Change{Bucket: assets(l), ID: id})
+	}
+	for id := range streamed {
 		pending = append(pending, store.Change{Bucket: assets(l), ID: id})
 	}
 	now := time.Now().UTC()
@@ -434,38 +465,47 @@ func (s *server) walkLibraryDirs(ctx context.Context, env transfer.Env, l photos
 			return os.ErrInvalid
 		}
 		dir := dirs[i]
-		if err := s.refresh(ctx, c, site, dir, id); err != nil {
-			if errors.Is(err, store.ErrRevision) {
-				// Another center may have refreshed the same directory concurrently.
-				err = s.refresh(ctx, c, site, dir, id)
-			}
-			if err != nil {
-				_ = report("enumerate", int64(i), int64(len(dirs)), "items", &jobs.Result{ID: id, Label: dir, Outcome: "failed"})
-				return err
-			}
-		}
-		files, err := s.members(ctx, site, dir)
+		v, session, err := s.lookup(ctx, site)
 		if err != nil {
 			return err
 		}
-		kept := make([]store.File, 0, len(files))
-		for _, f := range files {
-			if l.Skip(f) {
-				continue
-			}
-			if f.Kind == "folder" && l.Recursive {
-				if seen[f.Path] {
+		if session == nil || session.client != c {
+			return jobs.Offline
+		}
+		catalog := index.Catalog{DB: s.Store, Bus: s.Bus}
+		visited := map[string]bool{}
+		visit := func(files []store.File) error {
+			kept := make([]store.File, 0, len(files))
+			for _, f := range files {
+				if l.Skip(f) || visited[f.ID] {
 					continue
 				}
-				seen[f.Path] = true
-				dirs = append(dirs, f.Path)
+				visited[f.ID] = true
+				if f.Kind == "folder" && l.Recursive && !seen[f.Path] {
+					seen[f.Path] = true
+					dirs = append(dirs, f.Path)
+				}
+				kept = append(kept, f)
 			}
-			kept = append(kept, f)
+			if len(kept) != 0 && onDir != nil {
+				return onDir(dir, kept)
+			}
+			return nil
 		}
-		if onDir != nil {
-			if err = onDir(dir, kept); err != nil {
-				return err
+		err = catalog.ScanPages(ctx, v, c, dir, id, visit)
+		if errors.Is(err, store.ErrRevision) {
+			err = s.refresh(ctx, c, site, dir, id)
+			if err == nil {
+				var current []store.File
+				current, err = s.members(ctx, site, dir)
+				if err == nil {
+					err = visit(current)
+				}
 			}
+		}
+		if err != nil {
+			_ = report("enumerate", int64(i), int64(len(dirs)), "items", &jobs.Result{ID: id, Label: dir, Outcome: "failed"})
+			return err
 		}
 		if err = report("enumerate", int64(i+1), int64(len(dirs)), "items", nil); err != nil {
 			return err

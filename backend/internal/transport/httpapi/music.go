@@ -32,7 +32,7 @@ func (s *server) musicRequest(w response, r *http.Request, p []string, key strin
 			s.lyrics(w, r, p[2])
 			return
 		}
-		if !queryOK(q, "limit, cursor, libraryId, q, artist, album, folderId") {
+		if !queryOK(q, "limit, cursor, libraryId, q, artist, album, folderId, group, groupKey") || q.Has("group") && !allowed("folders, artists, albums", q.Get("group")) || q.Has("groupKey") && !q.Has("group") {
 			w.fail(400, "invalid_request")
 			return
 		}
@@ -61,6 +61,53 @@ func (s *server) musicRequest(w response, r *http.Request, p []string, key strin
 			}
 		}
 		sort.SliceStable(songs, func(i, j int) bool { return songs[i].Title < songs[j].Title })
+		if by := q.Get("group"); by != "" {
+			type group struct {
+				Key   string `json:"id"`
+				Name  string `json:"name"`
+				Count int    `json:"count"`
+				Cover m.Song `json:"cover"`
+			}
+			index := map[string]*group{}
+			groups := []*group{}
+			selected := []m.Song{}
+			for _, song := range songs {
+				id, name := "d:"+song.Dir, song.Dir
+				if by == "artists" {
+					name = strings.TrimSpace(song.Artist)
+					id = "a:" + strings.ToLower(name)
+				} else if by == "albums" {
+					if album := strings.TrimSpace(song.Album); album != "" {
+						id, name = "l:"+strings.ToLower(album), album
+					} else if name != "" {
+						name = path.Base(name)
+					}
+				}
+				if q.Has("groupKey") {
+					if id == q.Get("groupKey") {
+						selected = append(selected, song)
+					}
+					continue
+				}
+				g := index[id]
+				if g == nil {
+					g = &group{Key: id, Name: name, Cover: song}
+					index[id] = g
+					groups = append(groups, g)
+				}
+				if g.Cover.Cover == nil && song.Cover != nil {
+					g.Cover = song
+				}
+				g.Count++
+			}
+			if q.Has("groupKey") {
+				pageOf(w, r, selected)
+			} else {
+				sort.SliceStable(groups, func(i, j int) bool { return groups[i].Name < groups[j].Name })
+				pageOf(w, r, groups)
+			}
+			return
+		}
 		pageOf(w, r, songs)
 	}
 }

@@ -11,6 +11,8 @@ import type { Item } from "../Center";
 
 export type PhotoGranularity = "day" | "month" | "year";
 
+const dayLabel = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "long", day: "numeric" });
+
 function formatBucket(raw: string | undefined, granularity: PhotoGranularity): string {
   if (!raw) return "未标记日期";
   const d = new Date(raw);
@@ -21,11 +23,7 @@ function formatBucket(raw: string | undefined, granularity: PhotoGranularity): s
   if (granularity === "month") {
     return `${d.getFullYear()}年${d.getMonth() + 1}月`;
   }
-  return new Intl.DateTimeFormat("zh-CN", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  }).format(d);
+  return dayLabel.format(d);
 }
 
 /**
@@ -35,6 +33,7 @@ function formatBucket(raw: string | undefined, granularity: PhotoGranularity): s
  */
 export function PhotoCenterView({
   libraryId,
+  lite,
   items,
   filters,
   target,
@@ -48,6 +47,7 @@ export function PhotoCenterView({
   next,
 }: {
   libraryId: string;
+  lite: boolean;
   items: Item[];
   filters: Record<string, string | undefined>;
   target: number;
@@ -73,7 +73,7 @@ export function PhotoCenterView({
   const timeline = useQuery({
     queryKey: ["photos-timeline-rail", libraryId, filters],
     enabled: !!libraryId,
-    staleTime: 60_000,
+    staleTime: 10000,
     queryFn: ({ signal }) =>
       get<Page<Period>>(
         url("/photos/timeline", {
@@ -87,6 +87,29 @@ export function PhotoCenterView({
       ),
   });
   const months = timeline.data?.items ?? [];
+  const today = new Date();
+  const anniversary = [today.getFullYear(),String(today.getMonth()+1).padStart(2,"0"),String(today.getDate()).padStart(2,"0")].join("-");
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  const memories = useQuery({
+    queryKey: ["photos-timeline-rail",libraryId,"memories",anniversary,zone],
+    enabled: !!libraryId && !period && !Object.values(filters).some(Boolean),
+    staleTime: 60000,
+    queryFn: ({signal}) => get<Page<Period>>(url("/photos/timeline",{
+      libraryId, anniversary, zone, timezone:zone, group:"day", limit:6,
+    }), signal),
+  });
+  const daysPast = Object.values(filters).some(Boolean) ? [] : memories.data?.items || [];
+
+  function memoryCover(m: Period) {
+    const prefix = libraryId + ".";
+    if (!m.firstId?.startsWith(prefix)) return null;
+    const id = m.firstId.slice(prefix.length);
+    const picture = pictures.find(v => v.id === id);
+    if (picture?.kind === "video") return null;
+    return <span className="memory-cover">
+      <LibraryThumb file={picture || {id, kind:"photo", name:"回忆", lite:true}} edge={target <= 90 ? 160 : target <= 170 ? 256 : 512}/>
+    </span>;
+  }
 
   // Group months by year for compact scrubber markers
   const yearMarkers = useMemo(() => {
@@ -102,17 +125,36 @@ export function PhotoCenterView({
     return out;
   }, [months]);
 
-  const { days, pictures } = useMemo(() => {
-    const days = items.map((v) => formatBucket(v.takenAt, granularity));
-    const pictures: Picture[] = items.map((v) => ({
-      id: v.fileId!,
-      kind: v.kind === "video" ? "video" : "photo",
-      rev: v.rev,
-      name: v.takenAt ? new Date(v.takenAt).toLocaleString() : "照片",
-      motionFileId: v.motionFileId,
-    }));
-    return { days, pictures };
-  }, [items, granularity]);
+  // React Query structurally shares unchanged records across page appends.
+  // Reuse their formatted labels and preview props without retaining evicted pages.
+  const labels = useMemo(() => new WeakMap<Item, string>(), [granularity]);
+  const days = useMemo(() => items.map(v => {
+    let label = labels.get(v);
+    if (label === undefined) {
+      label = formatBucket(v.takenAt, granularity);
+      labels.set(v, label);
+    }
+    return label;
+  }), [items, granularity, labels]);
+  const previews = useMemo(() => new WeakMap<Item, Picture>(), [lite]);
+  const pictures = useMemo(() => items.map(v => {
+    let picture = previews.get(v);
+    if (!picture) {
+      picture = {
+        id: v.fileId!,
+        lite,
+        kind: v.kind === "video" ? "video" : "photo",
+        rev: v.fileRev ?? v.rev,
+        size: v.fileSize,
+        name: v.fileName ?? formatBucket(v.takenAt, "day"),
+        exif: v.exif,
+        takenAt: v.takenAt,
+        motionFileId: v.motionFileId,
+      };
+      previews.set(v, picture);
+    }
+    return picture;
+  }), [items, lite, previews]);
 
   const rows = useMemo(
     () => photoRows(items, days, width, target),
@@ -127,7 +169,7 @@ export function PhotoCenterView({
     getScrollElement: () => scrollEl,
     estimateSize: (i) => rows[i].height,
     scrollMargin,
-    overscan: 4,
+    overscan: 3,
   });
 
   useLayoutEffect(() => {
@@ -146,18 +188,23 @@ export function PhotoCenterView({
   }, [months.length, period?.start]);
 
   const previous = useRef(rows);
+  const previousItems = useRef(items);
   useLayoutEffect(() => {
     const before = previous.current;
     previous.current = rows;
+    const prior = previousItems.current;
+    previousItems.current = items;
     if (!scrollEl) return;
     const y = Math.max(0, scrollEl.scrollTop - scrollMargin);
     let offset = 0;
     const anchor = before.find((r) => (offset += r.height) > y);
     virtual.measure();
     if (!anchor || !y) return;
+    const index = items.findIndex(item => item.id === prior[anchor.start]?.id);
+    if (index === -1) return;
     let top = 0;
     for (const row of rows) {
-      if (row.end > anchor.start) {
+      if (row.end > index) {
         const scroll = scrollMargin + top + Math.min(row.height - 1, y - offset + anchor.height);
         if (Math.abs(scroll - scrollEl.scrollTop) > 1) virtual.scrollToOffset(scroll);
         break;
@@ -201,21 +248,27 @@ export function PhotoCenterView({
             { value: "year", label: "按年" },
           ]}
         />
-        {months.length > 1 && !period && (
+        {(daysPast.length > 0 || months.length > 1) && !period && (
           <div className="memories-strip" aria-label="时间足迹快捷跳转">
             <span className="memories-label">
               <Sparkles size={13} aria-hidden="true" />
               足迹
             </span>
-            {months.slice(0, 8).map((m) => (
+            {daysPast.map(m => (
+              <button key={"day"+m.start} className="memory-chip anniversary" onClick={() => choosePeriod(m)}>
+                {memoryCover(m)}<span>{new Date(m.start).getFullYear()} 年今日</span>
+                <small>{m.count} 项</small>
+              </button>
+            ))}
+            {months.slice(0, daysPast.length >= 3 ? 0 : 6).map((m) => (
               <button
                 key={m.start}
                 type="button"
                 className="memory-chip"
                 onClick={() => choosePeriod(m)}
               >
-                <CalendarDays size={12} aria-hidden="true" />
-                <span>{periodName(m)}</span>
+                {memoryCover(m)}
+                <span>{periodName(m)}精选</span>
                 <small>{m.count}</small>
               </button>
             ))}
@@ -306,7 +359,7 @@ export function PhotoCenterView({
                       }}
                       onClick={() => click(pictures, i)}
                     >
-                      <LibraryThumb file={pictures[i]} />
+                      <LibraryThumb file={pictures[i]} edge={target <= 90 ? 160 : target <= 170 ? 256 : 512} />
                       <PhotoMark v={v} active={isSelected} />
                     </button>
                   );
@@ -318,7 +371,7 @@ export function PhotoCenterView({
       </div>
 
       {/* Immich / Apple Photos Floating Right-Edge Timeline Scrubber Rail */}
-      {months.length > 2 && width >= 540 && (
+      {months.length > 2 && width > 0 && (
         <div
           ref={railRef}
           className="photo-scrubber"
@@ -337,6 +390,7 @@ export function PhotoCenterView({
             setScrubberActive(null);
             if (hit) choosePeriod(hit);
           }}
+          onPointerCancel={() => setScrubberActive(null)}
           onPointerLeave={() => setScrubberActive(null)}
         >
           <div className="photo-scrubber-track">

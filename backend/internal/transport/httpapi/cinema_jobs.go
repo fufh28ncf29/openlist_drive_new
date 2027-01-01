@@ -257,7 +257,7 @@ func (s *server) executeCinema(ctx context.Context, env transfer.Env, t jobs.Tas
 				}
 				unflushed = append(unflushed, rec)
 			}
-			if len(unflushed) >= 16 || time.Since(lastFlush) >= streamFlushEvery {
+			if streamedCount == 0 || len(unflushed) >= 16 || time.Since(lastFlush) >= streamFlushEvery {
 				streamedCount += len(unflushed)
 				if e := run.flushPreview(unflushed, streamedCount); e != nil {
 					return e

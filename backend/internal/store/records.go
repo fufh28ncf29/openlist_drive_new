@@ -77,3 +77,31 @@ func (s *Store) LocalProgress(ctx context.Context, id string, v any) error {
 		return putValue(tx, "media:progress", id, v)
 	})
 }
+
+// FileRecords loads a site's matching extensions in one pass, without
+// querying the same file table once per episode.
+func FileRecords[T any](ctx context.Context, s *Store, site, bucket string) (map[string]T, error) {
+	if err := s.acquire(ctx); err != nil {
+		return nil, err
+	}
+	defer func() { <-s.gate }()
+	rows, err := s.query("SELECT r.id,r.body FROM records r JOIN files f ON f.id=r.id WHERE r.bucket=? AND f.site=?", bucket, site)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]T{}
+	for rows.Next() {
+		var id string
+		var b []byte
+		var v T
+		if err := rows.Scan(&id, &b); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(b, &v); err != nil {
+			return nil, err
+		}
+		out[id] = v
+	}
+	return out, rows.Err()
+}

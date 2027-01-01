@@ -67,6 +67,10 @@ func (s *server) libraryChanged(req string, l photos.Library, op string) {
 	_ = s.Bus.Publish("library.changed", req, map[string]string{"siteId": l.Root.Site, "id": l.ID, "rev": l.Rev, "op": op})
 }
 func (s *server) photosChanged(req string, l photos.Library) {
+	s.work.album.invalidate(l.ID)
+	s.notifyPhotos(req, l)
+}
+func (s *server) notifyPhotos(req string, l photos.Library) {
 	_ = s.Bus.Publish("photos.changed", req, map[string]string{"siteId": l.Root.Site, "libraryId": l.ID})
 }
 func (s *server) albumRequest(w response, r *http.Request, p []string, key string) {

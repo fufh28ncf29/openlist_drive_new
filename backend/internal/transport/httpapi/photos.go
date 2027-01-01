@@ -133,14 +133,14 @@ func (s *server) photoRequest(w response, r *http.Request, p []string, key strin
 func (s *server) photoList(w response, r *http.Request, timeline bool) {
 	ctx := r.Context()
 	q := r.URL.Query()
-	keys := "libraryId, cursor, limit, from, to, kind, favorite, hidden, q"
+	keys := "libraryId, cursor, limit, from, to, kind, favorite, hidden, q, folder, located, folders, anniversary, zone"
 	if timeline {
 		keys += ", group, timezone"
 	}
-	filter := photos.Filter{Kind: q.Get("kind"), Query: q.Get("q"), Tags: q["tags"]}
+	filter := photos.Filter{Folder: q.Get("folder"), Located: q.Get("located") == "true", Kind: q.Get("kind"), Query: q.Get("q"), Tags: q["tags"]}
 	q.Del("tags")
 	invalid := func() { w.fail(400, "invalid_request") }
-	if !queryOK(q, keys) || q.Get("libraryId") == "" || filter.Kind != "" && !allowed("still, live, video", filter.Kind) {
+	if !queryOK(q, keys) || q.Get("libraryId") == "" || q.Has("located") && !allowed("true, false", q.Get("located")) || q.Has("folders") && (timeline || !allowed("true, false", q.Get("folders"))) || filter.Kind != "" && !allowed("still, live, video", filter.Kind) {
 		invalid()
 		return
 	}
@@ -177,14 +177,37 @@ func (s *server) photoList(w response, r *http.Request, timeline bool) {
 		workError(w, err)
 		return
 	}
-	values, err := store.All[photos.Asset](ctx, s.Store, assets(l))
+	if l.Kind != "photos" {
+		invalid()
+		return
+	}
+	list, snapshot, err := s.photoWindow(ctx, l, filter)
 	if err != nil {
 		workError(w, err)
 		return
 	}
-	list := filter.Select(values)
+	if q.Has("anniversary") {
+		today, e := time.Parse("2006-01-02", q.Get("anniversary"))
+		zone, z := time.LoadLocation(q.Get("zone"))
+		if e != nil || z != nil || q.Get("zone") == "" || q.Get("zone") == "Local" {
+			invalid()
+			return
+		}
+		matches := []photos.Photo{}
+		for _, photo := range list {
+			y, m, d := photo.Taken.In(zone).Date()
+			if y > 1970 && y < today.Year() && m == today.Month() && d == today.Day() {
+				matches = append(matches, photo)
+			}
+		}
+		list = matches
+	}
 	if !timeline {
-		pageOf(w, r, list)
+		if q.Get("folders") == "true" {
+			photoFolders(w, r, list)
+			return
+		}
+		photoPage(w, r, list, snapshot)
 		return
 	}
 	group, zone := q.Get("group"), q.Get("timezone")

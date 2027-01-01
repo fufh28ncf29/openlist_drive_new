@@ -343,6 +343,7 @@ export function subscribe(onStatus: (online: boolean) => void) {
     after: string | undefined,
     timer: number | undefined,
     failures = 0;
+  const refresh = new Map<string, number>();
   function retry() {
     onStatus(false);
     if (!closed)
@@ -393,6 +394,21 @@ export function subscribe(onStatus: (online: boolean) => void) {
         }
         after = e.seq;
         const scope = e.type.split(".")[0];
+        const library = scope === "library" ? e.data?.id : e.data?.libraryId;
+        if ((scope === "photos" || scope === "library") && library && e.data.siteId) {
+          const site = e.data.siteId;
+          const key = site + "/" + library;
+          if (!refresh.has(key)) refresh.set(key, window.setTimeout(() => {
+            refresh.delete(key);
+            void cache.invalidateQueries({ predicate: q => {
+              const k = q.queryKey;
+              return (k[0] === "libraries" && k[1] === site) ||
+                (k[0] === "center" && k[2] === site && k[3] === library) ||
+                (k[0] === "photos-timeline-rail" && k[1] === library);
+            } }, { cancelRefetch: false });
+          }, 550));
+          return;
+        }
         if (scope === "download")
           void cache.invalidateQueries(
             { queryKey: ["pages", "/downloads"] },
@@ -459,6 +475,8 @@ export function subscribe(onStatus: (online: boolean) => void) {
   }
   void connect();
   return () => {
+    for (const handle of refresh.values()) window.clearTimeout(handle);
+    refresh.clear();
     closed = true;
     clearTimeout(timer);
     ws?.close();

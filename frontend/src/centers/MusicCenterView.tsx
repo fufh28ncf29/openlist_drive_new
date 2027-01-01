@@ -5,7 +5,7 @@ import {
   ListMusic,
   ListPlus,
   Mic2,
-  Music,
+  Folder,
   Music2,
   Pause,
   Play,
@@ -17,7 +17,10 @@ import {
   UserRound,
 } from "lucide-react";
 import { LibraryThumb } from "../Media";
-import { LyricsPanel, TrackName, type Player } from "../Music";
+import { LyricsPanel, TrackArt, TrackName, type Player } from "../Music";
+import { usePages } from "../workspace";
+import { url } from "../api";
+import { Modal } from "../ui";
 import { IconButton } from "../ui";
 import {
   MediaSlider,
@@ -28,7 +31,7 @@ import {
 } from "../components/DesignPrimitives";
 import type { Item } from "../Center";
 
-type MusicTab = "songs" | "immersive" | "albums" | "artists";
+type MusicTab = "songs" | "immersive" | "albums" | "artists" | "folders";
 
 /**
  * Apple Music / BetterLyrics inspired Music Center with:
@@ -38,7 +41,7 @@ type MusicTab = "songs" | "immersive" | "albums" | "artists";
  * - Shared audio element with global QueueBar (single audio source, zero overlap)
  */
 export function MusicCenterView({
-  items,
+  items, libraryId, query,
   player,
   onPlayTrack,
   onAddToPlaylist,
@@ -46,6 +49,8 @@ export function MusicCenterView({
   next,
 }: {
   items: Item[];
+  libraryId: string;
+  query: string;
   player: Player;
   onPlayTrack: (v: Item) => void;
   onAddToPlaylist: (trackId: string) => void;
@@ -70,38 +75,14 @@ export function MusicCenterView({
     [items, currentTrackId],
   );
 
-  // Zero-cost client grouping by Artist and Folder/Album for browse tabs
-  const artists = useMemo(() => {
-    const map = new Map<string, Item[]>();
-    for (const it of items) {
-      const key = (it.artist || "未知歌手").trim() || "未知歌手";
-      const arr = map.get(key) ?? [];
-      arr.push(it);
-      map.set(key, arr);
-    }
-    return Array.from(map.entries())
-      .map(([name, tracks]) => ({ name, tracks, cover: tracks.find((t) => t.coverId || t.posterId) }))
-      .sort((a, b) => b.tracks.length - a.tracks.length);
-  }, [items]);
-
-  const albums = useMemo(() => {
-    const map = new Map<string, Item[]>();
-    for (const it of items) {
-      const key = (it.summary || it.artist || "精选曲集").trim() || "精选曲集";
-      const arr = map.get(key) ?? [];
-      arr.push(it);
-      map.set(key, arr);
-    }
-    return Array.from(map.entries())
-      .map(([name, tracks]) => ({
-        name,
-        artist: tracks[0]?.artist || "多位歌手",
-        tracks,
-        cover: tracks.find((t) => t.coverId || t.posterId),
-      }))
-      .sort((a, b) => b.tracks.length - a.tracks.length);
-  }, [items]);
-
+  const [picked, selectGroup] = useState<{id:string;name:string}>();
+  const by = tab === "artists" || tab === "albums" || tab === "folders" ? tab : undefined;
+  const params = {libraryId, group:by, q:query || undefined};
+  const groups = usePages<{id:string;name:string;cover:Item;count:number}>(by ? url("/music/tracks", params) : "");
+  const songs = usePages<Item>(by && picked ? url("/music/tracks",{...params,groupKey:picked.id}) : "");
+  useEffect(() => { player.remember(items); }, [items]);
+  useEffect(() => { if (songs.items.length) player.remember(songs.items); }, [songs.items.length, picked]);
+  const fallback = by === "artists" ? "未知歌手" : by === "albums" ? "未知专辑" : "根目录";
   const virtual = useVirtualizer({
     count: tab === "songs" ? items.length : 0,
     getScrollElement: () => scrollEl,
@@ -132,7 +113,7 @@ export function MusicCenterView({
 
   const q = player.queue;
   const repeatMode = q?.repeat ?? "off";
-  const heroCover = activeItem?.coverId || activeItem?.posterId;
+  const heroCover = activeItem?.coverId || activeItem?.posterId || (currentTrackId ? player.artwork(currentTrackId)?.coverId : undefined);
 
   return (
     <div className="music-center-wrap">
@@ -141,10 +122,11 @@ export function MusicCenterView({
         value={tab}
         onChange={setTab}
         options={[
-          { value: "songs", label: "全部歌曲", icon: ListMusic, count: items.length },
+          { value: "songs", label: "全部歌曲", icon: ListMusic },
           { value: "immersive", label: "沉浸歌词", icon: Mic2 },
-          { value: "albums", label: "专辑", icon: Disc3, count: albums.length },
-          { value: "artists", label: "歌手", icon: UserRound, count: artists.length },
+          { value: "albums", label: "专辑", icon: Disc3 },
+          { value: "artists", label: "歌手", icon: UserRound },
+          { value: "folders", label: "按文件夹", icon: Folder },
         ]}
         trailing={
           tab === "songs" && currentTrackId ? (
@@ -178,11 +160,8 @@ export function MusicCenterView({
           <div className="music-stage-grid">
             <div className="music-stage-left">
               <div className={`music-stage-art ${player.playing ? "playing" : ""}`}>
-                {heroCover ? (
-                  <LibraryThumb
-                    file={{ id: heroCover, kind: "photo", name: activeItem?.name || "封面" }}
-                    edge={512}
-                  />
+                {currentTrackId ? (
+                  <TrackArt id={currentTrackId} cover={heroCover} rev={activeItem?.fileRev} large />
                 ) : (
                   <div className="music-stage-art-fallback" aria-hidden="true">
                     <Music2 size={64} strokeWidth={1.45} />
@@ -296,62 +275,33 @@ export function MusicCenterView({
         </section>
         </MediaTabPanel>
 
-        <MediaTabPanel value="albums" className="media-tab-panel">
-        <div className="music-group-grid">
-          {albums.map((alb) => {
-            const cover = alb.cover?.coverId || alb.cover?.posterId;
-            return (
-              <button
-                key={alb.name}
-                type="button"
-                className="music-album-card"
-                onClick={() => player.play(alb.tracks.map((t) => t.id))}
-              >
-                <span className="music-album-art">
-                  {cover ? (
-                    <LibraryThumb file={{ id: cover, kind: "photo", name: alb.name }} edge={320} />
-                  ) : (
-                    <Disc3 size={38} strokeWidth={1.4} aria-hidden="true" />
-                  )}
-                  <span className="cinema-hover-play" aria-hidden="true">
-                    <Play size={16} fill="currentColor" />
-                  </span>
-                </span>
-                <strong className="truncate block">{alb.name}</strong>
-                <small className="truncate block">
-                  {alb.artist} · {alb.tracks.length} 首
-                </small>
-              </button>
-            );
-          })}
-        </div>
-        </MediaTabPanel>
-
-        <MediaTabPanel value="artists" className="media-tab-panel">
-        <div className="music-artist-grid">
-          {artists.map((art) => {
-            const cover = art.cover?.coverId || art.cover?.posterId;
-            return (
-              <button
-                key={art.name}
-                type="button"
-                className="music-artist-card"
-                onClick={() => player.play(art.tracks.map((t) => t.id))}
-              >
-                <span className="music-artist-avatar">
-                  {cover ? (
-                    <LibraryThumb file={{ id: cover, kind: "photo", name: art.name }} edge={256} />
-                  ) : (
-                    <UserRound size={32} strokeWidth={1.5} aria-hidden="true" />
-                  )}
-                </span>
-                <strong className="truncate block">{art.name}</strong>
-                <small>{art.tracks.length} 首曲目</small>
-              </button>
-            );
-          })}
-        </div>
-        </MediaTabPanel>
+        {by && <MediaTabPanel value={by} className="media-tab-panel">
+          <div className={by === "albums" ? "music-group-grid" : by === "artists" ? "music-artist-grid" : "work-stack"}>
+            {groups.items.map(group => {
+              const song = group.cover;
+              return <button key={group.id} type="button" onClick={() => selectGroup(group)}
+                className={by === "folders" ? "action indexed-row" : by === "artists" ? "music-artist-card" : "music-album-card"}>
+                {by === "folders" ? <Folder size={20}/> : <span className={by === "artists" ? "music-artist-avatar" : "music-album-art"}>
+                  <TrackArt id={song.id} cover={song.coverId} rev={song.fileRev} edge={256}/>
+                </span>}
+                <strong className="truncate block">{group.name || fallback}</strong>
+                <small>{group.count} 首</small>
+              </button>;
+            })}
+          </div>
+          {groups.footer}
+          {picked && <Modal label={picked.name || fallback} close={() => selectGroup(undefined)}>
+            <button className="btn primary" disabled={!songs.items.length} onClick={() => {
+              player.play(songs.items.map(song => song.id)); selectGroup(undefined);
+            }}>{songs.more ? "播放已加载歌曲" : "播放全部"}</button>
+            {songs.items.map((song,i) => <button key={song.id} className="action indexed-row"
+              onClick={() => { player.play(songs.items.slice(i).map(t => t.id)); selectGroup(undefined); }}>
+              <TrackArt id={song.id} cover={song.coverId} rev={song.fileRev}/>
+              <span className="truncate flex-1">{song.title || song.name}</span><Play size={16}/>
+            </button>)}
+            {songs.footer}
+          </Modal>}
+        </MediaTabPanel>}
 
         <MediaTabPanel value="songs" className="media-tab-panel">
         {/* Virtualized Song List (.collection.music & .library-card > .icon preserved) */}
@@ -394,16 +344,12 @@ export function MusicCenterView({
                     )}
                   </span>
                   <span className="cover music-cover">
-                    {cover ? (
-                      <LibraryThumb file={{ id: cover, kind: "photo", name }} edge={160} />
-                    ) : (
-                      <Music size={18} aria-hidden="true" />
-                    )}
+                    <TrackArt id={v.id} cover={cover} rev={v.fileRev} />
                   </span>
                   <span className="music-row-text">
                     <strong className="block truncate">{name}</strong>
                     <small className="block truncate">
-                      {[v.artist || "未知歌手", v.format?.toUpperCase()]
+                      {[v.artist || "未知歌手", v.album || v.format?.toUpperCase()]
                         .filter(Boolean)
                         .join(" · ")}
                     </small>

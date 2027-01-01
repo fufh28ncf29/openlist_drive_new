@@ -65,7 +65,16 @@ func (i Input) Valid() bool {
 	return !strings.Contains(i.Movie, "{season}") && !strings.Contains(i.Movie, "{episode}") && strings.Contains(i.Episode, "{season}") && strings.Contains(i.Episode, "{episode}")
 }
 
+type Resume struct {
+	File     string `json:"fileId"`
+	Position int64  `json:"positionMs"`
+	Duration int64  `json:"durationMs"`
+	Updated  string `json:"updatedAt"`
+	Finished bool   `json:"completed"`
+}
+
 type Title struct {
+	Resume   *Resume           `json:"resume,omitempty"`
 	ID       string            `json:"id"`
 	Rev      string            `json:"rev"`
 	Library  string            `json:"libraryId"`

@@ -27,6 +27,9 @@ type Song struct {
 	Album    string  `json:"album,omitempty"`
 	Duration *int64  `json:"durationMs"`
 	Cover    *string `json:"coverId"`
+	FolderID string  `json:"folderId,omitempty"`
+	Dir      string  `json:"folder,omitempty"`
+	Revision string  `json:"fileRev,omitempty"`
 }
 type Track struct {
 	Song
@@ -58,6 +61,18 @@ func Inspect(name, id string, b []byte) (v Track) {
 		v.Embedded = l
 	}
 	return
+}
+
+// Only return the embedded artwork, never the audio payload.
+func Artwork(data []byte) (picture []byte) {
+	defer func() { _ = recover() }()
+	m, err := tag.ReadFrom(bytes.NewReader(data))
+	if err == nil {
+		if p := m.Picture(); p != nil && len(p.Data) <= 4<<20 {
+			return p.Data
+		}
+	}
+	return nil
 }
 
 type Line struct {

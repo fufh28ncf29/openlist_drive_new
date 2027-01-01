@@ -1,3 +1,4 @@
+import { IndexedShelf, PhotoFolders, PickDirectory } from "./centers/SourceTools";
 import { Reader, Sources } from "./Books";
 import { Playlists, type Player } from "./Music";
 import {
@@ -6,6 +7,9 @@ import {
   CheckSquare,
   Clapperboard,
   HardDrive,
+  FolderOpen,
+  Folders,
+  ListFilter,
   Images,
   ListMusic,
   Music2,
@@ -57,6 +61,7 @@ import {
 import type { Open } from "./main";
 
 type Library = {
+  rev: string;
   id: string;
   kind: string;
   root: { path: string };
@@ -70,14 +75,22 @@ const feeds = {
 };
 export type Kind = keyof typeof feeds;
 export type Item = {
+  libraryId?: string;
   favorite?: boolean;
   hidden?: boolean;
   summary?: string;
   genres?: string[];
   watched?: boolean;
+  resume?: { fileId: string; positionMs: number; durationMs: number; updatedAt: string };
   id: string;
   rev: string;
   fileId?: string;
+  fileName?: string;
+  fileRev?: string;
+  fileSize?: string | null;
+  folder?: string;
+  album?: string;
+  exif?: { model?: string; lens?: string; latitude?: number; longitude?: number };
   fileIds?: string[];
   name?: string;
   title?: string;
@@ -175,12 +188,15 @@ export function Center({
   open: Open;
   notify: (s: string) => void;
 }) {
+  const [rootPath, setRootPath] = useState("");
+  const [browsing, browse] = useState(false);
   const [track, setTrack] = useState<string>();
   const [chosen, select] = useState(""),
     [adding, add] = useState(false),
     [busy, setBusy] = useState(false),
     [cancelling, setCancelling] = useState(false),
     [book, read] = useState<Item>();
+  const [lite, conserve] = usePreference("photos.lite",false);
   const [saved, change] = usePreference<number | null>("photoHeight", null);
   const narrow = useNarrow();
   const height = saved ?? (narrow ? 80 : 124);
@@ -223,7 +239,7 @@ export function Center({
     const now = Date.now();
     if (now - lastLiveRefresh.current < 1400) return;
     lastLiveRefresh.current = now;
-    void cache.invalidateQueries({ queryKey: ["center", kind, site, id] });
+    void cache.invalidateQueries({ queryKey: ["center", kind, site, id] }, { cancelRefetch: false });
     void cache.invalidateQueries({ queryKey: ["libraries", site] });
   }, [
     id,
@@ -269,16 +285,26 @@ export function Center({
     [selection, mark] = useState<string[]>([]),
     [picking, pick] = useState(false);
 
+  const [category, setCategory] = useState("");
+  const [folder, setFolder] = useState("");
+  const day = new Date();
+  const anniversary = filter === "anniversary" ? [day.getFullYear(), String(day.getMonth()+1).padStart(2,"0"), String(day.getDate()).padStart(2,"0")].join("-") : undefined;
   const filters = useMemo(
     () => ({
       q: query || undefined,
+      anniversary,
+      zone: anniversary ? Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" : undefined,
+      category: kind === "movies" ? category || undefined : kind === "books" && filter ? filter : undefined,
+      folder: kind === "photos" && folder ? folder : undefined,
+      located: filter === "located" ? "true" : undefined,
       kind: ["still", "live", "video"].includes(filter) ? filter : undefined,
       favorite: filter === "favorite" ? "true" : undefined,
       hidden: filter === "hidden" ? "true" : undefined,
+      resume: filter === "resume" ? "true" : undefined,
       watched:
         filter === "seen" ? "true" : filter === "new" ? "false" : undefined,
     }),
-    [query, filter],
+    [query, filter, folder, kind, anniversary, category],
   );
   const personal = currentLib?.kind === "personal";
   const clear = () => {
@@ -294,10 +320,11 @@ export function Center({
     );
   };
 
-  const feed = useInfiniteQuery({
+  const feed = useInfiniteQuery<Page<Item>, Error, { pages: Page<Item>[] }, readonly unknown[], string>({
     queryKey: ["center", kind, site, id, filters, period?.start],
     enabled: !!id,
     initialPageParam: "",
+    refetchInterval: (q) => active && !q.state.data?.pages[0]?.items.length ? 700 : false,
     queryFn: ({ pageParam, signal }) =>
       get<Page<Item>>(
         url(feeds[kind], {
@@ -317,7 +344,12 @@ export function Center({
     [feed.data],
   );
 
-  async function scan(form?: FormData) {
+  useEffect(() => {
+    if (feed.isFetchNextPageError && (feed.error as { status?: number })?.status === 410)
+      void feed.refetch();
+  }, [feed.isFetchNextPageError, feed.error]);
+
+  async function scan(form?: FormData, deep = false) {
     if (busy) return;
     setBusy(true);
     try {
@@ -335,12 +367,15 @@ export function Center({
         search("");
         choose(undefined);
         add(false);
+        setRootPath("");
+        setCategory("");
         select(target);
+        setFolder("");
         await libs.refetch();
       }
       await write<Job>("/libraries/" + target + "/scans", {
-        mode: "incremental",
-        refreshMetadata: false,
+        mode: deep ? "full" : "incremental",
+        refreshMetadata: deep,
       });
       void cache.invalidateQueries({ queryKey: ["jobs"] });
       notify("已在后台扫描，可继续添加目录或切换中心");
@@ -349,7 +384,7 @@ export function Center({
     } finally {
       setBusy(false);
       void cache.invalidateQueries({ queryKey: ["libraries"] });
-      void cache.invalidateQueries({ queryKey: ["center"] });
+      void cache.invalidateQueries({ queryKey: ["center", kind, site] });
     }
   }
 
@@ -364,6 +399,8 @@ export function Center({
       [
         "epub",
         "mobi",
+        "azw",
+        "markdown",
         "azw3",
         "kf8",
         "fb2",
@@ -429,7 +466,8 @@ export function Center({
 
   const meta = CENTER_META[kind];
   const CenterIcon = meta.icon;
-  const totalLabel = currentLib ? `${currentLib.count} ${meta.unit}` : undefined;
+  const count = category ? options.filter(v => category === "all" || v.kind === category).reduce((n,v)=>n+Number(v.count),0) : Math.max(Number(currentLib?.count || 0), items.length);
+  const totalLabel = currentLib ? (!count && (busy || active) ? "正在查找" : (active ? "已发现 " : "") + count.toLocaleString() + " " + meta.unit) : undefined;
 
   return (
     <div className={`browser center center-${kind}`}>
@@ -445,10 +483,13 @@ export function Center({
                 <span className={`center-count-pill ${kind}`}>{totalLabel}</span>
               )}
             </div>
-            {!narrow && <p className="center-subtitle">{meta.subtitle}</p>}
+
           </div>
         </div>
         {!synoService && (
+          <div className="source-buttons">
+          <IconButton icon={ListFilter} label="显示全盘索引" onClick={() => show("index")} />
+          {!!id && <IconButton icon={Folders} label="管理目录" onClick={() => show("manage")} />}
           <button
             className="btn primary"
             disabled={busy}
@@ -457,9 +498,39 @@ export function Center({
             <Plus size={17} aria-hidden="true" />
             添加目录
           </button>
+          </div>
         )}
       </section>
 
+      {panel === "index" && <IndexedShelf site={site} kind={kind} open={open} readFile={v => void play(v)} close={() => show("")}/>}
+      {panel === "manage" && <Modal label="管理目录" className="wide" close={() => show("")}>
+        <div className="work-stack">
+          {options.map(lib => <div key={lib.id} className="work-row">
+            <button className="plain truncate flex-1" onClick={() => {
+              setCategory(""); select(lib.id); clear(); setFolder(""); search(""); filterBy(""); choose(undefined); show("");
+            }}>{lib.root.path} · {lib.count}</button>
+            <button className="btn" onClick={async () => {
+              if (!window.confirm("移除此目录的中心索引及关联记录？网盘原文件保留。")) return;
+              try {
+                await write("/libraries/" + lib.id, undefined, "DELETE", lib.rev);
+                if (lib.id === id) { select(""); setFolder(""); clear(); choose(undefined); filterBy(""); search(""); }
+                await libs.refetch();
+                show("");
+              } catch (err) { notify(message(err)); }
+            }}>移除目录</button>
+          </div>)}
+          {kind === "photos" && <label className="lite-mode">
+            <input type="checkbox" checked={lite} onChange={e=>conserve(e.target.checked)}/>
+            <span>相册省流浏览<small className="block">每张最多读取 128 KiB 预览，不自动截取视频帧。缺图可点开原件查看。</small></span>
+          </label>}
+          {kind === "photos" && <button className="btn" disabled={busy || !!active} onClick={() => {
+            if (!window.confirm("从当前目录逐件读取 EXIF 和视频信息？可能产生较大流量。")) return;
+            show(""); void scan(undefined, true);
+          }}>完整读取当前目录元数据</button>}
+        </div>
+      </Modal>}
+      {id && panel === "folders" && <PhotoFolders id={id} lite={lite} close={() => show("")}
+        choose={p => { setFolder(p); clear(); choose(undefined); filterBy(""); search(""); show(""); }}/>}
       {kind === "photos" && onlineDsmServices.length > 0 && (
         <div className="tools center-source-bar">
           <SegmentedControl
@@ -497,28 +568,35 @@ export function Center({
           {id && (
             <div className="tools center-tools">
               <select
-                value={id}
+                value={category ? "category:" + category : id}
                 aria-label="媒体目录"
                 onChange={(e) => {
-                  select(e.target.value);
+                  if (e.target.value.startsWith("category:")) setCategory(e.target.value.slice(9));
+                  else { setCategory(""); select(e.target.value); }
+                  setFolder("");
                   clear();
                   choose(undefined);
                   filterBy("");
                   search("");
                 }}
               >
+                {kind === "movies" && <optgroup label="跨目录浏览">
+                  <option value="category:all">全部媒体</option>
+                  {Object.entries(cinema).map(([k,v]) => <option key={k} value={"category:"+k}>{v}</option>)}
+                </optgroup>}
                 {options.map((v) => (
                   <option value={v.id} key={v.id}>
-                    {v.root.path} · {v.count}
+                    {v.root.path} · {v.id === id && active && !count ? "扫描中" : v.id === id && !category ? count : v.count}
                   </option>
                 ))}
               </select>
               <IconButton
                 icon={RefreshCw}
                 label="重新扫描"
-                disabled={busy || !!active}
+                disabled={busy || !!active || !!category}
                 onClick={() => scan()}
               />
+              {kind === "photos" && <IconButton icon={FolderOpen} label="相册文件夹" onClick={() => show("folders")} />}
               {(busy || active) && <Spinner />}
               <div className="spacer" />
               {kind === "photos" && (
@@ -576,6 +654,7 @@ export function Center({
                         icon={CheckSquare}
                         onClick={() => pick(!picking)}
                       />
+                      {folder && <button className="btn truncate" onClick={() => setFolder("")}>{folder} ×</button>}
                       {period && (
                         <button
                           className="btn"
@@ -612,7 +691,7 @@ export function Center({
                       </button>
                     </>
                   )}
-                  {kind === "movies" && items.length > 0 && (
+                  {kind === "movies" && !category && items.length > 0 && (
                     <button
                       className="btn"
                       disabled={busy}
@@ -653,7 +732,7 @@ export function Center({
                       补齐 NFO 与海报
                     </button>
                   )}
-                  {kind === "movies" && !personal && (
+                  {kind === "movies" && !category && !personal && (
                     <button className="btn" onClick={() => show("organize")}>
                       <Settings2 size={16} aria-hidden="true" />
                       命名与刮削
@@ -679,7 +758,7 @@ export function Center({
             <FilmDetails
               item={film}
               site={site}
-              personal={personal}
+              personal={category ? (options.find(lib => lib.id === film.libraryId)?.kind ?? "personal") === "personal" : personal}
               open={open}
               close={() => detail(undefined)}
             />
@@ -750,7 +829,7 @@ export function Center({
 
           <div
             className="scroll"
-            key={id + filter + query + (period?.start || "")}
+            key={id + category + filter + query + folder + (period?.start || "")}
           >
             {libs.error || (feed.error && !items.length) ? (
               <Empty
@@ -782,7 +861,7 @@ export function Center({
                   </button>
                 }
               />
-            ) : !items.length ? (
+            ) : !items.length && !(kind === "books" && filter) ? (
               <Empty icon={CenterIcon}>
                 {recent?.state === "failed"
                   ? "扫描失败，请在传输任务中查看详情或重试"
@@ -797,6 +876,7 @@ export function Center({
                 {kind === "photos" ? (
                   <PhotoCenterView
                     libraryId={id}
+                    lite={lite}
                     items={items}
                     filters={filters}
                     target={height}
@@ -820,7 +900,7 @@ export function Center({
                 ) : kind === "movies" ? (
                   <CinemaCenterView
                     items={items}
-                    libraryKind={currentLib?.kind}
+                    libraryKind={category || currentLib?.kind}
                     searching={Boolean(query || filter)}
                     play={(v) => void play(v)}
                     detail={(v) => detail(v)}
@@ -833,6 +913,7 @@ export function Center({
                   />
                 ) : kind === "music" ? (
                   <MusicCenterView
+                    libraryId={id} query={query}
                     items={items}
                     player={player}
                     onPlayTrack={(v) => void play(v)}
@@ -849,6 +930,7 @@ export function Center({
                   />
                 ) : (
                   <BooksCenterView
+                    category={filter || "all"} setCategory={c => filterBy(c === "all" ? "" : c)}
                     items={items}
                     openBook={(v) => void play(v)}
                     more={
@@ -889,6 +971,8 @@ export function Center({
                 required
                 pattern="/.*"
                 placeholder="/我的照片"
+                value={rootPath}
+                onChange={e => setRootPath(e.target.value)}
                 autoFocus
               />
             </label>
@@ -904,7 +988,8 @@ export function Center({
                 </select>
               </label>
             )}
-            <p>包含子目录，不会改动源文件。</p>
+            <button type="button" className="btn" onClick={() => browse(true)}><FolderOpen size={16}/>浏览云端目录</button>
+            <p>包含子目录，不会改动源文件。{kind === "photos" ? "默认只建立文件索引，按需加载预览。" : ""}</p>
             <footer>
               <button className="btn primary" disabled={busy}>
                 添加并扫描
@@ -913,6 +998,7 @@ export function Center({
           </form>
         </Modal>
       )}
+      {browsing && <PickDirectory site={site} close={() => browse(false)} choose={p => { setRootPath(p); browse(false); }}/>}
       {book && <Reader book={book} close={() => read(undefined)} />}
     </div>
   );

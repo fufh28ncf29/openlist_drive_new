@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef } from "react";
+import { ExportNotes, ReadAloud, readingPosition, restorePosition } from "./ReaderTools";
+import { useState, useEffect, useRef, useLayoutEffect } from "react";
 import { ChevronLeft, ChevronRight, Bookmark, Trash2 } from "lucide-react";
 import { write, url, message } from "./api";
 import { FoliateReader } from "./FoliateReader";
@@ -206,7 +207,7 @@ export function Sources({
     </Modal>
   );
 }
-const FOLIATE_FORMATS = new Set(["epub", "mobi", "azw3", "kf8", "fb2", "cbz"]);
+const FOLIATE_FORMATS = new Set(["epub", "mobi", "azw", "azw3", "kf8", "fb2", "cbz"]);
 
 export function Reader({ book, close }: { book: Item; close: () => void }) {
   const fmt = (book.format || "").toLowerCase();
@@ -270,38 +271,94 @@ function PlainReader({
     if (i < 0 && chapters.more) void chapters.refreshNext();
   }, [i, chapters.more, chapters.items.length]);
   const start = offset ?? progress.data?.offset ?? 0;
-  useEffect(() => {
+  const [paged, paginate] = usePreference("reading.paged", true);
+  const [immersive, focus] = useState(false);
+  const [find, setFind] = useState(false);
+  const [term, setTerm] = useState("");
+  const [family, setFamily] = usePreference("reading.family", "serif");
+  const [leading, setLeading] = usePreference("reading.leading", 1.85);
+  const [page, setPage] = useState(1), [pages, setPages] = useState(1);
+  const anchor = useRef(0);
+  const restoredScroll = useRef(-1);
+  const touch = useRef<{ x:number; y:number } | null>(null);
+  const suppress = useRef(0);
+  function current() {
+    return readingPosition(ref.current!, paged);
+  }
+  function update(userMoved = true) {
+    const el = ref.current;
+    if (!el?.clientWidth) return;
+    setPage(1 + Math.round(el.scrollLeft / el.clientWidth));
+    setPages(Math.max(1,Math.round(el.scrollWidth / el.clientWidth)));
+    if (userMoved) anchor.current = current().start;
+  }
+  useLayoutEffect(() => { anchor.current = start; }, [body, chapter?.id, offset]);
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el || !body) return;
-    const top = el.getBoundingClientRect().top;
-    const line = Array.from(el.children)
-      .reverse()
-      .find((v) => Number(v.getAttribute("data-start")) <= start);
-    el.scrollTop = line
-      ? el.scrollTop + line.getBoundingClientRect().top - top - 12
-      : 0;
-  }, [body, chosen, offset]);
+    function layout() {
+      if (!el!.clientWidth) return;
+      restorePosition(el!, paged, anchor.current);
+      restoredScroll.current = el!.scrollTop;
+      update(false);
+    }
+    layout();
+    const resize = new ResizeObserver(layout);
+    resize.observe(el);
+    return () => resize.disconnect();
+  }, [body, chapter?.id, offset, paged, immersive, family, font, leading]);
   function move(id: string, n = 0) {
     select(id);
     setOffset(n);
     show(false);
+    if (id === chapter?.id && ref.current) {
+      restorePosition(ref.current,paged,n);
+      update();
+    }
   }
-  function current() {
-    const el = ref.current!,
-      top = el.getBoundingClientRect().top;
-    const node = Array.from(el.children).find(
-      (v) => v.getBoundingClientRect().bottom >= top + 15,
-    );
-    return {
-      start: Number(node?.getAttribute("data-start") || 0),
-      quote: node?.textContent?.slice(0, 70) || chapter.title,
-    };
+  async function turn(delta: number) {
+    const el = ref.current;
+    if (!el || !body) return;
+    const old = paged ? el.scrollLeft : el.scrollTop;
+    if (paged) el.scrollLeft += delta * el.clientWidth;
+    else el.scrollTop += delta * Math.max(1,el.clientHeight - 2*font);
+    update();
+    if (old !== (paged ? el.scrollLeft : el.scrollTop)) return;
+    if (delta < 0 && i > 0) move(chapters.items[i-1].id,Number.MAX_SAFE_INTEGER);
+    if (delta > 0) {
+      const next = chapters.items[i+1] ?? (chapters.more ? (await chapters.refreshNext()).data?.pages.at(-1)?.items[0] : undefined);
+      if (next) move(next.id);
+    }
+  }
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if (e.key === "Escape" && immersive) { e.preventDefault(); focus(false); return; }
+      if (e.altKey || e.ctrlKey || e.metaKey || (e.target as HTMLElement)?.closest?.("select,input,textarea")) return;
+      if (["ArrowLeft","ArrowRight","PageUp","PageDown"].includes(e.key)) {
+        e.preventDefault();
+        void turn(["ArrowLeft","PageUp"].includes(e.key) ? -1 : 1);
+      }
+    }
+    window.addEventListener("keydown",key);
+    return () => window.removeEventListener("keydown",key);
+  });
+  const matches: {at:number;preview:string}[] = [];
+  if (find && term) {
+    let last = 0, runes = 0;
+    while (matches.length < 100) {
+      const index = body.indexOf(term,last);
+      if (index === -1) break;
+      runes += Array.from(body.slice(last,index)).length;
+      matches.push({at:runes,preview:body.slice(Math.max(0,index-16),index+term.length+24)});
+      last = index+term.length;
+      runes += Array.from(term).length;
+    }
   }
   const save = () =>
     work.run(async () => {
       await write(
         base + "/progress",
-        { chapterId: chapter.id, offset: current().start, completed: false },
+        { chapterId: chapter.id, offset: anchor.current === Number.MAX_SAFE_INTEGER ? current().start : anchor.current, completed: false },
         "PUT",
         progress.data!.rev,
       );
@@ -346,6 +403,16 @@ function PlainReader({
             />
           </div>
           <div className="work-actions mt-3 reader-toolbar">
+            <button className="btn primary" onClick={() => focus(true)}>沉浸阅读</button>
+            <button className="btn" onClick={() => paginate(!paged)}>{paged ? "切换滚动" : "切换分页"}</button>
+            <select aria-label="正文字体" value={family} onChange={e => setFamily(e.target.value)}>
+              <option value="serif">宋体</option><option value="sans-serif">黑体</option><option value="KaiTi, STKaiti, serif">楷体</option>
+            </select>
+            <select aria-label="行距" value={leading} onChange={e => setLeading(Number(e.target.value))}>
+              <option value={1.5}>紧凑</option><option value={1.85}>标准</option><option value={2.2}>宽松</option>
+            </select>
+            <ReadAloud text={body}/>
+            <button className="btn" onClick={() => setFind(!find)}>章内搜索</button>
             <button
               className="btn"
               onClick={() => resize(Math.max(14, font - 2))}
@@ -395,6 +462,14 @@ function PlainReader({
             )}
           </div>
           {work.status}
+          {find && <div className="work-stack foliate-drawer">
+            <input type="search" aria-label="章内关键词" placeholder="搜索本章" value={term} onChange={e=>setTerm(e.target.value)}/>
+            {term && !matches.length && <small>本章无匹配段落</small>}
+            {matches.map(hit => <button key={hit.at} className="action" onClick={() => {
+              move(chapter.id,hit.at); setFind(false);
+            }}>{hit.preview}</button>)}
+            {matches.length === 100 && <small>仅展示前 100 处，请缩小搜索范围</small>}
+          </div>}
           {list && (
             <div className="work-stack">
               <WorkForm
@@ -417,6 +492,7 @@ function PlainReader({
               >
                 <input name="note" placeholder="备注（可选）" />
               </WorkForm>
+              <ExportNotes records={marks.items} />
               {marks.items.map((m) => (
                 <div className="work-row" key={m.id}>
                   <button
@@ -446,9 +522,31 @@ function PlainReader({
             </div>
           )}
           <article
-            className={`reader reader-paper-${paperTheme}`}
+            className={`reader reader-paper-${paperTheme} ${paged ? "reader-paged" : ""} ${immersive ? "is-focus" : ""}`}
             ref={ref}
-            style={{ fontSize: font }}
+            style={{ fontSize: font, lineHeight: leading, fontFamily: family }}
+            onScroll={e => {
+              if (!paged && e.currentTarget.scrollTop !== restoredScroll.current) {
+                restoredScroll.current = -1;
+                update();
+              }
+            }}
+            onTouchStart={e => { touch.current = e.touches.length === 1 ? { x:e.touches[0].clientX,y:e.touches[0].clientY } : null; }}
+            onTouchEnd={e => {
+              if (!touch.current || !paged) return;
+              const dx = e.changedTouches[0].clientX - touch.current.x;
+              const dy = e.changedTouches[0].clientY - touch.current.y;
+              if (Math.abs(dx) > Math.max(42,Math.abs(dy)*1.4) && !window.getSelection()?.toString()) {
+                suppress.current = Date.now()+400;
+                void turn(dx<0 ? 1 : -1);
+              }
+            }}
+            onClick={e => {
+              if (Date.now() < suppress.current || window.getSelection()?.toString()) return;
+              const x = (e.clientX - e.currentTarget.getBoundingClientRect().left) / e.currentTarget.clientWidth;
+              if (paged && (x < .32 || x > .68)) void turn(x < .32 ? -1 : 1);
+              else focus(!immersive);
+            }}
           >
             {text.isLoading ? (
               <Spinner />
@@ -464,6 +562,13 @@ function PlainReader({
               })
             )}
           </article>
+          <nav className="page-nav" aria-label="翻页">
+            <IconButton icon={ChevronLeft} label="上一页" onClick={() => void turn(-1)} />
+            <span className="truncate">{chapter.title}</span>
+            {paged && <small aria-live="polite">{page} / {pages}</small>}
+            {immersive && <button className="btn" onClick={() => focus(false)}>退出沉浸</button>}
+            <IconButton icon={ChevronRight} label="下一页" onClick={() => void turn(1)} />
+          </nav>
         </>
       )}
       {chapters.ready && !chapter && <p>暂无章节</p>}

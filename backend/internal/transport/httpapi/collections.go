@@ -176,12 +176,19 @@ func (s *server) attachTrackPeers(ctx context.Context, track *m.Track, f store.F
 			track.Folder = folder.ID
 		}
 	}
+	track.FolderID, track.Dir, track.Revision = track.Folder, path.Dir(f.Path), f.Rev
 	stem := strings.ToLower(strings.TrimSuffix(f.Path, path.Ext(f.Path)))
 	track.Sibling = peers[stem+".lrc"]
 	track.Cover = nil
 	for _, name := range []string{
 		stem + ".jpg",
 		stem + ".png",
+		stem + ".jpeg",
+		stem + ".webp",
+		path.Join(strings.ToLower(path.Dir(f.Path)), "cover.jpeg"),
+		path.Join(strings.ToLower(path.Dir(f.Path)), "folder.png"),
+		path.Join(strings.ToLower(path.Dir(f.Path)), "front.jpg"),
+		path.Join(strings.ToLower(path.Dir(f.Path)), "cover.webp"),
 		path.Join(strings.ToLower(path.Dir(f.Path)), "cover.jpg"),
 		path.Join(strings.ToLower(path.Dir(f.Path)), "cover.png"),
 		path.Join(strings.ToLower(path.Dir(f.Path)), "folder.jpg"),
@@ -300,7 +307,7 @@ func (s *server) collectionScan(ctx context.Context, env transfer.Env, t jobs.Ta
 			}
 			walkChanges = append(walkChanges, save(bucket, f.ID, item))
 		}
-		if len(walkChanges) >= 24 || time.Since(lastFlush) >= streamFlushEvery {
+		if streamedCount == 0 || len(walkChanges) >= 24 || time.Since(lastFlush) >= streamFlushEvery {
 			streamedCount += len(walkChanges)
 			if e := s.flushCollectionStream(ctx, l, t.Job.ID, walkChanges, streamedCount); e != nil {
 				return e

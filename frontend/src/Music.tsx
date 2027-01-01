@@ -11,10 +11,10 @@ import {
   Repeat,
   Repeat1,
   Shuffle,
-  Music2,
 } from "lucide-react";
 import { get, write, type Entry, message, mediaURL } from "./api";
-import { Modal, IconButton } from "./ui";
+import { Modal, IconButton, usePreference } from "./ui";
+import { LibraryThumb } from "./Media";
 import { usePages, useResource, useWork, field, WorkForm } from "./workspace";
 import { MediaSlider, formatClock } from "./components/DesignPrimitives";
 
@@ -43,6 +43,14 @@ export function usePlayer(notify: (v: string) => void, stopDirect: () => void) {
     [timeMs, setTimeMs] = useState(0),
     [durationMs, setDurationMs] = useState(0);
   const audioRef = useRef<HTMLAudioElement>(null);
+  const covers = useRef(new Map<string, {coverId?: string; fileRev?: string}>());
+  function remember(songs: {id: string; coverId?: string; fileRev?: string}[]) {
+    for (const {id,coverId,fileRev} of songs) {
+      if (covers.current.size >= 2048) covers.current.delete(covers.current.keys().next().value!);
+      covers.current.set(id,{coverId,fileRev});
+    }
+  }
+  function artwork(id: string) { return covers.current.get(id); }
   const chain = useRef(Promise.resolve()),
     epoch = useRef(0),
     seq = useRef(0);
@@ -124,7 +132,7 @@ export function usePlayer(notify: (v: string) => void, stopDirect: () => void) {
     play,
     panel,
     view,
-    audioRef,
+    audioRef, remember, artwork,
     playing,
     setPlaying,
     timeMs,
@@ -147,6 +155,16 @@ export function TrackName({ id }: { id: string }) {
   );
 }
 
+export function TrackArt({ id, cover, rev, large = false, edge }: {
+  id: string; cover?: string; rev?: string; large?: boolean; edge?: number;
+}) {
+  return <LibraryThumb
+    file={cover ? { id: cover, kind: "photo", name: "专辑封面" }
+      : { id, kind: "audio", name: "内嵌封面", rev, artwork: true }}
+    edge={edge ?? (large ? 512 : 160)}
+  />;
+}
+
 export function LyricsPanel({
   id,
   timeMs,
@@ -158,20 +176,29 @@ export function LyricsPanel({
   seek: (ms: number) => void;
   immersive?: boolean;
 }) {
+  const [automatic, allow] = usePreference("lyrics.remote.fallback", false);
   const [source, change] = useState("auto");
   const path = "/music/tracks/" + id + "/lyrics";
-  const q = useResource<Lyrics>(path + "?source=" + source),
-    v = q.data;
+  const local = useResource<Lyrics>(path + "?source=" + source);
+  const fallback = automatic && source === "auto" && !!local.data && !local.data.lines?.length;
+  const online = useResource<Lyrics>(fallback ? path + "?source=online" : "");
+  const q = fallback ? online : local;
+  const v = q.data;
+  const [adjust, setAdjust] = useState(0);
+  useEffect(() => setAdjust(0), [id, source]);
   const live = useRef<HTMLButtonElement>(null);
   let active = -1;
   const lines = v?.lines ?? [];
   lines.forEach((line, i) => {
-    if (line.startMs != null && line.startMs + (v?.offsetMs || 0) <= timeMs)
+    if (line.startMs != null && line.startMs + adjust + (v?.offsetMs || 0) <= timeMs)
       active = i;
   });
   useEffect(() => {
-    live.current?.scrollIntoView({ block: "center", behavior: "smooth" });
-  }, [active]);
+    const line = live.current, box = line?.parentElement;
+    if (!box || !line) return;
+    box.scrollTo({ top: box.scrollTop + line.getBoundingClientRect().top - box.getBoundingClientRect().top - (box.clientHeight - line.clientHeight) / 2,
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  }, [active, id, v]);
 
   return (
     <div className={`lyrics-shell ${immersive ? "immersive" : ""}`}>
@@ -190,9 +217,23 @@ export function LyricsPanel({
           <option value="netease">联网查询 网易云音乐（双语）</option>
           <option value="qq">联网查询 QQ 音乐（双语）</option>
         </select>
+        <label className="lyrics-opt">
+          <input type="checkbox" checked={automatic} onChange={e => {
+            if (!e.target.checked || window.confirm("本机所有站点在本地无歌词时，自动将歌名和歌手发送给 LRCLIB、网易云或 QQ 音乐查询歌词？可随时关闭。")) {
+              allow(e.target.checked);
+              change("auto");
+            }
+          }} />自动联网补词
+        </label>
+        {v && v.source !== "none" && <small>{v.source}</small>}
+        {lines.some(line => line.startMs != null) && <div className="lyric-offset">
+          <button className="btn" onClick={() => setAdjust(n => n-250)} aria-label="歌词提前四分之一秒">−</button>
+          <button className="btn" onClick={() => setAdjust(0)} title="重置歌词偏移">{(adjust/1000).toFixed(2)} s</button>
+          <button className="btn" onClick={() => setAdjust(n => n+250)} aria-label="歌词延后四分之一秒">+</button>
+        </div>}
       </div>
       {q.error ? (
-        <div className="lyrics-empty">读取歌词失败</div>
+        <div className="lyrics-empty">读取歌词失败 <button className="btn" onClick={() => void q.refetch()}>重试</button></div>
       ) : q.isLoading ? (
         <div className="lyrics-empty">读取中…</div>
       ) : !lines.length ? (
@@ -209,7 +250,7 @@ export function LyricsPanel({
                 data-near={dist === 1 ? "true" : undefined}
                 disabled={l.startMs === null}
                 onClick={() =>
-                  seek(Math.max(0, (l.startMs ?? 0) + (v?.offsetMs ?? 0)))
+                  seek(Math.max(0, (l.startMs ?? 0) + adjust + (v?.offsetMs ?? 0)))
                 }
               >
                 <span>{l.text}</span>
@@ -254,7 +295,7 @@ export function QueueBar({ player: p }: { player: Player }) {
               className={`mini-art music ${p.playing ? "spinning" : ""}`}
               aria-hidden="true"
             >
-              <Music2 size={18} />
+              <TrackArt id={current.trackId} cover={p.artwork(current.trackId)?.coverId} rev={p.artwork(current.trackId)?.fileRev} />
             </div>
             <button
               className="mini-title-btn"

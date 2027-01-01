@@ -30,6 +30,8 @@ import (
 
 type workState struct {
 	cloud           cloudRegistry
+	album           albumWindow
+	previews        previewPool
 	watchCancel     context.CancelFunc
 	watchDone       chan struct{}
 	nas             nas.Manager
@@ -47,6 +49,7 @@ type workState struct {
 
 func (s *server) startWorkers() error {
 	w := &s.work
+	w.previews.slots = make(chan struct{}, 2)
 	w.mounts = tools.NewMountManager()
 	w.downloadVault = secrets.DownloadVault(s.DataDir)
 	w.verifiedUploads = map[string]bool{}
