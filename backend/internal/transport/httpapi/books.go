@@ -16,6 +16,20 @@ import (
 	"github.com/fufh28ncf29/openlist_drive_new/backend/internal/transport/events"
 )
 
+type shelfProgress struct {
+	Chapter   string `json:"chapterId,omitempty"`
+	Page      *int   `json:"page,omitempty"`
+	Updated   string `json:"updatedAt"`
+	Completed bool   `json:"completed"`
+}
+
+type shelfItem struct {
+	b.Book
+	Reading *shelfProgress `json:"reading,omitempty"`
+	Latest  string         `json:"latestChapter,omitempty"`
+	Count   int            `json:"chapterCount,omitempty"`
+}
+
 func subscriptionBucket(l photos.Library) string {
 	return mediaBucket(l.Root.Site, "subscriptions:"+l.ID)
 }
@@ -74,7 +88,7 @@ func (s *server) bookRequest(w response, r *http.Request, p []string, key string
 	ctx := r.Context()
 	q := r.URL.Query()
 	if len(p) == 1 {
-		if !queryOK(q, "libraryId, q, author, cursor, limit, category") || q.Has("category") && !allowed("text, ebook, pdf, comic", q.Get("category")) {
+		if !queryOK(q, "libraryId, q, author, cursor, limit, category") || q.Has("category") && !allowed("text, ebook, pdf, comic, online, reading", q.Get("category")) {
 			w.fail(400, "invalid_request")
 			return
 		}
@@ -97,7 +111,9 @@ func (s *server) bookRequest(w response, r *http.Request, p []string, key string
 			workError(w, e)
 			return
 		}
-		out := []b.Book{}
+		out := []shelfItem{}
+		ids := []string{}
+		remote := make(map[string][]b.Part, len(subs))
 		add := func(v b.Book) {
 			category := "ebook"
 			switch strings.ToLower(v.Format) {
@@ -108,11 +124,20 @@ func (s *server) bookRequest(w response, r *http.Request, p []string, key string
 			case "cbz", "cbr":
 				category = "comic"
 			}
-			if q.Has("category") && category != q.Get("category") {
+			if q.Get("category") == "online" && v.Source == "" {
+				return
+			}
+			if q.Has("category") && q.Get("category") != "reading" && q.Get("category") != "online" && category != q.Get("category") {
 				return
 			}
 			if (!q.Has("author") || strings.EqualFold(v.Author, q.Get("author"))) && strings.Contains(strings.ToLower(v.Title+" "+v.Author), strings.ToLower(q.Get("q"))) {
-				out = append(out, v)
+				ids = append(ids, v.ID)
+				entry := shelfItem{Book: v}
+				if parts := remote[v.ID]; len(parts) > 0 {
+					entry.Count = len(parts)
+					entry.Latest = parts[len(parts)-1].Title
+				}
+				out = append(out, entry)
 			}
 		}
 		for _, item := range items {
@@ -121,9 +146,31 @@ func (s *server) bookRequest(w response, r *http.Request, p []string, key string
 			}
 		}
 		for _, v := range subs {
+			remote[v.ID] = v.Parts
 			add(v.Book)
 		}
-		sort.SliceStable(out, func(i, j int) bool { return out[i].Title < out[j].Title })
+		positions, err := store.RecordsByID[shelfProgress](ctx, s.Store, "media:progress", ids)
+		if err != nil {
+			workError(w, err)
+			return
+		}
+		reading := q.Get("category") == "reading"
+		visible := out[:0]
+		for _, entry := range out {
+			if pos, ok := positions[entry.ID]; ok {
+				entry.Reading = &pos
+			}
+			if !reading || entry.Reading != nil && !entry.Reading.Completed {
+				visible = append(visible, entry)
+			}
+		}
+		out = visible
+		sort.SliceStable(out, func(i, j int) bool {
+			if reading && out[i].Reading.Updated != out[j].Reading.Updated {
+				return out[i].Reading.Updated > out[j].Reading.Updated
+			}
+			return out[i].Title < out[j].Title
+		})
 		pageOf(w, r, out)
 		return
 	}

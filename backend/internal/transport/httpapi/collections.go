@@ -79,7 +79,7 @@ func collectionMethods(p []string) string {
 		}
 		if len(p) == 3 {
 			switch p[2] {
-			case "test", "subscribe":
+			case "test", "subscribe", "sample":
 				return "POST"
 			case "search":
 				return "GET"

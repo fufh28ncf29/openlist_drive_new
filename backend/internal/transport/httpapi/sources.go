@@ -176,6 +176,38 @@ func (s *server) sourceRequest(w response, r *http.Request, p []string, key stri
 			return
 		}
 		pageOf(w, r, out)
+	case "sample":
+		var in struct {
+			Key string `json:"key"`
+		}
+		if _, ok := decodeBody(w, r, &in); !ok {
+			return
+		}
+		if !src.Enabled || in.Key == "" {
+			workError(w, os.ErrInvalid)
+			return
+		}
+		var link b.Link
+		if err := s.Store.Load(ctx, "source-links:"+src.ID, in.Key, &link); err != nil {
+			workError(w, err)
+			return
+		}
+		if link.Rev != src.Rev {
+			workError(w, store.ErrRevision)
+			return
+		}
+		parts, err := src.Chapters(ctx, link)
+		if err != nil || len(parts) == 0 {
+			w.fail(502, "upstream_failed")
+			return
+		}
+		text, err := src.Content(ctx, parts[0].URL)
+		if err != nil {
+			w.fail(502, "upstream_failed")
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.send(200, "data", sampleChapter(parts, text))
 	case "subscribe":
 		var in subscribe
 		raw, ok := decodeBody(w, r, &in)
@@ -207,6 +239,14 @@ func (s *server) sourceRequest(w response, r *http.Request, p []string, key stri
 		w.send(202, "data", j)
 	}
 }
+func sampleChapter(parts []b.Part, text string) map[string]any {
+	chars := []rune(text)
+	return map[string]any{
+		"chapter": parts[0].Title, "latest": parts[len(parts)-1].Title,
+		"count": len(parts), "excerpt": string(chars[:min(1800, len(chars))]),
+	}
+}
+
 func (s *server) executeSource(ctx context.Context, env transfer.Env, t jobs.Task, report jobs.Report) error {
 	if t.Job.Kind == "source.import" {
 		var in sourceImport

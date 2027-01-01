@@ -96,6 +96,20 @@ func TestBooksAndSources(t *testing.T) {
 	if pos.Offset != 2 {
 		t.Fatal(pos)
 	}
+	var shelf struct {
+		Items []struct {
+			ID      string
+			Reading struct{ ChapterID string }
+		}
+	}
+	f.call("GET", "/books?libraryId="+l.ID+"&category=reading", "", 200, &shelf)
+	if len(shelf.Items) != 1 || shelf.Items[0].ID != id || shelf.Items[0].Reading.ChapterID != "1" {
+		t.Fatal(shelf)
+	}
+	f.call("GET", "/books?libraryId="+l.ID+"&category=online", "", 200, &shelf)
+	if len(shelf.Items) != 0 {
+		t.Fatal("local book in subscription shelf")
+	}
 	var mark b.Highlight
 	f.call("POST", p+"/highlights", `{"chapterId":"2","start":0,"end":2,"note":"note"}`, 201, &mark)
 	q := req(f.app.Info, "DELETE", p+"/highlights/"+mark.ID, "")

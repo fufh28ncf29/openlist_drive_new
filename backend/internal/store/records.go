@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strings"
 )
 
 // Changes in one batch are committed together, including outbox and cursor updates.
@@ -104,4 +105,46 @@ func FileRecords[T any](ctx context.Context, s *Store, site, bucket string) (map
 		out[id] = v
 	}
 	return out, rows.Err()
+}
+
+// RecordsByID looks up only the current library's keys, including subscriptions
+// that do not have a row in files. Keep below SQLite's host parameter limit.
+func RecordsByID[T any](ctx context.Context, s *Store, bucket string, ids []string) (map[string]T, error) {
+	out := map[string]T{}
+	for len(ids) > 0 {
+		n := min(400, len(ids))
+		args := []any{bucket}
+		for _, id := range ids[:n] {
+			args = append(args, id)
+		}
+		ids = ids[n:]
+		if err := s.acquire(ctx); err != nil {
+			return nil, err
+		}
+		err := func() error {
+			defer func() { <-s.gate }()
+			rows, err := s.query("SELECT id,body FROM records WHERE bucket=? AND id IN (?"+strings.Repeat(",?", n-1)+")", args...)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var id string
+				var raw []byte
+				var v T
+				if err := rows.Scan(&id, &raw); err != nil {
+					return err
+				}
+				if err := json.Unmarshal(raw, &v); err != nil {
+					return err
+				}
+				out[id] = v
+			}
+			return rows.Err()
+		}()
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
